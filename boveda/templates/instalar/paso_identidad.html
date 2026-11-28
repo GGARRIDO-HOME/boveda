@@ -1,0 +1,14 @@
+{% if ver.claves %}
+  <p>Clave pública de la identidad: <code>{{ ver.claves.humana }}</code></p>
+  <p>Clave pública de rescate: <code>{{ ver.claves.rescate }}</code></p>
+{% endif %}
+{% if not ver.hecho %}
+<form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="frase">Frase nueva (al menos 16 caracteres)</label>
+  <input id="frase" type="password" name="frase" autocomplete="new-password" minlength="16" required autofocus>
+  <label for="frase2">Repítela</label>
+  <input id="frase2" type="password" name="frase2" autocomplete="new-password" minlength="16" required>
+  <button type="submit">Crear la identidad</button>
+</form>
+{% endif %}

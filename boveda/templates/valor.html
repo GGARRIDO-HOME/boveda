@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Cambiar el valor de {{ s.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Cambiar el valor de {{ s.nombre }}{{ ayuda("secreto.cambiar_valor") }}</h1>
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+{% if s.seccion != "services" %}
+<div class="aviso grave">Los secretos de infrastructure no se cambian desde la web: hace falta la clave «infra», que la bóveda no tiene.</div>
+{% else %}
+<h2>Dónde se escribirá{{ ayuda("secreto.destinos") }}</h2>
+<div class="tabla"><table><caption class="solo-lector">Dónde se escribirá el valor nuevo</caption>
+<tr><th scope="col">Destino</th><th scope="col">Programa / fichero</th><th scope="col">Variable</th><th scope="col">Formato</th></tr>
+{% for p in destinos %}<tr><td>{{ p.ct }}</td><td>{{ p.servicio }}</td><td>{{ p.var }}</td><td><code>{{ p.formato or "env" }}</code></td></tr>
+{% else %}<tr><td colspan="4" class="suave">Sin destinos: solo cambia en el vault.</td></tr>{% endfor %}
+</table></div>
+<form method="post" action="{{ url_for('cambiar_valor_ensayo', nombre=s.nombre) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="seccion" value="{{ s.seccion }}">
+  {# 0.4.14: el mismo bloque que el alta: los cuatro alfabetos y 16-256 caracteres, como acepta el servidor #}
+  {% include "_valor.html" %}
+  <button type="submit">Ensayar</button>
+</form>
+{% endif %}
+<p><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver</a></p>
+{% endblock %}

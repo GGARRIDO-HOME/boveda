@@ -1,0 +1,43 @@
+# Mutantes de la 0.5.3: la versión elegida en «Versiones» queda aceptada sin frase (solo esa, solo la versión), lo
+# pendiente se revisa y acepta al desbloquear con la misma frase, y el bloque del nodo sale del código instalado.
+F = "tests/test_053_version_fluida.py::"
+PQ = "boveda/motor/paquete.py"
+
+MUTANTES = [
+    ("053: la marca acepta cualquier commit", PQ,
+     "        if (self.modo == \"produccion\" and not motivo_verificacion and commit and commit == head_motor",
+     "        if (self.modo == \"produccion\" and not motivo_verificacion and commit",
+     f"{F}test_una_marca_de_otro_commit_no_acepta_nada"),
+    ("053: la marca acepta aunque no haya ancla previa", PQ,
+     "                and misma_etiqueta and ancla.get(\"motor\") and ancla[\"motor\"] != head_motor):",
+     "                and misma_etiqueta and ancla.get(\"motor\", \"x\") != head_motor):",
+     f"{F}test_sin_ancla_previa_la_marca_no_basta"),
+    ("053: al aceptar la versión se aceptan también los datos", PQ,
+     "            self._escribir_ancla(head_motor, ancla.get(\"datos\", \"\"))",
+     "            self._escribir_ancla(head_motor, self._git(\"rev-parse\", \"HEAD\").stdout.strip())",
+     f"{F}test_aceptar_la_version_no_acepta_los_datos"),
+    ("053: desbloquear acepta sin la casilla", "boveda/app.py",
+     "        if request.form.get(\"aceptar\") == \"1\":",
+     "        if True:",
+     f"{F}test_desbloquear_sin_la_casilla_no_acepta"),
+    ("053: Versiones no apunta la versión elegida", "boveda/versiones_web.py",
+     "    marca = _marcar_version_elegida(etiqueta)\n",
+     "    marca = None\n",
+     "tests/test_versiones_web.py::test_instalar_apunta_la_version_elegida_para_aceptarla_sin_frase"),
+    ("053: el bloque del nodo vuelve al clon de la consola", "boveda/nodos_conexion.py",
+     "-C /opt/boveda/actual/fuente bundle create",
+     "-C /root/boveda bundle create",
+     f"{F}test_el_bloque_del_nodo_sale_del_codigo_instalado"),
+    ("053-L1: la marca no se ata a la etiqueta instalada", PQ,
+     "                and misma_etiqueta and ancla.get(\"motor\") and ancla[\"motor\"] != head_motor):",
+     "                and ancla.get(\"motor\") and ancla[\"motor\"] != head_motor):",
+     f"{F}test_la_marca_de_otra_etiqueta_o_vieja_no_acepta"),
+    ("053-L1: la marca no caduca", PQ,
+     "        if vieja:                                   # una marca colgada (la instalación nunca llegó) no vale",
+     "        if False:",
+     f"{F}test_la_marca_de_otra_etiqueta_o_vieja_no_acepta"),
+    ("053-M1: el desbloqueo no enseña el parche", "boveda/app.py",
+     "                parche = motor().diff_motor()",
+     "                parche = \"\"",
+     f"{F}test_con_datos_cambiados_el_desbloqueo_ensena_el_parche_entero"),
+]

@@ -1,0 +1,18 @@
+<form method="post" action="{{ accion }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p>Al pulsar «Preparar», la bóveda hace sola, seguido:</p>
+  <ul class="por-hacer">
+    <li>{{ '✔' if estado.pimienta else '·' }} la pimienta de las huellas</li>
+    <li>{{ '✔' if estado.claves_nodos else '·' }} la clave que firma las órdenes a tus nodos (si la necesitas)</li>
+    <li>{{ '✔' if estado.huellas else '·' }} las huellas de tus secretos</li>
+  </ul>
+  {% if not estado.claves_nodos %}
+    <label><input type="checkbox" name="nodos" value="si" checked> Usaré la bóveda con nodos de Proxmox
+      (si no, desmárcala: se puede añadir después)</label>
+  {% endif %}
+  {% if not estado.huellas and vistas.huellas.propio %}
+    <label for="frase">Tu frase (la que creaste en «Tu identidad»; no se guarda)</label>
+    <input id="frase" type="password" name="frase" autocomplete="off" required>
+  {% endif %}
+  <button type="submit">Preparar</button>
+</form>

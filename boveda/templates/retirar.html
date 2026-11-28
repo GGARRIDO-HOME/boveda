@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titulo %}Retirar {{ s.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Retirar {{ s.nombre }}</h1>
+<div class="aviso grave">Borrar no revoca. Si el valor sigue vivo en el proveedor, sigue sirviendo a quien lo tenga:
+  revócalo {% if s.panel %}en <a href="{{ s.panel }}" rel="noopener noreferrer" target="_blank">{{ s.revocar or s.panel }}</a>{% else %}en su panel{% endif %}.</div>
+{% if s.destinos or usan %}
+<h2>Primero, los pasos</h2>
+<ol>
+  <li>Revoca el valor en el proveedor (si es externo).</li>
+  {% for d in s.destinos %}<li>Quita la variable <code>{{ d.var }}</code> de
+    {% if d.servicio %}<a href="{{ url_for('ver_programa', svc=d.servicio) }}">{{ d.servicio }}</a>{% else %}CT {{ d.ct }}{% endif %}
+    (plantilla y destino en el mapa) y vuelve a entregar.</li>{% endfor %}
+  {% for u in usan %}<li>La plantilla de <a href="{{ url_for('ver_programa', svc=u) }}">{{ u }}</a> todavía lo referencia.</li>{% endfor %}
+  <li>Cuando no tenga destinos, vuelve aquí para quitarlo del vault y del mapa.</li>
+</ol>
+<p class="suave">En la v1 la web no quita destinos: se editan a mano en el mapa (parche propuesto en el informe).</p>
+{% elif ensayo %}
+<h2>Ensayo</h2>
+<ul>
+  <li>{{ "Se quita del vault" if s.en_vault else "No está en el vault: nada que quitar ahí" }} ({{ s.seccion }}).</li>
+  <li>Se quita su entrada del mapa (los comentarios del resto se conservan).</li>
+  <li>Se regeneran las huellas.</li>
+</ul>
+<form method="post" action="{{ url_for('retirar_aplicar', nombre=s.nombre) }}" data-confirmar="¿Retirar {{ s.nombre }}? Borrar no revoca.">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  <button type="submit" class="peligro">Retirar de verdad</button>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('retirar_ensayo', nombre=s.nombre) }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Ensayar retirada</button>
+</form>
+{% endif %}
+{% endblock %}

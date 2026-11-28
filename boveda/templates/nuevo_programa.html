@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titulo %}Nuevo programa{% endblock %}
+{% block contenido %}
+<h1>Nuevo programa{{ ayuda("glosario.programa") }}</h1>
+<p class="suave">No se escribe nada en el CT hasta que pulses «Entregar».</p>
+<form method="post" action="{{ url_for('nuevo_programa_post') }}" class="caja" autocomplete="off">
+<input type="hidden" name="_csrf" value="{{ csrf }}">
+
+<h2>1. Dónde</h2>
+<label for="servicio">Nombre del programa (minúsculas, cifras y guiones){{ ayuda("nuevo_programa.nombre") }}</label>
+<input id="servicio" type="text" name="servicio" required pattern="[a-z0-9][a-z0-9-]*" placeholder="mi-app">
+<label for="ct">CT donde corre (su número en Proxmox){{ ayuda("nuevo_programa.ct") }}</label>
+<input id="ct" type="text" name="ct" required list="maquinas" placeholder="199" autocomplete="off" value="{{ ct or '' }}">
+<datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
+<label for="ruta">Fichero .env dentro del CT (vacío: <code>/opt/NOMBRE/.env</code>){{ ayuda("nuevo_programa.ruta") }}</label>
+<input id="ruta" type="text" name="ruta" placeholder="/opt/mi-app/.env" value="{{ ruta or '' }}">
+
+<h2>2. Después de escribir el .env</h2>
+<label for="reinicio">Qué reiniciar{{ ayuda("nuevo_programa.reinicio") }}</label>
+{# 0.4.14: nada marcado de entrada; hay que elegir (antes salía «Nada» y el programa se quedaba con el .env viejo) #}
+<select id="reinicio" name="reinicio" required>
+  <option value="" selected disabled>— elige una opción —</option>
+  <option value="ninguno">Nada (yo lo reinicio, o es una prueba)</option>
+  <option value="compose">docker compose de la carpeta del .env</option>
+  <option value="systemd">un servicio de systemd</option>
+</select>
+<label for="unidad">Nombre del servicio de systemd o de compose (vacío: el del programa){{ ayuda("nuevo_programa.unidad") }}</label>
+<input id="unidad" type="text" name="unidad">
+
+<h2>3. Variables secretas{{ ayuda("nuevo_programa.variables") }}</h2>
+<p class="suave">Una fila por variable secreta. Las filas vacías no cuentan.</p>
+<div class="tabla"><table><caption class="solo-lector">Variables secretas del programa</caption>
+<thead><tr><th scope="col">Variable</th><th scope="col">Valor{{ ayuda("nuevo_programa.origen") }}</th><th scope="col">Si eliges «Pegar»</th></tr></thead>
+<tbody>
+{% for i in filas %}
+<tr>
+  <td><input type="text" name="v{{ i }}_var" pattern="[A-Z][A-Z0-9_]*" placeholder="{{ 'API_TOKEN' if i == 0 else '' }}" aria-label="variable {{ i + 1 }}"></td>
+  <td><select name="v{{ i }}_origen" aria-label="valor de la variable {{ i + 1 }}">
+      <option value="generado">Generar uno nuevo</option>
+      <option value="pegado">Pegar el que tengo</option>
+      {% for n in nombres %}<option value="existente:{{ n }}">Usar {{ n }}</option>{% endfor %}
+    </select></td>
+  <td><input type="password" name="v{{ i }}_valor" autocomplete="off" spellcheck="false" aria-label="valor pegado {{ i + 1 }}"></td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+<p class="suave">¿Más variables? Después, en la página del programa: «Añadir una variable con un secreto nuevo».</p>
+
+<details class="avanzado">
+<summary>Más opciones</summary>
+<label for="mundo">Mundo{{ ayuda("nuevo_programa.mundo") }}</label>
+<select id="mundo" name="mundo"><option value="produccion">producción</option><option value="desarrollo">desarrollo (visible para los agentes)</option></select>
+<label for="env_example">.env.example (opcional){{ ayuda("nuevo_programa.env_example") }}</label>
+<textarea id="env_example" name="env_example" spellcheck="false"></textarea>
+</details>
+
+<button type="submit">Crear y ver qué se entregaría</button>
+</form>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block titulo %}Salud{% endblock %}
+{% block contenido %}
+<h1>Salud{{ ayuda("inicio.estado") }}</h1>
+{# 0.4.14: una línea que dice si hay algo que mirar; el detalle se abre solo si algo falla #}
+{% set fallos = [] %}
+{% if not motor.anclado %}{% set _ = fallos.append("La bóveda está en solo lectura: revisa la versión o los datos") %}{% endif %}
+{% if abiertas %}{% set _ = fallos.append(abiertas|length ~ " operación(es) sin terminar") %}{% endif %}
+{% if huellas is not none and not huellas.ok %}{% set _ = fallos.append("Las huellas no están al día") %}{% endif %}
+{% if coherencia is not none and not coherencia.ok %}{% set _ = fallos.append("Las listas no cuadran") %}{% endif %}
+{% if verificacion and not verificacion.ok %}{% set _ = fallos.append("La última verificación encontró diferencias") %}{% endif %}
+{# 0.4.15: lo que ya se entregó después del ensayo no cuenta como pendiente #}
+{% set distintos = (deriva or []) | rejectattr("veredicto", "in", ["IDENTICO", "EQUIVALENTE"]) | rejectattr("entregado") | list %}
+{% if distintos %}{% set _ = fallos.append(distintos|length ~ " programa(s) con cambios sin entregar") %}{% endif %}
+{% if ocupado %}{% set _ = fallos.append("Hay una operación en curso: " ~ ocupado) %}{% endif %}
+<div class="caja resumen" role="status">
+  {% if fallos %}<p class="mal"><strong>{{ fallos|length }} cosa(s) que revisar:</strong> {{ fallos|join(" · ") }}.</p>
+  {% else %}<p class="ok"><strong>Todo en orden.</strong></p>{% endif %}
+  <form method="post" action="{{ url_for('verificar') }}" class="acciones">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit">Comprobar los destinos ahora</button>{{ ayuda("salud.verificar") }}
+  </form>
+</div>
+<details class="avanzado"{% if fallos %} open{% endif %}><summary>Ver el detalle</summary>
+
+<section class="caja" id="motor">
+  <h2>Versión y datos aceptados{{ ayuda("salud.motor") }}</h2>
+  {% if motor.modo == "taller" %}<p class="ojo"><strong>MODO TALLER:</strong> el programa es el código de este checkout, <strong>sin firmar</strong>. Solo para datos de juguete.</p>{% endif %}
+  {% if motor.modo == "personal" %}<p class="ojo"><strong>MODO PERSONAL:</strong> el programa es el paquete instalado, del mismo usuario que la web. Protege los valores con la frase, pero no del propio usuario ni de quien controle su cuenta (docs/PERSONAL.md).</p>{% endif %}
+  {% if motor.anclado %}
+    <p class="ok">Todo aceptado: la configuración de los datos (<code>.sops.yaml</code>, <code>ops/</code>, hooks) es la del commit <code>{{ motor.datos_ancla[:12] }}</code> que aceptaste{% if motor.modo == "produccion" %}, y el programa es la versión firmada <code>{{ motor.ancla[:12] }}</code>{% endif %}.</p>
+  {% else %}
+    <p class="mal">Solo lectura hasta que lo revises: {{ motor.motivo }}.</p>
+    <dl><dt>Versión aceptada</dt><dd><code>{{ motor.ancla[:12] or "—" }}</code></dd>
+        <dt>Versión instalada (firmada)</dt><dd><code>{{ motor.head[:12] or "—" }}</code></dd>
+        <dt>Datos aceptados</dt><dd><code>{{ motor.datos_ancla[:12] or "—" }}</code></dd>
+        <dt>Datos ahora</dt><dd><code>{{ motor.datos_head[:12] or "—" }}</code></dd></dl>
+    {% if motor.diff_stat %}<h3>Qué cambió en la configuración de los datos (<code>.sops.yaml</code>, <code>ops/</code>, hooks)</h3><pre>{{ motor.diff_stat }}</pre>{% endif %}
+    {% if parche %}<details><summary>El parche completo (léelo antes de aceptar)</summary><pre>{{ parche }}</pre></details>{% endif %}
+    {% if desbloqueada %}
+    <form method="post" action="{{ url_for('aceptar_motor') }}" data-confirmar="¿Aceptar esta versión y estos datos? Su código se ejecutará con tu identidad abierta.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="head" value="{{ motor.head }}">
+      <input type="hidden" name="datos" value="{{ motor.datos_head }}">
+      <label for="frase-motor">Tu frase otra vez</label>
+      <input id="frase-motor" type="password" name="frase" autocomplete="current-password" required>
+      <button type="submit" class="peligro fuerte">Aceptar esta versión y estos datos</button>{{ ayuda("salud.aceptar_motor") }}
+    </form>
+    {% else %}<p class="suave">Al desbloquear se enseña lo que hay que revisar, y se acepta con la misma frase.</p>{% endif %}
+  {% endif %}
+</section>
+
+<section class="caja">
+  <h2>Un solo escritor{{ ayuda("salud.cerrojo") }}</h2>
+  {% if ocupado %}<p class="ojo">Cerrojo ocupado: {{ ocupado }}</p>{% else %}<p class="ok">Cerrojo libre.</p>{% endif %}
+  {% if abiertas %}
+    <p class="mal">{{ abiertas|length }} operación(es) abierta(s) en el diario: no se puede empezar otra.</p>
+    <div class="tabla"><table><caption class="solo-lector">Operaciones abiertas</caption><tr><th scope="col">Operación</th><th scope="col">Tipo</th><th scope="col">Secreto</th><th scope="col">Desde</th><th scope="col">Pasos hechos</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr>
+    {% for op, o in abiertas.items() %}
+      <tr><td><code>{{ op }}</code></td><td>{{ o.tipo }}</td><td>{{ o.secreto }}</td><td>{{ o.abierta|fecha }}</td>
+        <td>{% for d, e in o.hechos.items() %}{{ d }}={{ e }} {% else %}ninguno{% endfor %}</td>
+        <td>{% if desbloqueada %}
+          <form method="post" action="{{ url_for('cerrar_operacion', op=op) }}" data-confirmar="¿Marcarla como resuelta a mano? Solo si ya la has completado o deshecho.">
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><button class="peligro" type="submit">Marcar resuelta</button></form>{{ ayuda("salud.marcar_resuelta") }}
+        {% endif %}</td></tr>
+    {% endfor %}</table></div>
+    {% if desbloqueada %}
+    <form method="post" action="{{ url_for('reanudar') }}" data-confirmar="¿Reanudar? Las rotaciones cortadas se completan con OTRO valor en todos sus destinos.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Reanudar</button></form>{{ ayuda("salud.reanudar") }}
+    {% endif %}
+  {% else %}<p class="ok">Ninguna operación abierta.</p>{% endif %}
+  {% if estado and estado.despliegues is not none %}<p class="suave">Registro: {{ estado.despliegues }} despliegues (boveda.py estado).</p>{% endif %}
+</section>
+
+<section class="caja">
+  <h2>Huellas{{ ayuda("salud.huellas") }}</h2>
+  {% if huellas is none %}<p class="suave">Sin comprobar (modo solo lectura).</p>
+  {% elif huellas.ok %}<p class="ok">Al día: {{ huellas.secretos }} secretos.</p>
+  {% else %}<ul class="mal">{% for p in huellas.problemas %}<li>{{ p }}</li>{% else %}<li>no están al día</li>{% endfor %}</ul>{% endif %}
+</section>
+
+<section class="caja">
+  <h2>Coherencia{{ ayuda("salud.coherencia") }}</h2>
+  {% if coherencia is none %}<p class="suave">Sin comprobar (modo solo lectura).</p>
+  {% elif coherencia.ok %}<p class="ok">Las listas cuadran.</p>
+  {% else %}<ul class="mal">{% for f in coherencia.fallos %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+  {% if coherencia %}{% for l in coherencia.lineas %}<div class="suave">✓ {{ l }}</div>{% endfor %}{% endif %}
+</section>
+
+<section class="caja">
+  <h2>Comprobación de los destinos{{ ayuda("salud.verificar") }}</h2>
+  {% if not verificacion %}<p class="suave">Aún no se ha comprobado: usa «Comprobar los destinos ahora», arriba.</p>{% endif %}
+  {% if verificacion %}
+    <p class="{{ 'ok' if verificacion.ok else 'mal' }}">Última: {{ verificacion.cuando|fecha }} · {{ 'todo coincide' if verificacion.ok else 'hay diferencias' }}</p>
+    <div class="tabla"><table><caption class="solo-lector">Última verificación</caption><tr><th scope="col">CT</th><th scope="col">Variable</th><th scope="col">Estado</th></tr>
+    {% for f in verificacion.filas %}<tr><td>{{ f.ct }}</td><td>{{ f.var }}</td>
+      <td class="{{ 'ok' if f.estado == 'OK' else 'mal' }}">{{ f.estado }}</td></tr>{% endfor %}
+    </table></div>
+  {% endif %}
+</section>
+
+<section class="caja">
+  <h2>Deriva (último ensayo de cada CT){{ ayuda("salud.deriva") }}</h2>
+  {% if deriva %}
+  <div class="tabla"><table><caption class="solo-lector">Deriva por máquina</caption><tr><th scope="col">CT</th><th scope="col">Programa</th><th scope="col">Veredicto</th><th scope="col">Solo en el CT</th><th scope="col">Cuándo</th></tr>
+  {% for b in deriva %}<tr><td>{{ b.ct }}</td><td>{{ b.servicio }}</td><td>{{ b.veredicto }}</td>
+    <td>{{ b.solo_ct|join(", ") or "—" }}{% if b.solo_ct and desbloqueada %} · <a href="{{ url_for('adoptar', ct=b.ct) }}">adoptar</a>{% endif %}</td>
+    <td class="suave">{{ b.cuando|fecha }}</td></tr>{% endfor %}
+  </table></div>
+  {% else %}<p class="suave">Aún no hay ensayos. Se hacen desde la ficha de cada programa (necesita desbloquear).</p>{% endif %}
+</section>
+</details>
+{% endblock %}

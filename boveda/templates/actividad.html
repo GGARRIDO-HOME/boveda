@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Actividad{% endblock %}
+{% block contenido %}
+<h1>Actividad{{ ayuda("actividad.que_es") }}</h1>
+<form method="get" class="filtros caja" role="search" aria-label="Filtrar la actividad">
+  <label>Buscar<input type="search" name="q" value="{{ q }}" placeholder="un secreto, un programa, una persona…"></label>
+  <fieldset class="segmentos"><legend>Qué enseñar{{ ayuda("actividad.origen") }}</legend>
+    {% for valor, texto in (("todo", "Todo"), ("operaciones", "Operaciones"), ("web", "Uso de la web")) %}
+    <label><input type="radio" name="ver" value="{{ valor }}" {{ 'checked' if ver == valor }}> {{ texto }}</label>
+    {% endfor %}
+  </fieldset>
+  <label class="casilla"><input type="checkbox" name="visitas" value="1" {{ 'checked' if visitas }}> Incluir cada página vista</label>
+  <button type="submit" class="secundario">Filtrar</button>
+  {% if q or ver != "todo" or visitas %}<a href="{{ url_for('actividad') }}">Quitar filtros</a>{% endif %}
+</form>
+{% if not dias %}
+<p class="suave">{% if q or ver != "todo" %}Nada con esos filtros.{% else %}Aún no hay actividad.{% endif %}</p>
+{% endif %}
+{% for dia, filas in dias %}
+<section class="dia" aria-labelledby="dia-{{ loop.index }}">
+  <h2 id="dia-{{ loop.index }}">{{ dia }}</h2>
+  <ol class="linea-tiempo">
+  {% for f in filas %}
+    <li class="suceso{{ ' menor' if f.menor }}">
+      <span class="hora">{{ f.cuando|hora }}</span>
+      <div class="suceso-cuerpo">
+        <p class="suceso-titulo"><span class="origen">{{ "Operación" if f.origen == "operacion" else "Web" }}</span>
+          {{ f.titulo }}{% if f.quien %}<span class="quien">por {{ f.quien }}</span>{% endif %}</p>
+        {% if f.pares or f.codigo %}<p class="pares suave">{% for k, v in f.pares %}<span{% if v|length > 40 %} title="{{ v }}"{% endif %}><span class="clave">{{ k }}:</span> {{ v|truncate(40, True, "…", 0) }}</span>{% endfor %}{% if f.codigo %}<code>{{ f.codigo }}</code>{% endif %}</p>{% endif %}
+      </div>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endfor %}
+{% if hay_mas and n < siguiente %}<p><a class="boton secundario" href="{{ url_for('actividad', ver=ver, q=q, visitas='1' if visitas else None, n=siguiente) }}">Ver más antiguas</a></p>{% elif hay_mas %}<p class="suave">Se enseñan las {{ n }} más recientes: usa Buscar para llegar a las anteriores.</p>{% endif %}
+{% endblock %}

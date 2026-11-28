@@ -1,0 +1,6 @@
+{% extends "instalar_base.html" %}
+{% block titulo %}Error {{ codigo|default('') }}{% endblock %}
+{% block contenido %}
+<div class="aviso grave" role="alert">{{ mensaje }}</div>
+<p><a href="{{ url_for('instalar.inicio') }}">Volver a la instalación</a></p>
+{% endblock %}

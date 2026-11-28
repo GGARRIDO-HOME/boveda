@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}Programas{% endblock %}
+{% block contenido %}
+<h1>Programas</h1>
+{% if desbloqueada %}<a class="boton" href="{{ url_for('nuevo_programa') }}">Nuevo programa</a>{% endif %}
+<div class="tabla"><table><caption class="solo-lector">Programas</caption>
+<tr><th scope="col">Programa</th><th scope="col">CT</th><th scope="col">Fichero</th><th scope="col">Plantilla</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr>
+{% for p in programas %}
+<tr><td><a href="{{ url_for('ver_programa', svc=p.servicio) }}">{{ p.servicio }}</a></td><td>{{ p.ct }}</td><td><code>{{ p.env }}</code></td>
+  <td>{% if p.tiene_plantilla %}{{ p.variables }} variables{% else %}<span class="mal">sin plantilla</span>{% endif %}</td>
+  <td>{% if p.agentes %}<span class="etiqueta ojo">visible para los agentes</span>{% endif %}</td></tr>
+{% endfor %}
+</table></div>
+{% endblock %}

@@ -1,0 +1,75 @@
+name: pruebas
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  SOPS_VERSION: "3.13.3"
+  # sha256 de sops-v3.13.3.linux.amd64. Tomado del binario del contenedor del
+  # taller (2026-11-04) y comprobado ADEMÁS contra el checksums.txt de la release
+  # en el paso de instalación: si alguno no coincide, el CI falla.
+  SOPS_SHA256: "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b"
+
+jobs:
+  pruebas:
+    # Runners de GitHub: el repo es público y un runner propio ejecutaría el código de cualquier PR en una máquina
+    # de casa. Sin secretos: las pruebas usan dobles y claves de juguete.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # actions/checkout deja .git/config.worktree con los ajustes de sparse-checkout. El instalador rechaza
+      # cualquier config.worktree a propósito (test_config_worktree_del_checkout_se_rechaza_sin_orden_git),
+      # así que aquí se quita solo si ese fichero trae únicamente esas claves.
+      - name: Quitar el config.worktree que deja actions/checkout
+        run: |
+          set -euo pipefail
+          f=.git/config.worktree
+          [ -e "$f" ] || exit 0
+          ajenas="$(git config --file "$f" --list | grep -vE '^(core\.sparsecheckout(cone)?|index\.sparse)=' || true)"
+          if [ -n "$ajenas" ]; then
+            echo "config.worktree con claves ajenas a actions/checkout: no se toca"; exit 1
+          fi
+          rm -f "$f"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: age y shellcheck
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age shellcheck
+          age --version
+          shellcheck --version | head -2
+
+      - name: sops ${{ env.SOPS_VERSION }} (versión y sha256 fijados)
+        run: |
+          set -euo pipefail
+          base="https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}"
+          bin="sops-v${SOPS_VERSION}.linux.amd64"
+          curl -fsSLo "$bin" "$base/$bin"
+          curl -fsSLo checksums.txt "$base/sops-v${SOPS_VERSION}.checksums.txt"
+          echo "${SOPS_SHA256}  $bin" | sha256sum -c -
+          sha256sum -c checksums.txt --ignore-missing
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 "$bin" "$HOME/.local/bin/sops"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/sops" --version --disable-version-check
+
+      - name: Instalar el paquete
+        run: pip install -e '.[pruebas]'
+
+      - name: pytest (doble, desbloqueo real e instalador)
+        # Las de contrato se saltan solas sin BOVEDA_MOTOR_REAL: el repo de datos es
+        # privado y aún no hay deploy key de solo lectura.
+        run: python -m pytest -q tests
+
+      - name: shellcheck
+        run: shellcheck -x empaquetado/instalar.sh empaquetado/arranque-proxmox.sh

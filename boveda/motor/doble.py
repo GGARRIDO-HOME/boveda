@@ -1,0 +1,575 @@
+"""Doble del motor en memoria, para las pruebas de la web.
+
+Cumple el mismo contrato que el driver, sin procesos ni ficheros, y deja
+inyectar fallos:
+
+    m = MotorDoble()
+    m.fallar["desplegar"] = "CT caído"       # ese método devuelve rc=1 con ese texto
+    m.anclado = False                         # motor desanclado: escrituras -> MotorDesanclado
+    m.ocupado_por = "otra persona"            # cerrojo ocupado
+
+`m.llamadas` guarda (método, argumentos SIN valores) para comprobar el orden.
+"""
+import json
+import contextlib
+import copy
+import hashlib
+import re
+import secrets
+import threading
+
+import yaml
+
+from .. import mapa_texto
+from .contrato import (CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
+                       Resultado)
+
+MAPA_DOBLE = """# Mapa del doble. Este comentario tiene que sobrevivir a las ediciones.
+services:
+  # comentario de una entrada
+  api_token:
+    rotacion: externa
+    panel: https://ejemplo.invalid/tokens
+    destinos:
+    - ct: 201
+      servicio: tienda
+      var: API_TOKEN
+  tienda_db:
+    rotacion: interna
+    destinos:
+    - ct: 201
+      servicio: tienda
+      var: DB_PASSWORD
+  libre_jwt:
+    rotacion: interna
+    destinos: []
+infrastructure:
+  cert_key:
+    rotacion: no_rotar
+    destinos: []
+despliegues:
+  tienda:
+    ct: 201
+    env: /opt/tienda/.env
+  notas:
+    ct: 202
+    env: /opt/notas/.env
+    mundo: desarrollo
+"""
+
+PLANTILLAS_DOBLE = {
+    "tienda": "# plantilla de la tienda\nAPI_TOKEN=${SECRET:api_token}\nDB_PASSWORD=${SECRET:tienda_db}\nLOG_LEVEL=info\n",
+    "notas": "# plantilla de notas\nNOTAS_PUERTO=8080\n",
+}
+
+
+class MotorDoble(Motor):
+    def __init__(self):
+        self.texto_mapa = MAPA_DOBLE
+        self.plantillas = dict(PLANTILLAS_DOBLE)
+        self.vault = {"services": {"API_TOKEN": "valor-api-de-prueba-123", "TIENDA_DB": "clave-db-de-prueba-456",
+                                   "LIBRE_JWT": "jwt-de-prueba-789"},
+                      "infrastructure": {"cert_key": "-----BEGIN-----\nAAAA\n-----END-----\n"}}
+        self.anclado = True
+        self.ocupado_por = None
+        self.fallar = {}
+        self.llamadas = []
+        self.solo_ct = {201: ["VIEJA_SOLO_CT"]}
+        self.sin_env = set()            # CT cuyo .env aún no existe: el ensayo dice NUEVO (capturas de la guía)
+        self.commits = []
+        self.sucios = set()
+        self._hilo = threading.Lock()
+        self._dentro = False
+        self.diario = None          # un Diario real (las pruebas de B4 lo ponen); None: sin diario
+        self.entregas = {}          # ruta de entrega -> valor (derivada en pasos)
+
+    # ── utilidades ───────────────────────────────────────────────────────────
+    def _anotar(self, metodo, *args):
+        self.llamadas.append((metodo, *args))
+
+    def _fallo(self, metodo):
+        if metodo in self.fallar:
+            return Resultado(1, str(self.fallar[metodo]))
+        return None
+
+    def _exigir_anclado(self):
+        if not self.anclado:
+            raise MotorDesanclado("HEAD del motor distinto del ancla")
+
+    def _exigir_escritor(self):
+        if not self._dentro:
+            raise ErrorMotor("escritura fuera del cerrojo")
+
+    # ── datos ────────────────────────────────────────────────────────────────
+    def mapa(self):
+        return yaml.safe_load(self.texto_mapa) or {}
+
+    def mapa_texto(self):
+        return self.texto_mapa
+
+    def plantilla(self, servicio):
+        return self.plantillas.get(servicio)
+
+    def estado_motor(self):
+        if self.anclado:
+            return EstadoMotor(True, "a" * 40, "a" * 40, datos_head="c" * 40, datos_ancla="c" * 40)
+        return EstadoMotor(False, "b" * 40, "a" * 40, [], " ops/rotar.py | 3 ++-\n 1 file changed",
+                           "HEAD del motor distinto del ancla", datos_head="c" * 40, datos_ancla="c" * 40)
+
+    def aceptar_motor(self, esperado, datos_esperado=None):
+        self._anotar("aceptar_motor")
+        if esperado != self.estado_motor().head:
+            raise CambiadoPorOtro("el motor cambió desde que lo revisaste")
+        self.anclado = True
+        return "b" * 40
+
+    def huella_estado(self):
+        estado = (self.texto_mapa, sorted(self.plantillas.items()),
+                  sorted((s, sorted(d.items())) for s, d in self.vault.items()), self.estado_motor().head)
+        return hashlib.sha256(repr(estado).encode()).hexdigest()
+
+    def diff_motor(self, limite=200_000):
+        return "" if self.anclado else "diff --git a/ops/rotar.py b/ops/rotar.py\n-viejo\n+nuevo\n"
+
+    def ocupado(self):
+        if self.ocupado_por:
+            return self.ocupado_por
+        if self._hilo.locked():
+            return "la web, con otra operación en curso"
+        return None
+
+    def huellas(self):
+        return {"version": 1, "secretos": {k: {"seccion": s, "huella": "0" * 16}
+                                           for s, d in self.vault.items() for k in d}, "agujas": {}}
+
+    def claves_en_vault(self):
+        return {s: set(d) for s, d in self.vault.items()}
+
+    def cambios(self):
+        return {"ficheros": sorted(self.sucios), "secretos": sorted({n for n in self._tocados()})}
+
+    def _tocados(self):
+        return getattr(self, "_secretos_tocados", set())
+
+    def _tocar(self, fichero, secreto=None):
+        self.sucios.add(fichero)
+        if secreto:
+            self._secretos_tocados = self._tocados() | {secreto}
+
+    # ── un solo escritor ─────────────────────────────────────────────────────
+    @contextlib.contextmanager
+    def escritor(self, quien):
+        self._exigir_anclado()
+        if self.ocupado_por:
+            raise Ocupado(f"la bóveda está ocupada por: {self.ocupado_por}")
+        if not self._hilo.acquire(blocking=False):
+            raise Ocupado("la web ya tiene otra operación en curso")
+        self._dentro = True
+        try:
+            yield
+        finally:
+            self._dentro = False
+            self._hilo.release()
+
+    def editar_mapa(self, funcion):
+        self._exigir_escritor()
+        leido = self.texto_mapa
+        h = hashlib.sha256(leido.encode()).hexdigest()
+        nuevo = funcion(leido)
+        if hashlib.sha256(self.texto_mapa.encode()).hexdigest() != h:
+            raise CambiadoPorOtro("el mapa cambió desde que se leyó")
+        if nuevo != leido:
+            self.texto_mapa = nuevo
+            self._tocar("ops/vault-mapa.yaml")
+
+    def editar_plantilla(self, servicio, funcion, crear=False):
+        self._exigir_escritor()
+        if servicio not in self.plantillas and not crear:
+            raise ErrorMotor(f"no existe la plantilla de {servicio}")
+        nuevo = funcion(self.plantillas.get(servicio, ""))
+        self.plantillas[servicio] = nuevo
+        self._tocar(f"services/{servicio}/.env.template")
+
+    # ── herramientas sin clave ───────────────────────────────────────────────
+    def huellas_comprobar(self):
+        self._exigir_anclado()
+        f = self._fallo("huellas_comprobar")
+        if f:
+            return f, {"ok": False, "secretos": None, "problemas": [f.texto]}
+        n = sum(len(d) for d in self.vault.values())
+        return Resultado(0, f"✓ al día: {n} secretos"), {"ok": True, "secretos": n, "problemas": []}
+
+    def coherencia(self, clave=None):
+        self._exigir_anclado()
+        f = self._fallo("coherencia")
+        if f:
+            return f, {"ok": False, "lineas": [], "fallos": [f.texto], "avisos": []}
+        return Resultado(0, "Las listas cuadran."), {"ok": True, "lineas": ["todo cuadra"], "fallos": [],
+                                                     "avisos": []}
+
+    def estado_cli(self):
+        self._exigir_anclado()
+        return Resultado(0, "Ninguna operación abierta."), {"despliegues": 2, "abiertas": [], "ninguna": True}
+
+    def _destinos(self, secreto=None):
+        m = self.mapa()
+        for s in ("services", "infrastructure"):
+            for n, e in (m.get(s) or {}).items():
+                if secreto and n != secreto:
+                    continue
+                for d in (e or {}).get("destinos") or []:
+                    yield n, d
+
+    def verificar(self, secreto=None):
+        self._exigir_anclado()
+        self._anotar("verificar", secreto)
+        f = self._fallo("verificar")
+        filas = [{"ct": str(d["ct"]), "var": d.get("var", "—"), "estado": "OK" if not f else "DISTINTO"}
+                 for _, d in self._destinos(secreto)]
+        return (f or Resultado(0, "Todo coincide")), filas
+
+    def ensayar_destino(self, destino):
+        """Solo lectura: no toca el vault ni los destinos. Responde según lo que el doble tiene."""
+        self._exigir_anclado()
+        self._anotar("ensayar_destino", sorted(k for k in destino if k not in ("valor",)))
+        f = self._fallo("ensayar_destino")
+        if f:
+            return f, {"ok": False, "accion": None, "motivo": str(f.texto), "texto": f"no puede: {f.texto}"}
+        var = str(destino.get("var") or destino.get("clave") or "")
+        if var.upper() in self.vault["services"] and destino.get("ct") is not None:
+            n = len(self.vault["services"][var.upper()])
+            texto = f"línea 3 de {destino.get('fichero') or 'el .env'}: {var}=•••• ({n} caracteres). Se parchea."
+            return Resultado(0, texto), {"ok": True, "accion": "parchear", "formato": destino.get("formato") or "env_linea",
+                                         "clave": var, "linea": 3, "longitud": n, "unidad": "caracteres",
+                                         "filas": None, "modo_actual": None, "texto": texto, "motivo": ""}
+        motivo = f"no hay la clave {var} en el destino"
+        return Resultado(1, motivo), {"ok": False, "accion": None, "formato": destino.get("formato") or "env_linea",
+                                      "clave": var or None, "linea": None, "longitud": None, "unidad": None,
+                                      "filas": None, "modo_actual": None, "texto": f"no puede: {motivo}",
+                                      "motivo": motivo}
+
+    # ── herramientas con clave ───────────────────────────────────────────────
+    def _exigir_clave(self, clave):
+        if not clave or "AGE-SECRET-KEY-" not in clave:
+            raise ErrorMotor("hace falta la identidad desbloqueada")
+
+    def ensayo(self, ct, clave):
+        self._exigir_anclado()
+        self._exigir_clave(clave)
+        self._anotar("ensayo", ct)
+        f = self._fallo("ensayo")
+        if f:
+            return f, [{"ct": ct, "servicio": "?", "ruta": "?", "veredicto": "ERROR", "diff": [], "solo_ct": [],
+                        "solo_tpl": [], "error": f.texto}]
+        bloques = []
+        for svc, e in (self.mapa().get("despliegues") or {}).items():
+            if e.get("ct") == ct:
+                solo = self.solo_ct.get(ct, [])
+                if str(ct) in {str(x) for x in self.sin_env}:
+                    nombres = [l.split("=", 1)[0] for l in (self.plantillas.get(svc) or "").splitlines()
+                               if "=" in l and not l.startswith("#")]
+                    bloques.append({"ct": ct, "servicio": svc, "ruta": e.get("env"), "veredicto": "NUEVO",
+                                    "diff": [], "solo_ct": [], "solo_tpl": nombres, "error": ""})
+                    continue
+                bloques.append({"ct": ct, "servicio": svc, "ruta": e.get("env"),
+                                "veredicto": "PARCIAL" if solo else "IDENTICO", "diff": [], "solo_ct": list(solo),
+                                "solo_tpl": [], "error": ""})
+        return Resultado(0, "ensayo del doble"), bloques
+
+    def desplegar(self, ct, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("desplegar", ct)
+        return self._fallo("desplegar") or Resultado(0, "✓ Despliegue completo")
+
+    def poner(self, nombre, seccion, valor, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("poner", nombre, seccion)
+        f = self._fallo("poner")
+        if f:
+            return f
+        k = nombre.upper() if seccion == "services" else nombre.lower()
+        texto = bytes(valor).decode()
+        if seccion == "services" and "\n" in texto:
+            return Resultado(1, "El valor tiene saltos de linea: no cabe en un .env.")
+        self.vault[seccion][k] = texto
+        self._tocar(f"vault/sops/{'services.sops.env' if seccion == 'services' else 'infrastructure.sops.yaml'}",
+                    nombre)
+        return Resultado(0, f"OK {k}")
+
+    def huellas_regenerar(self, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("huellas_regenerar")
+        self._tocar("vault/huellas.json")
+        return self._fallo("huellas_regenerar") or Resultado(0, "huellas regeneradas")
+
+    def rotar_interna(self, nombre, aplicar, clave, por=""):
+        self._exigir_anclado()
+        self._exigir_clave(clave)
+        self._anotar("rotar_interna", nombre, aplicar)
+        if aplicar:
+            self._exigir_escritor()
+        f = self._fallo("rotar_interna")
+        if f:
+            return f, {"plan": [], "reinicios": "", "error": f.texto, "completada": False}
+        plan = [{"ct": d["ct"], "servicio": d.get("servicio"), "ruta": "/opt/x/.env", "var": d.get("var")}
+                for _, d in self._destinos(nombre)]
+        if not plan:
+            return Resultado(1, f"{nombre} no tiene destinos"), {"plan": [], "reinicios": "",
+                                                                 "error": f"{nombre} no tiene destinos",
+                                                                 "completada": False}
+        if aplicar:
+            valor = "rotado-" + hashlib.sha256(nombre.encode()).hexdigest()[:20]
+            self.vault["services"][nombre.upper()] = valor
+            self._tocar("vault/sops/services.sops.env", nombre)
+            self._abrir_con_copias(nombre, valor, por)
+            if self.diario is not None and self.copias_bd(nombre):
+                # como boveda_cli: rotado y verificado, pero la operación queda abierta hasta marcar las copias
+                return Resultado(3, "rotado; faltan copias en bases de datos"), {
+                    "plan": plan, "reinicios": "", "error": "", "completada": False}
+        return Resultado(0, "plan"), {"plan": plan, "reinicios": "", "error": "", "completada": aplicar}
+
+    # ── copias en bases de datos: como boveda_cli, la operación no se cierra hasta marcarlas ─────────
+    def copias_bd(self, nombre):
+        """[(clave de en_base_de_datos, pasos)] de las copias que declara el mapa para `nombre`."""
+        return [(k, str(e.get("pasos") or "")) for k, e in ((self.mapa().get("en_base_de_datos")) or {}).items()
+                if isinstance(e, dict) and e.get("secreto") == nombre]
+
+    def _abrir_con_copias(self, nombre, valor, por=""):
+        if self.diario is None:
+            return None
+        copias = self.copias_bd(nombre)
+        op = self.diario.abrir("rotar", nombre, [f"bd:{k}" for k, _ in copias], por or "doble")
+        for k, _ in copias:
+            self.diario.paso(op, f"bd:{k}", "pendiente")
+        self.diario.paso(op, "vault", "escrito", hashlib.sha256(valor.encode()).hexdigest()[:10])
+        self.diario.paso(op, "verificado", "ok")
+        return op
+
+    def marcar_bd(self, op, bd, huella, por):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._anotar("marcar_bd", op, bd)
+        if self.diario is None:
+            return Resultado(1, "sin diario")
+        o = self.diario.abiertas().get(op)
+        if not o or o["hechos"].get(f"bd:{bd}") != "pendiente":
+            return Resultado(1, f"`{bd}` no es un paso pendiente de {op}.")
+        esperada = next((e.get("huella") for e in self.diario.leer() if e.get("op") == op
+                         and e.get("destino") == "vault"), None)
+        if huella != esperada:
+            return Resultado(1, "La huella no es la del valor nuevo de la operación: no se marca.")
+        self.diario.paso(op, f"bd:{bd}", "hecho", huella)
+        restantes = [k for k, v in self.diario.abiertas().get(op, {}).get("hechos", {}).items()
+                     if k.startswith("bd:") and v == "pendiente"]
+        if restantes:
+            return Resultado(3, f"Marcado {bd}. Faltan {len(restantes)} copia(s).")
+        self.diario.cerrar(op, "completada")
+        return Resultado(0, f"Marcado {bd} en {op}.")
+
+    # ── rotar en BD y derivada en pasos (paso 6a, B3) ─────────────────────────────────────────────
+    def rotar_clave_bd(self, nombre, rol, aplicar, clave):
+        self._exigir_anclado()
+        self._exigir_clave(clave)
+        if aplicar:
+            self._exigir_escritor()
+        self._anotar("rotar_clave_bd", nombre, rol, aplicar)
+        f = self._fallo("rotar_clave_bd")
+        if f:
+            return f
+        if not aplicar:
+            return Resultado(0, f"✓ la contraseña actual de {rol} conecta (ensayo)")
+        self.vault["services"][nombre.upper()] = "bd-" + hashlib.sha256((nombre + rol).encode()).hexdigest()[:20]
+        self._tocar("vault/sops/services.sops.env", nombre)
+        return Resultado(0, f"Rotado. {rol}: contraseña nueva")
+
+    def _derivada(self, nombre):
+        e = (self.mapa().get("services") or {}).get(nombre) or {}
+        if e.get("rotacion") != "derivada" or not e.get("herramienta"):
+            return None, f"{nombre} no es una derivada con herramienta"
+        cts = sorted({d["ct"] for d in e.get("destinos") or [] if isinstance(d, dict) and d.get("ct")})
+        return {"herramienta": e["herramienta"], "usuario": e.get("usuario"), "cts": cts,
+                "destinos": len(e.get("destinos") or [])}, ""
+
+    def derivada_ensayo(self, nombre, clave):
+        self._exigir_anclado()
+        self._exigir_clave(clave)
+        self._anotar("derivada_ensayo", nombre)
+        f = self._fallo("derivada_ensayo")
+        if f:
+            return f, {"ok": False, "herramienta": None, "usuario": None, "cts": [], "destinos": 0,
+                       "motivo": str(f.texto)}
+        datos, motivo = self._derivada(nombre)
+        if datos is None:
+            return Resultado(1, motivo), {"ok": False, "herramienta": None, "usuario": None, "cts": [],
+                                          "destinos": 0, "motivo": motivo}
+        return Resultado(0, "Ensayo"), {"ok": True, "motivo": "", **datos}
+
+    def derivada_entregar(self, nombre, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("derivada_entregar", nombre)
+        f = self._fallo("derivada_entregar")
+        if f:
+            return f, {"ok": False, "ruta": None, "motivo": str(f.texto)}
+        if self._derivada(nombre)[0] is None:
+            return Resultado(1, "no es una derivada"), {"ok": False, "ruta": None, "motivo": "no es una derivada"}
+        ruta = f"/dev/shm/boveda-{secrets_hex(6)}"
+        self.entregas[ruta] = (nombre, "contraseña-de-prueba-" + secrets_hex(8))
+        return Resultado(0, "entregada"), {"ok": True, "ruta": ruta, "motivo": ""}
+
+    def derivada_aplicar(self, nombre, ruta, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("derivada_aplicar", nombre)
+        f = self._fallo("derivada_aplicar")
+        entrega = self.entregas.pop(ruta, None)     # se destruye pase lo que pase
+        if f:
+            return f
+        if entrega is None or entrega[0] != nombre:
+            return Resultado(1, "No hay una contraseña entregada en esa ruta (caducó o ya se usó).")
+        self.vault["services"][nombre.upper()] = "derivada-" + hashlib.sha256(entrega[1].encode()).hexdigest()[:20]
+        self._tocar("vault/sops/services.sops.env", nombre)
+        return Resultado(0, "Rotado.")
+
+    def derivada_cancelar(self, ruta):
+        # Como el driver: solo una ruta de entrega de la bóveda. Cualquier otra, ErrorMotor (y nada se toca).
+        if not re.fullmatch(r"/[^\0]+/boveda-[0-9a-f]{12}", ruta or ""):
+            raise ErrorMotor("la entrega no es una ruta de la bóveda")
+        self._anotar("derivada_cancelar")
+        self.entregas.pop(ruta, None)
+        return Resultado(0, "Entrega cancelada: no se ha cambiado nada.")
+
+    def reanudar(self, clave):
+        self._exigir_escritor()
+        self._anotar("reanudar")
+        return Resultado(0, "Nada que reanudar.")
+
+    def quitar_del_vault(self, nombre, seccion, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("quitar_del_vault", nombre, seccion)
+        f = self._fallo("quitar_del_vault")
+        if f:
+            return f
+        k = nombre.upper() if seccion == "services" else nombre.lower()
+        self.vault[seccion].pop(k, None)
+        self._tocar("vault/sops/services.sops.env", nombre)
+        return Resultado(0, "")
+
+    def revelar(self, nombre, seccion, clave):
+        self._exigir_clave(clave)
+        self._anotar("revelar", nombre)
+        k = nombre.upper() if seccion == "services" else nombre.lower()
+        if k not in self.vault.get(seccion, {}):
+            raise ErrorMotor(f"no se pudo descifrar {k}")
+        return bytearray(self.vault[seccion][k].encode())
+
+    def capturar(self, ct, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("capturar", ct)
+        f = self._fallo("capturar")
+        if f:
+            return f
+        for s in ("services", "infrastructure"):
+            for n, e in (self.mapa().get(s) or {}).items():
+                c = (e or {}).get("captura")
+                if c and str(c[0]) == str(ct):
+                    self.vault[s][n.upper() if s == "services" else n] = "capturado-" + n
+        return Resultado(0, "capturados")
+
+    def huella_captura(self, ct, ruta, var, seccion):
+        self._exigir_anclado()
+        self._anotar("huella_captura", ct)
+        f = self._fallo("huella_captura")
+        if f:
+            return f, {"ok": False, "huella": None, "longitud": None, "motivo": str(f.texto)}
+        import hashlib as _h
+        huella = _h.sha256(f"{ct}|{ruta}|{var}|{seccion}".encode()).hexdigest()[:16]
+        return Resultado(0, "ok"), {"ok": True, "huella": huella, "longitud": 24, "motivo": ""}
+
+    # 0.5: lo que contesta el doble a «inventario» y «buscar» (las pruebas lo cambian).
+    inventario_nodo = [{"id": "201", "tipo": "ct", "nombre": "tienda", "estado": "running", "permitido": True},
+                       {"id": "205", "tipo": "ct", "nombre": "vacio", "estado": "running", "permitido": True},
+                       {"id": "130", "tipo": "vm", "nombre": "pdm", "estado": "running", "permitido": True,
+                        "agente": "responde"},
+                       {"id": "100", "tipo": "vm", "nombre": "ha", "estado": "running", "permitido": True,
+                        "agente": "activado"},
+                       {"id": "140", "tipo": "ct", "nombre": "boveda", "estado": "running", "permitido": False}]
+    ficheros_guest = [["/opt/vacio/.env", 120, 1764000000], ["/opt/vacio/docker-compose.yml", 400, 1764000000]]
+
+    def nodo(self, accion, nodo, clave=None, guest=None):
+        self._exigir_anclado()
+        if accion == "configurar":
+            self._exigir_clave(clave)
+        self._anotar("nodo", accion, nodo, *([guest] if guest is not None else []))
+        f = self._fallo("nodo")
+        if f:
+            return f
+        if accion == "inventario":
+            return Resultado(0, json.dumps({"guests": self.inventario_nodo}))
+        if accion == "buscar":
+            return Resultado(0, json.dumps({"ficheros": self.ficheros_guest}))
+        if accion == "comprobar":
+            return Resultado(0, f"el nodo {nodo} contesta por su orden forzada")
+        return Resultado(0, f"el nodo {nodo} aceptó la configuración (serie 1 huella 0123456789abcdef)")
+
+    def entregar_destino(self, nombre, indice, clave):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._exigir_clave(clave)
+        self._anotar("entregar_destino", nombre, indice)
+        f = self._fallo("entregar_destino")
+        if f:
+            return f
+        destinos = (self.mapa().get("services") or {}).get(nombre) or (self.mapa().get("infrastructure") or {}).get(nombre) or {}
+        lista = destinos.get("destinos") or []
+        if not isinstance(indice, int) or not 0 <= indice < len(lista):
+            return Resultado(1, "no hay ese destino")
+        return Resultado(0, f"entregado {nombre} en el destino {indice}")
+
+    def buscar_copias(self, nombre, clave):
+        self._exigir_anclado()
+        self._exigir_clave(clave)
+        self._anotar("buscar_copias", nombre)
+        return self._fallo("buscar_copias") or Resultado(0, "Ninguna copia fuera de lo declarado.")
+
+    # ── git ──────────────────────────────────────────────────────────────────
+    def commit(self, mensaje):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        f = self._fallo("commit")
+        if f:
+            return f
+        if not self.sucios:
+            return Resultado(1, "No hay cambios de la bóveda que guardar.")
+        self.commits.append((mensaje, sorted(self.sucios)))
+        self.sucios.clear()
+        self._secretos_tocados = set()
+        return Resultado(0, "commit hecho")
+
+    def subir(self):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._anotar("subir")
+        return self._fallo("subir") or Resultado(0, "subido")
+
+    def copia(self):
+        return copy.deepcopy(self)
+
+
+__all__ = ["MotorDoble", "mapa_texto"]
+
+
+def secrets_hex(n: int) -> str:
+    return secrets.token_hex(n)

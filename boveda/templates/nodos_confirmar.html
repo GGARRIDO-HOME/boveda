@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Nodos{% endblock %}
+{% block contenido %}
+<h1>¿Es tu nodo?</h1>
+{% if anterior %}
+<div class="aviso grave">{{ nodo }} ya estaba conectado (en <code>{{ anterior.host }}</code>). Si sigues, su clave de
+servidor guardada se sustituye por esta. Hazlo solo si reinstalaste el nodo o cambió de IP.</div>
+{% endif %}
+<p>En <code>{{ host }}</code> contesta una máquina con esta huella:</p>
+<pre class="orden">{{ clave[2] }}</pre>
+<p>Pega abajo la <strong>última línea</strong> que imprimió el bloque en la Shell del nodo (empieza por
+<code>256 SHA256:</code>). Si no la tienes, en esa Shell: <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>.
+La bóveda comprueba que son iguales; si no lo son, esa dirección no es tu nodo y no se conecta.</p>
+<form method="post" action="{{ url_for('nodos_web.confirmar') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="nodo" value="{{ nodo }}">
+  <input type="hidden" name="host" value="{{ host }}">
+  <input type="hidden" name="tipo" value="{{ clave[0] }}">
+  <input type="hidden" name="blob" value="{{ clave[1] }}">
+  <label for="huella_nodo">La huella que imprimió el nodo</label>
+  <input id="huella_nodo" type="text" name="huella_nodo" required placeholder="256 SHA256:… root@{{ nodo }} (ED25519)">
+  <button type="submit">Conectar {{ nodo }}</button>
+</form>
+<p><a href="{{ url_for('nodos_web.pagina') }}">Volver</a></p>
+{% endblock %}

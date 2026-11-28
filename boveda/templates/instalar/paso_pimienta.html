@@ -1,0 +1,10 @@
+{% if ver.hecho %}
+  <p>La pimienta ya está creada. No se muestra ni se puede ver desde aquí.</p>
+{% else %}
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <p>Se crea la pimienta de las huellas: una clave secreta de 64 caracteres con permisos 0600. <strong>No se
+      muestra.</strong> Va dentro del kit de recuperación.</p>
+    <button type="submit">Crear la pimienta</button>
+  </form>
+{% endif %}

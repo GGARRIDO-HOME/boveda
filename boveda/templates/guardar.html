@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block titulo %}Guardar{% endblock %}
+{% block contenido %}
+<h1>Guardar{{ ayuda("guardar.que_es") }}</h1>
+<h2>Cambios sin guardar</h2>
+{% if cambios.ficheros %}
+<div class="caja"><strong>Ficheros:</strong><ul>{% for f in cambios.ficheros %}<li><code>{{ f }}</code></li>{% endfor %}</ul>
+<strong>Secretos tocados:</strong> {{ cambios.secretos|join(", ") or "—" }}</div>
+<form method="post" action="{{ url_for('guardar_commit') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="mensaje">Qué has cambiado, en una frase (sin valores: se rechaza si lleva alguno)</label>
+  <input id="mensaje" type="text" name="mensaje" required minlength="3" maxlength="300">
+  <button type="submit">Guardar los cambios</button>{{ ayuda("guardar.commit") }}
+</form>
+{% else %}<p class="ok">No hay cambios sin guardar.</p>{% endif %}
+<form method="post" action="{{ url_for('guardar_subir') }}" data-confirmar="¿Subir lo guardado a la copia remota?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Subir a la copia remota</button>{{ ayuda("guardar.subir") }}
+</form>
+{% endblock %}

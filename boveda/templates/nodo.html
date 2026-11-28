@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}{{ n.nombre }}{% endblock %}
+{% block contenido %}
+<h1>{{ n.nombre }} <span class="etiqueta {{ 'ok' if n.conectado else 'ojo' }}">{{ "conectado" if n.conectado else "sin conectar" }}</span>{{ ayuda("nodo.conexion") }}</h1>
+{% if resultado %}
+  <div class="aviso {{ 'exito' if resultado[1] else 'grave' }}" role="status">{{ '✔' if resultado[1] else '✗' }} {{ resultado[2] }}</div>
+{% endif %}
+<div class="caja">
+  {% if n.conectado %}
+  {% if desbloqueada %}
+  <p class="suave">Nodo de Proxmox en <code>{{ n.host }}</code>{% if n.puerto != 22 %}:{{ n.puerto }}{% endif %}.</p>
+  <div class="acciones">
+    <form method="post" action="{{ url_for('nodos_web.comprobar', nodo=n.nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
+      <button type="submit">Comprobar</button>{{ ayuda("nodos.comprobar") }}
+    </form>
+    <form method="post" action="{{ url_for('nodos_web.configurar', nodo=n.nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
+      <button type="submit" class="secundario">Enviar configuración</button>{{ ayuda("nodos.enviar_configuracion") }}
+    </form>
+  </div>
+  <details class="mas"><summary>Más acciones: quitar el nodo</summary>
+    <form method="post" action="{{ url_for('nodos_web.quitar', nodo=n.nombre) }}" data-confirmar="¿Quitar {{ n.nombre }}? La bóveda deja de escribir en sus CT.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar {{ n.nombre }}</button>{{ ayuda("nodos.quitar") }}
+    </form>
+  </details>
+  {% endif %}
+  {% else %}
+  <p>La bóveda aún no puede escribir en este nodo.{% if desbloqueada %} <a class="boton" href="{{ url_for('nodos_web.pagina') }}">Conectarlo</a>{% endif %}</p>
+  {% endif %}
+</div>
+
+<h2>Máquinas con programas</h2>
+{% if n.maquinas %}<ul class="maquinas">{% for m in n.maquinas %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
+{% else %}<p class="suave">Ninguna todavía. Las máquinas salen aquí cuando tienen algún programa.{% if desbloqueada %} <a href="{{ url_for('nuevo_programa') }}">Añadir un programa</a>{% endif %}</p>{% endif %}
+{% endblock %}

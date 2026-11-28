@@ -1,0 +1,13 @@
+[Unit]
+Description=Socket del ayudante con root de la bóveda (lo llama la web, uid boveda)
+Documentation=https://github.com/GGARRIDO-HOME/boveda/blob/main/docs/INSTALADOR-WEB.md
+
+[Socket]
+ListenStream=/run/boveda/ayudante.sock
+SocketUser=root
+SocketGroup=boveda
+SocketMode=0660
+Accept=no
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<h1>{{ titulo }}</h1>
+<div class="aviso {{ 'exito' if ok else 'grave' }}" role="{{ 'status' if ok else 'alert' }}"><span class="{{ 'ok' if ok else 'mal' }}">{{ "Hecho" if ok else "Falló" }}.</span> {{ texto }}</div>
+{% for a in avisos or [] %}<div class="aviso">{{ a }}</div>{% endfor %}
+{% if revocar and s %}
+<div class="aviso grave">Borrar o rotar NO revoca. Revoca el valor viejo en el proveedor:
+  {% if s.panel %}<a href="{{ s.panel }}" rel="noopener noreferrer" target="_blank">{{ s.revocar or s.panel }}</a>{% else %}{{ s.revocar or "su panel" }}{% endif %}</div>
+{% elif s and ok %}
+<div class="aviso">Revoca el valor viejo donde lo tuvieras guardado fuera de la bóveda (otro panel, un fichero suelto):
+  rotar aquí no lo borra.</div>
+{% endif %}
+{% if configuracion %}<div class="aviso">Marcadas como configuración (no se tocan): {{ configuracion|join(", ") }}. Ojo: la
+  próxima entrega completa las quitaría del CT si no están en la plantilla; añádelas a mano.</div>{% endif %}
+{% for r in resultados or [] %}<h2>{{ r.etiqueta or ("CT " ~ r.ct) }} · <span class="{{ 'ok' if r.ok else 'mal' }}">{{ "bien" if r.ok else "mal" }}</span></h2>
+<pre>{{ r.texto }}</pre>{% endfor %}
+{% if filas %}<h2>Verificación</h2><div class="tabla"><table><caption class="solo-lector">Resultado de la verificación</caption><tr><th scope="col">CT</th><th scope="col">Variable</th><th scope="col">Estado</th></tr>
+{% for f in filas %}<tr><td>{{ f.ct }}</td><td>{{ f.var }}</td><td class="{{ 'ok' if f.estado == 'OK' else 'mal' }}">{{ f.estado }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% if salida %}<pre>{{ salida }}</pre>{% endif %}
+{% if bd_pendientes %}{% set pendientes = bd_pendientes %}{% include "_bd_pendientes.html" %}{% endif %}
+{% if entregar_ct %}
+<form method="post" action="{{ url_for('entregar_ensayo') }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ entregar_ct }}">
+  <button type="submit">Ensayar entrega en el CT {{ entregar_ct }}</button>
+</form>
+{% endif %}
+<p><a href="{{ volver }}">Volver</a></p>
+{% endblock %}

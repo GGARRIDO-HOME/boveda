@@ -1,0 +1,597 @@
+"""API de agentes: la parte sin Flask (paso 6, tarea 3).
+
+- Testigos: un secreto aleatorio (`bvda_…`) por agente y alcance. En disco solo va
+  su SHA-256. Un testigo no desbloquea la bóveda ni llega nunca a la identidad age:
+  la API no lee cookies ni sesiones.
+- Identificadores: opacos. Un HMAC-SHA256 del nombre con una clave de la bóveda
+  (en el estado, fuera del repo de datos). Nunca se derivan del VALOR de un secreto:
+  el sha256[:10] de un valor de poca entropía se saca por fuerza bruta.
+- Propuestas: cada una lleva el sha256 de su contenido canónico. El dueño aprueba
+  ESE hash, y la aprobación fija también la huella del estado de la bóveda. Si cambia
+  cualquiera de los dos, hay que volver a aprobar. Un agente nunca aplica nada.
+- Máquinas prohibidas como destino: las de BOVEDA_AGENTES_PROHIBIDOS (configuración, no código)
+  más los CT de los programas con `mundo: desarrollo`. Sin la variable, falla cerrado. Se rechazan
+  al proponer y otra vez al ensayar y aplicar.
+- Ninguna respuesta de la API lleva un valor, una huella, una longitud ni nada
+  derivado del valor. Una propuesta con un valor del vault se rechaza.
+"""
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import pathlib
+import re
+import secrets
+import threading
+
+import yaml
+
+from . import seguridad as S
+from .app import (BASE_DESTINO, CLAVE_DESTINO, DUENO_DESTINO, FORMATOS_ENTERO, FORMATOS_WEB,
+                  MODO_DESTINO, TRAMO_DESTINO, coincidencias_con_vault, comprobable)
+
+ALCANCES = ("leer", "proponer")
+TIPOS = ("programa", "asignacion", "destino", "rotacion")
+ESTADOS = ("pendiente", "aprobada", "rechazada", "aplicada")
+MAX_TESTIGOS = 20
+MAX_PENDIENTES = 100
+PETICIONES_POR_MIN = 60
+MOTIVO_MAX = 300
+MAX_VARIABLES = 64
+# Lo que sustituye, en la propuesta guardada, a cada campo que llevaba un valor del vault.
+# Lo que sustituye a un valor del vault en la propuesta guardada: un carácter que la API rechaza en la
+# entrada (ver `api_agentes.proponer`), repetido tantas veces como BYTES tenía el valor. Así la propuesta
+# guardada tiene el mismo tamaño con o sin valor, y el dueño ve los campos por sus marcadores.
+MARCA = "\x7f"
+NOMBRE_TESTIGO = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+REF_OK = re.compile(r"^[sp]_[0-9a-f]{16}$")
+
+
+class NoEncontrado(Exception):
+    pass
+
+
+class Prohibido(Exception):
+    """Destino fuera del alcance de los agentes (403)."""
+
+
+class SinComprobacion(Exception):
+    """Sin pimienta no se puede comprobar que una propuesta no lleva un valor (503)."""
+
+
+class SinConfiguracion(Exception):
+    """Falta BOVEDA_AGENTES_PROHIBIDOS: sin ella no se admiten propuestas con máquina (503)."""
+
+
+class TechoAlcanzado(Exception):
+    """El testigo ha hecho hoy todas las propuestas que le tocan (BOVEDA_AGENTES_TECHO_DIA): 429, con o sin valor."""
+
+
+class SinTopologia(Exception):
+    """La lista fija tiene nombres de nodo y no se sabe en qué nodo vive el guest: falla cerrado (503)."""
+
+
+MENSAJE_SIN_CONFIGURACION = ("falta BOVEDA_AGENTES_PROHIBIDOS en la configuración de la bóveda: sin ella no se "
+                             "admiten propuestas de programa, asignación ni destino. Pon los guests que los agentes "
+                             "no pueden usar (por ejemplo 111,141), o déjala vacía si no hay ninguno fijo.")
+
+
+def _ahora_iso(ahora: float) -> str:
+    return datetime.datetime.fromtimestamp(ahora, datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _sha(texto: str) -> str:
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+def huella_propuesta(pid: str, tipo: str, datos: dict, motivo: str, clave: bytes) -> str:
+    """HMAC-SHA256 (con la clave de los identificadores) de la propuesta: lo que el dueño aprueba. Lleva el
+    identificador aleatorio de la propuesta: dos propuestas con el mismo contenido (o con un marcador en el
+    lugar de un valor) no dan el mismo hash, y el agente no puede calcularlo ni compararlo."""
+    canon = json.dumps({"id": pid, "tipo": tipo, "datos": datos, "motivo": motivo}, sort_keys=True,
+                       separators=(",", ":"), ensure_ascii=False)
+    return hmac.new(clave, f"propuesta:{canon}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def estado_publico(p: dict) -> str:
+    """Lo que ve el agente: el estado de la propuesta. Una retenida es `pendiente` (no se distingue)."""
+    return p["estado"]
+
+
+def topologia_de(raiz) -> dict | None:
+    """La topología de `boveda.yaml` de la raíz de datos, leída como DATOS (yaml), sin importar el
+    motor: la web no puede importarlo. -> {"nodo_por_defecto", "nodos": {guest: nodo}} o None si no
+    se puede leer (falta la raíz o el fichero, no es YAML, no tiene la forma esperada)."""
+    if raiz is None:
+        return None
+    try:
+        crudo = yaml.safe_load(pathlib.Path(raiz, "boveda.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    t = crudo.get("topologia") if isinstance(crudo, dict) else None
+    if t is None:
+        t = {}
+    if not isinstance(t, dict) or not isinstance(t.get("nodos") or {}, dict):
+        return None
+    defecto = t.get("nodo_por_defecto")
+    # Los nombres de nodo se comparan en minúsculas (como la lista fija, que ya se normaliza así); un guest
+    # con ceros a la izquierda o no numérico no es un guest: la topología se lee como no legible.
+    nodos = {}
+    for g, n in (t.get("nodos") or {}).items():
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", str(g)):
+            return None
+        nodos[str(g)] = str(n).strip().lower()
+    return {"nodo_por_defecto": str(defecto).strip().lower() if defecto else None, "nodos": nodos}
+
+
+def maquinas_de(raiz) -> frozenset:
+    """Los nombres de máquina que admite un destino (`maquinas`, `hosts`, los nodos y el de por defecto) de
+    `topologia` en boveda.yaml, leídos como datos. Vacío si no se puede leer: entonces solo valen CTs."""
+    if raiz is None:
+        return frozenset()
+    try:
+        crudo = yaml.safe_load(pathlib.Path(raiz, "boveda.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return frozenset()
+    t = crudo.get("topologia") if isinstance(crudo, dict) else None
+    if not isinstance(t, dict):
+        return frozenset()
+    nombres = set()
+    maquinas = t.get("maquinas")
+    if isinstance(maquinas, dict):
+        # Solo las bien formadas (las mismas que acepta el motor, boveda/motor/datos.py): una mal escrita no se
+        # ofrece en la web para fallar después en el conector.
+        nombres.update(n for n, v in maquinas.items() if isinstance(n, str) and
+                       (v == "local" or isinstance(v, dict) and isinstance(v.get("ssh"), str)))
+    if isinstance(t.get("nodos"), dict):
+        nombres.update(map(str, t["nodos"].values()))
+    if isinstance(t.get("hosts"), list):
+        nombres.update(map(str, t["hosts"]))
+    if t.get("nodo_por_defecto"):
+        nombres.add(str(t["nodo_por_defecto"]))
+    return frozenset(n for n in nombres if not n.isdigit())
+
+
+def ct_prohibido(ct: int, despliegues: dict, fijos, topo: dict | None = None) -> bool:
+    """Prohibido si el guest está en la lista fija (BOVEDA_AGENTES_PROHIBIDOS), si vive en un nodo de
+    esa lista (la relación guest -> nodo está en `topologia` de boveda.yaml, no en el registro) o si es
+    el CT de un programa con `mundo: desarrollo`. Si la lista tiene nombres de nodo y no se sabe en qué
+    nodo vive el guest (sin topología legible incluida), falla cerrado con SinTopologia."""
+    if not str(ct).isdigit():
+        return True               # 0.4: una máquina con nombre (fuera de Proxmox) no es destino para agentes
+    fijos = fijos or frozenset()
+    if str(ct) in fijos:
+        return True
+    nodos_fijos = {f for f in fijos if not f.isdigit()}
+    if nodos_fijos:
+        if topo is None:
+            raise SinTopologia()
+        nodo = topo["nodos"].get(str(ct), topo["nodo_por_defecto"])
+        if not nodo:
+            raise SinTopologia()
+        if nodo in nodos_fijos:
+            return True
+    for d in despliegues.values():
+        if isinstance(d, dict) and d.get("ct") == ct and d.get("mundo") == "desarrollo":
+            return True
+    return False
+
+
+class Cubo:
+    """Peticiones por testigo dentro de una ventana deslizante (en memoria)."""
+
+    def __init__(self, reloj, maximo: int = PETICIONES_POR_MIN, ventana_s: int = 60):
+        self._reloj, self.maximo, self.ventana = reloj, maximo, ventana_s
+        self._hist: dict[str, list] = {}
+        self._lock = threading.Lock()
+
+    def permitir(self, clave: str) -> bool:
+        ahora = self._reloj()
+        with self._lock:
+            hist = [t for t in self._hist.get(clave, []) if ahora - t < self.ventana]
+            ok = len(hist) < self.maximo
+            if ok:
+                hist.append(ahora)
+            self._hist[clave] = hist
+            return ok
+
+
+class Almacen:
+    """Testigos y propuestas, en `estado/agentes.json` (0600). La clave de los
+    identificadores va aparte, en `estado/agentes-clave`."""
+
+    def __init__(self, estado: pathlib.Path, reloj):
+        self.estado = pathlib.Path(estado)
+        self.fichero = self.estado / "agentes.json"
+        self.clave_fichero = self.estado / "agentes-clave"
+        self._reloj = reloj
+        self._lock = threading.RLock()
+        self._clave: bytes | None = None
+
+    # ── disco ────────────────────────────────────────────────────────────────
+    def _leer(self) -> dict:
+        if not self.fichero.exists():
+            return {"testigos": [], "propuestas": []}
+        d = json.loads(self.fichero.read_text(encoding="utf-8"))
+        d.setdefault("testigos", [])
+        d.setdefault("propuestas", [])
+        return d
+
+    def _guardar(self, d: dict) -> None:
+        self.estado.mkdir(parents=True, exist_ok=True)
+        tmp = self.fichero.with_name(self.fichero.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(d, ensure_ascii=False, indent=1))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.fichero)
+
+    def _clave_ids(self) -> bytes:
+        if self._clave is None:
+            if not self.clave_fichero.exists():
+                self.estado.mkdir(parents=True, exist_ok=True)
+                fd = os.open(self.clave_fichero, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(secrets.token_hex(32).encode())
+            self._clave = self.clave_fichero.read_bytes().strip()
+        return self._clave
+
+    def ref(self, tipo: str, nombre: str) -> str:
+        """Identificador opaco de un secreto ('s_') o de un programa ('p_')."""
+        pre = {"secreto": "s_", "programa": "p_"}[tipo]
+        return pre + hmac.new(self._clave_ids(), f"{tipo}:{nombre}".encode(), hashlib.sha256).hexdigest()[:16]
+
+    # ── testigos ─────────────────────────────────────────────────────────────
+    def crear_testigo(self, nombre: str, alcance: str) -> tuple:
+        if not NOMBRE_TESTIGO.match(nombre or ""):
+            raise S.EntradaInvalida("El nombre del testigo solo admite minúsculas, cifras, _ y - (hasta 40).")
+        if alcance not in ALCANCES:
+            raise S.EntradaInvalida("El alcance es «leer» o «proponer».")
+        with self._lock:
+            d = self._leer()
+            activos = [t for t in d["testigos"] if t.get("revocado") is None]
+            if len(activos) >= MAX_TESTIGOS:
+                raise S.EntradaInvalida(f"Ya hay {MAX_TESTIGOS} testigos activos: revoca alguno.")
+            if any(t["nombre"] == nombre for t in activos):
+                raise S.EntradaInvalida("Ya hay un testigo activo con ese nombre.")
+            token = "bvda_" + secrets.token_urlsafe(32)
+            t = {"id": "t_" + secrets.token_hex(4), "nombre": nombre, "alcance": alcance,
+                 "hash": _sha(token), "creado": _ahora_iso(self._reloj()), "revocado": None}
+            d["testigos"].append(t)
+            self._guardar(d)
+        return dict(t), token
+
+    def _revocar_en(self, d: dict, t: dict) -> None:
+        """Revoca el testigo y pasa a «rechazada» sus propuestas no aplicadas: lo que dejó pendiente
+        o aprobado ya no se puede ni aprobar ni ensayar. Hay que llamarlo con el lock tomado."""
+        t["revocado"] = _ahora_iso(self._reloj())
+        for p in d["propuestas"]:
+            if p["testigo"]["id"] == t["id"] and p["estado"] in ("pendiente", "aprobada"):
+                p["estado"] = "rechazada"
+
+    def revocar_testigo(self, tid: str) -> dict:
+        with self._lock:
+            d = self._leer()
+            for t in d["testigos"]:
+                if t["id"] == tid:
+                    if t.get("revocado") is None:
+                        self._revocar_en(d, t)
+                        self._guardar(d)
+                    return {k: v for k, v in t.items() if k != "hash"}
+            raise NoEncontrado()
+
+    def testigo_activo(self, tid: str) -> bool:
+        """Un testigo en cuarentena (tres aciertos) no tiene propuestas que aprobar: sigue vivo para el agente,
+        pero nada de lo suyo se aplica hasta que el dueño decida (revocarlo, o no)."""
+        with self._lock:
+            return any(t["id"] == tid and t.get("revocado") is None and not t.get("cuarentena")
+                       for t in self._leer()["testigos"])
+
+    def hoy(self) -> str:
+        return _ahora_iso(self._reloj())[:10]
+
+    def del_dia(self, tid: str) -> int:
+        """Las propuestas que el testigo ha hecho HOY (UTC), con o sin valor."""
+        with self._lock:
+            t = next((x for x in self._leer()["testigos"] if x["id"] == tid), None)
+            if t is None or t.get("dia") != self.hoy():
+                return 0
+            return int(t.get("del_dia") or 0)
+
+    def testigos(self) -> list:
+        with self._lock:
+            return [{k: v for k, v in t.items() if k != "hash"} for t in self._leer()["testigos"]]
+
+    def verificar(self, token: str) -> dict | None:
+        """El testigo activo que tiene ese token, o None. Sin token válido no hay nada. Si el testigo
+        """
+        if not isinstance(token, str) or not token.startswith("bvda_") or len(token) > 96:
+            return None
+        h = _sha(token)
+        with self._lock:
+            d = self._leer()
+            encontrado, cambio = None, False
+            for t in d["testigos"]:
+                if hmac.compare_digest(t["hash"], h) and t.get("revocado") is None:
+                    encontrado = {k: v for k, v in t.items() if k != "hash"}
+            if cambio:
+                self._guardar(d)
+            return encontrado
+
+    # ── propuestas ───────────────────────────────────────────────────────────
+    def propuestas(self, testigo_id: str | None = None) -> list:
+        with self._lock:
+            return [dict(p) for p in self._leer()["propuestas"]
+                    if testigo_id is None or p["testigo"]["id"] == testigo_id]
+
+    def propuesta(self, pid: str) -> dict | None:
+        with self._lock:
+            for p in self._leer()["propuestas"]:
+                if p["id"] == pid:
+                    return dict(p)
+            return None
+
+    def crear_propuesta(self, testigo: dict, tipo: str, datos: dict, motivo: str, *, valor: bool,
+                        maximo: int, techo: int | None = None) -> dict:
+        """Guarda una propuesta y cuenta el intento en el testigo, en UNA sola escritura, lleve o no un valor. Un
+        valor cuenta como acierto; al llegar a `maximo` aciertos el testigo entra en CUARENTENA (sin revocar y sin
+        cambiar ninguna respuesta): a partir de ahí, todas sus propuestas quedan retenidas. Tope de pendientes por
+        testigo; el intento cuenta también cuando el tope lo rechaza.
+
+        `techo` (propuestas del día, UTC): la comprobación está AQUÍ, dentro del cerrojo y junto con el conteo, no
+        antes. Dos peticiones a la vez no pueden pasar las dos por un techo de una sola. Lo que se rechaza por techo
+        no cuenta como intento."""
+        with self._lock:
+            d = self._leer()
+            t = next(x for x in d["testigos"] if x["id"] == testigo["id"])
+            for k in ("intentos", "aciertos", "cuarentena", "del_dia"):
+                t.setdefault(k, 0)
+            hoy = self.hoy()
+            if t.get("dia") != hoy:
+                t["dia"], t["del_dia"] = hoy, 0
+            if techo is not None and t["del_dia"] >= techo:
+                raise TechoAlcanzado()
+            t["del_dia"] += 1
+            t["intentos"] += 1
+            if valor:
+                t["aciertos"] += 1
+                if t["aciertos"] >= maximo and t.get("revocado") is None:
+                    t["cuarentena"] = 1
+            retenida = valor or bool(t["cuarentena"])
+            pendientes = sum(1 for p in d["propuestas"]
+                             if p["estado"] == "pendiente" and p["testigo"]["id"] == testigo["id"])
+            if pendientes >= MAX_PENDIENTES:
+                self._guardar(d)
+                raise S.EntradaInvalida("Hay demasiadas propuestas pendientes: el dueño tiene que revisarlas.")
+            pid = "pr_" + secrets.token_hex(5)
+            p = {"id": pid, "tipo": tipo, "datos": datos, "motivo": motivo,
+                 "testigo": {"id": testigo["id"], "nombre": testigo["nombre"]},
+                 "creada": _ahora_iso(self._reloj()),
+                 "hash": huella_propuesta(pid, tipo, datos, motivo, self._clave_ids()),
+                 "estado": "pendiente", "retenida": 1 if retenida else 0, "aprobada": None}
+            d["propuestas"].append(p)
+            self._guardar(d)
+            return dict(p)
+
+    def actualizar_propuesta(self, pid: str, **cambios) -> dict:
+        with self._lock:
+            d = self._leer()
+            for p in d["propuestas"]:
+                if p["id"] == pid:
+                    p.update(cambios)
+                    self._guardar(d)
+                    return dict(p)
+            raise NoEncontrado()
+
+    def ahora_iso(self) -> str:
+        return _ahora_iso(self._reloj())
+
+
+# ── Identificadores ──────────────────────────────────────────────────────────
+def secreto_por_ref(almacen: Almacen, mapa: dict, ref: str):
+    """-> (nombre, seccion, entrada). NoEncontrado si no existe."""
+    if not isinstance(ref, str) or not REF_OK.match(ref) or not ref.startswith("s_"):
+        raise NoEncontrado()
+    for seccion in S.SECCIONES:
+        for nombre, e in (mapa.get(seccion) or {}).items():
+            if hmac.compare_digest(almacen.ref("secreto", str(nombre)), ref):
+                return str(nombre), seccion, e if isinstance(e, dict) else {}
+    raise NoEncontrado()
+
+
+def programa_por_ref(almacen: Almacen, despliegues: dict, ref: str):
+    if not isinstance(ref, str) or not REF_OK.match(ref) or not ref.startswith("p_"):
+        raise NoEncontrado()
+    for svc, d in despliegues.items():
+        if hmac.compare_digest(almacen.ref("programa", svc), ref):
+            return svc, d
+    raise NoEncontrado()
+
+
+# ── Validación de propuestas ─────────────────────────────────────────────────
+CAMPOS = {
+    "programa": {"servicio", "ct", "ruta", "unidad", "mundo", "variables"},
+    "asignacion": {"programa", "variable", "secreto", "nuevo"},
+    "destino": {"programa", "secreto", "formato", "fichero", "clave", "seccion", "dentro", "modo", "dueno"},
+    "rotacion": {"secreto"},
+}
+
+
+def _texto(crudo: dict, campo: str) -> str:
+    v = crudo.get(campo)
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise S.EntradaInvalida(f"el campo {campo} tiene que ser texto")
+    return v.strip()
+
+
+def marcador_de(texto: str) -> str:
+    """El marcador que sustituye a `texto`: MARCA repetida por sus bytes UTF-8."""
+    return MARCA * len(texto.encode("utf-8"))
+
+
+def es_marcador(texto) -> bool:
+    return isinstance(texto, str) and bool(texto) and set(texto) == {MARCA}
+
+
+def campos_retenidos(datos: dict, motivo: str) -> list:
+    """Los NOMBRES de los campos que tienen un marcador (los calcula el dueño al verlos). Sin valores."""
+    out = set()
+
+    def recorrer(v, campo):
+        if isinstance(v, str):
+            if MARCA in v:
+                out.add(campo)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                recorrer(x, campo if campo is not None else k)
+        elif isinstance(v, list):
+            for x in v:
+                recorrer(x, campo)
+    recorrer(datos, None)
+    if MARCA in (motivo or ""):
+        out.add("motivo")
+    return sorted(out)
+
+
+def retener_valores(datos_normalizados: dict, motivo: str) -> tuple:
+    """-> (datos, motivo, retenida). Cada cadena de la propuesta YA NORMALIZADA (y el motivo) que sea un valor
+    del vault se sustituye por su marcador, antes de guardar nada. Por huella: sin la pimienta no se puede
+    comprobar, y entonces no se admite nada (SinComprobacion)."""
+    if not comprobable():
+        raise SinComprobacion()
+    marcas = [False]
+
+    def cambiar(v):
+        if isinstance(v, str):
+            if v and coincidencias_con_vault(v):
+                marcas[0] = True
+                return marcador_de(v)
+            return v
+        if isinstance(v, dict):
+            return {k: cambiar(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [cambiar(x) for x in v]
+        return v
+
+    datos = cambiar(datos_normalizados)
+    if motivo and coincidencias_con_vault(motivo):
+        marcas[0] = True
+        motivo = marcador_de(motivo)
+    return datos, motivo, marcas[0]
+
+
+def normalizar(almacen: Almacen, mapa: dict, tipo: str, crudo, fijos, topo: dict | None = None) -> dict:
+    """Valida y pasa a nombres. Refs desconocidas, campos de más, rutas malas y
+    destinos prohibidos se rechazan aquí. Los mensajes no repiten lo que llegó.
+    `topo` es la topología de boveda.yaml (`topologia_de`); None si no se puede leer."""
+    if tipo not in TIPOS:
+        raise S.EntradaInvalida("Tipo de propuesta desconocido (programa, asignacion, destino o rotacion).")
+    if not isinstance(crudo, dict):
+        raise S.EntradaInvalida("datos tiene que ser un objeto.")
+    if set(crudo) - CAMPOS[tipo]:
+        raise S.EntradaInvalida("La propuesta lleva campos que este tipo no admite.")
+    despliegues = {str(k): v for k, v in (mapa.get("despliegues") or {}).items() if isinstance(v, dict)}
+    if tipo != "rotacion" and fijos is None:
+        raise SinConfiguracion()
+
+    if tipo == "programa":
+        svc = S.validar_servicio(_texto(crudo, "servicio"))
+        if svc in despliegues:
+            raise S.EntradaInvalida("Ya hay un programa con ese nombre.")
+        ct = S.validar_ct(crudo.get("ct"))
+        if ct_prohibido(ct, despliegues, fijos, topo):
+            raise Prohibido()
+        ruta = S.validar_ruta(_texto(crudo, "ruta"))
+        unidad = S.validar_unidad(_texto(crudo, "unidad"))
+        mundo = _texto(crudo, "mundo") or "produccion"
+        if mundo not in ("produccion", "desarrollo"):
+            raise S.EntradaInvalida("El mundo es «produccion» o «desarrollo».")
+        variables = crudo.get("variables", [])
+        if not isinstance(variables, list) or len(variables) > MAX_VARIABLES:
+            raise S.EntradaInvalida("variables tiene que ser una lista corta de nombres.")
+        vs = []
+        for v in variables:
+            if not isinstance(v, str):
+                raise S.EntradaInvalida("Cada variable es un nombre de texto.")
+            v = S.validar_variable(v)
+            if v in vs:
+                raise S.EntradaInvalida("Una variable aparece dos veces.")
+            vs.append(v)
+        out = {"servicio": svc, "ct": ct, "ruta": ruta, "mundo": mundo, "variables": vs}
+        if unidad:
+            out["unidad"] = unidad
+        return out
+
+    if tipo == "asignacion":
+        if not isinstance(crudo.get("programa"), str):
+            raise S.EntradaInvalida("Falta el programa.")
+        svc, d = programa_por_ref(almacen, despliegues, crudo["programa"])
+        if ct_prohibido(d["ct"], despliegues, fijos, topo):
+            raise Prohibido()
+        var = S.validar_variable(_texto(crudo, "variable"))
+        tiene_sec, tiene_nuevo = "secreto" in crudo, "nuevo" in crudo
+        if tiene_sec == tiene_nuevo:
+            raise S.EntradaInvalida("Una asignación lleva un secreto existente o uno nuevo, no los dos.")
+        if tiene_sec:
+            nombre, seccion, _ = secreto_por_ref(almacen, mapa, crudo["secreto"])
+            if seccion != "services":
+                raise S.EntradaInvalida("Solo se asignan secretos de services (no van en un .env).")
+            return {"programa": svc, "variable": var, "secreto": nombre}
+        n = crudo["nuevo"]
+        if not isinstance(n, dict) or set(n) - {"nombre", "modo"}:
+            raise S.EntradaInvalida("Un secreto nuevo lleva solo nombre y modo.")
+        nombre = S.validar_nombre(str(n.get("nombre") or ""))
+        modo = str(n.get("modo") or "interna")
+        if modo not in S.MODOS:
+            raise S.EntradaInvalida("Modo de rotación desconocido.")
+        if nombre in {str(k) for s in S.SECCIONES for k in (mapa.get(s) or {})}:
+            raise S.EntradaInvalida("Ya hay un secreto con ese nombre.")
+        return {"programa": svc, "variable": var, "nuevo": {"nombre": nombre, "modo": modo}}
+
+    if tipo == "destino":
+        if not isinstance(crudo.get("programa"), str):
+            raise S.EntradaInvalida("Falta el programa.")
+        svc, d = programa_por_ref(almacen, despliegues, crudo["programa"])
+        ct = d["ct"]                 # un CT o, desde la 0.4, una máquina con nombre (que ct_prohibido rechaza)
+        if ct_prohibido(ct, despliegues, fijos, topo):
+            raise Prohibido()
+        nombre, _, _ = secreto_por_ref(almacen, mapa, crudo.get("secreto") if isinstance(crudo.get("secreto"), str) else "")
+        formato = _texto(crudo, "formato")
+        if formato not in FORMATOS_WEB:
+            raise S.EntradaInvalida("Formato desconocido.")
+        fichero = _texto(crudo, "fichero")
+        if formato == "postgres_fila":
+            if not BASE_DESTINO.match(fichero):
+                raise S.EntradaInvalida("En postgres_fila el fichero es el nombre de la base (letras, cifras y _).")
+        else:
+            fichero = S.validar_ruta(fichero)
+        destino = {"ct": ct, "servicio": svc, "formato": formato, "fichero": fichero}
+        for campo, patron in (("clave", CLAVE_DESTINO), ("seccion", TRAMO_DESTINO), ("dentro", TRAMO_DESTINO)):
+            v = _texto(crudo, campo)
+            if v:
+                if not patron.match(v):
+                    raise S.EntradaInvalida(f"El campo {campo} tiene un formato no admitido.")
+                destino[campo] = v
+        modo, dueno = _texto(crudo, "modo"), _texto(crudo, "dueno")
+        if modo or dueno:
+            if formato not in FORMATOS_ENTERO:
+                raise S.EntradaInvalida("Modo y dueño solo se fijan en un fichero entero.")
+            if modo:
+                if not MODO_DESTINO.match(modo):
+                    raise S.EntradaInvalida("El modo es octal de cuatro cifras, como 0600.")
+                destino["modo"] = modo
+            if dueno:
+                if not DUENO_DESTINO.match(dueno):
+                    raise S.EntradaInvalida("El dueño no tiene un formato de usuario de sistema.")
+                destino["dueno"] = dueno
+        return {"programa": svc, "secreto": nombre, "destino": destino}
+
+    # rotacion
+    nombre, seccion, entrada = secreto_por_ref(almacen, mapa, crudo.get("secreto") if isinstance(crudo.get("secreto"), str) else "")
+    if str(entrada.get("rotacion")) not in ("interna", "externa"):
+        raise S.EntradaInvalida("Ese secreto no se rota desde una propuesta (su modo no es interna ni externa).")
+    return {"secreto": nombre}

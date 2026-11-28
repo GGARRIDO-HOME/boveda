@@ -1,0 +1,21 @@
+{% if pendientes %}
+<h2>Copias en bases de datos por marcar</h2>
+<p class="suave">La rotación no se cierra hasta que alguien marca cada copia. Cámbiala en la base con el valor nuevo y
+  escribe aquí la huella del valor nuevo (10 caracteres: <code>sha256</code> del valor, primeros 10).</p>
+{% for c in pendientes %}
+<div class="caja">
+  <h3><code>{{ c.bd }}</code> <span class="suave">operación <code>{{ c.op }}</code></span></h3>
+  {% if c.pasos %}<p>{{ c.pasos }}</p>{% endif %}
+  {% if not c.con_huella %}<p class="mal">Sin huella en el diario: no se puede marcar desde aquí.</p>{% endif %}
+  {% if c.con_huella %}
+  <form method="post" action="{{ url_for('bd_marcar', nombre=(nombre if nombre is defined else s.nombre)) }}" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="op" value="{{ c.op }}">
+    <input type="hidden" name="bd" value="{{ c.bd }}">
+    <label for="huella-{{ c.bd }}">Huella del valor nuevo</label>
+    <input id="huella-{{ c.bd }}" name="huella" required pattern="[0-9a-fA-F]{10}" maxlength="10" spellcheck="false">
+    <button type="submit">Marcar como hecha</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}

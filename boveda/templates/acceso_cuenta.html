@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block titulo %}Mi acceso{% endblock %}
+{% block contenido %}
+<h1>Mi acceso · {{ ficha.nombre }}</h1>
+{% if aviso %}<div class="aviso" role="status">{{ aviso }}</div>{% endif %}
+
+<h2>Passkeys</h2>
+{% if not passkeys_ok %}
+<div class="aviso ojo">Las passkeys necesitan <code>BOVEDA_URL</code> (https://…, o http://localhost:puerto){% if url_configurada %}, y la configurada no sirve{% endif %}.</div>
+{% endif %}
+{% if ficha.passkeys %}
+<table><caption class="solo-lector">Tus passkeys</caption>
+  <thead><tr><th scope="col">Nombre</th><th scope="col">Creada</th><th scope="col">Último uso</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+  <tbody>
+  {% for p in ficha.passkeys %}
+  <tr>
+    <td>{{ p.nombre }}{% if sesion_actual.passkey == p.id %} <span class="etiqueta ok">esta sesión</span>{% endif %}</td>
+    <td>{{ p.creada|fecha }}</td><td>{{ p.usada|fecha if p.usada else "nunca" }}</td>
+    <td>
+      <form method="post" action="{{ url_for('acceso.passkey_borrar') }}" class="enlinea"
+            data-confirmar="¿Borrar la passkey «{{ p.nombre }}»? Se cierran las sesiones que abrió.">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <input type="hidden" name="id" value="{{ p.id }}">
+        <button type="submit">Borrar</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="suave">Ninguna todavía.</p>
+{% endif %}
+{% if passkeys_ok %}
+<div class="caja" id="passkey-registrar" data-opciones="{{ url_for('acceso.passkey_opciones_registro') }}"
+     data-enviar="{{ url_for('acceso.passkey_registrar') }}" data-csrf="{{ csrf }}">
+  <label for="pk-nombre">Nombre de la passkey</label>
+  <input id="pk-nombre" maxlength="60" placeholder="p. ej. portátil, móvil">
+  <label for="pk-actual">Tu contraseña actual</label>
+  <input id="pk-actual" type="password" autocomplete="current-password">
+  <button type="button" data-passkey="registrar">Añadir passkey</button>
+  <p class="suave" data-passkey-mensaje role="status"></p>
+</div>
+{% endif %}
+
+<h2>Contraseña</h2>
+<form method="post" action="{{ url_for('acceso.contrasena') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="text" name="usuario" value="{{ ficha.nombre }}" autocomplete="username" hidden readonly>
+  <label for="actual">Actual</label>
+  <input id="actual" type="password" name="actual" autocomplete="current-password" required>
+  <label for="nueva">Nueva (al menos {{ minimo }} caracteres)</label>
+  <input id="nueva" type="password" name="nueva" autocomplete="new-password" minlength="{{ minimo }}" required>
+  <label for="repetida">Repítela</label>
+  <input id="repetida" type="password" name="repetida" autocomplete="new-password" minlength="{{ minimo }}" required>
+  <button type="submit">Cambiar</button>
+</form>
+
+<h2>Sesiones</h2>
+<form method="post" action="{{ url_for('acceso.cerrar_otras') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p>Sesiones abiertas: {{ ficha.sesiones }} (incluida esta).</p>
+  <button type="submit">Cerrar las demás</button>
+</form>
+{% endblock %}

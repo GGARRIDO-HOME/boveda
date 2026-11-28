@@ -1,0 +1,10 @@
+{% if ver.hecho %}
+  <p>Este paso ya se ha intentado. El resultado está en el aviso de arriba y en la auditoría.</p>
+{% else %}
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <p>Si el repo de datos es el de esta bóveda y el motor está verificado, la bóveda queda anclada y Salud no
+      pedirá aceptar nada. Si no se cumple, no se ancla nada y Salud lo pedirá como hasta ahora.</p>
+    <button type="submit">Anclar</button>
+  </form>
+{% endif %}

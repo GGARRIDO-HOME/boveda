@@ -1,0 +1,51 @@
+{% extends "instalar_base.html" %}
+{% block titulo %}{{ etapa.titulo }}{% endblock %}
+{% block contenido %}
+<ol class="etapas">
+  {% for e in etapas %}
+    <li class="{{ 'actual' if e.nombre == etapa.nombre else '' }}{{ ' hecha' if hechas[e.nombre] else '' }}">
+      <a href="{{ url_for('instalar.etapa', nombre=e.nombre) }}">{{ loop.index }}. {{ e.titulo }}</a>
+    </li>
+  {% endfor %}
+</ol>
+<p class="migas">Paso {{ numero }} de {{ total }}</p>
+<h1>{{ etapa.titulo }}</h1>
+<div class="tutorial">{% include "instalar/ayuda/etapa_" ~ etapa.nombre ~ ".html" ignore missing %}</div>
+
+{# Solo lo que falla: lo que va bien ya sale marcado con ✔ en la etapa (el detalle técnico, en los pasos internos). #}
+{% set fallos = resultados | rejectattr(1) | list %}
+{% if fallos %}
+<ul class="resultados">
+  {% for titulo, ok, mensaje in fallos %}
+    <li class="{{ 'bien' if ok else 'mal' }}">{{ '✔' if ok else '✗' }} <strong>{{ titulo }}</strong>: {{ mensaje }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if extra.rescate %}
+  <h2>Tu clave de rescate</h2>
+  <p>Apúntala <strong>ahora</strong>, en papel o en tu gestor de contraseñas, fuera de este servidor. Es la única vez que
+    se muestra: no se guarda en ningún sitio de la bóveda. Si olvidas la frase, es lo único que abre tus secretos.</p>
+  <pre class="revelado">{{ extra.rescate }}</pre>
+{% endif %}
+{% if extra.orden %}
+  <p>Clave pública a añadir: <code>{{ extra.publica }}</code></p>
+  {% if extra.publica_rescate %}<p>Y la de rescate: <code>{{ extra.publica_rescate }}</code></p>{% endif %}
+  <ol>{% for linea in extra.orden %}<li>{{ linea }}</li>{% endfor %}</ol>
+{% endif %}
+
+{% if bloqueada %}
+  <p>Esta parte espera a las anteriores. <a href="{{ url_for('instalar.etapas') }}">Ir a la que toca</a>.</p>
+{% elif hecha %}
+  {% include "instalar/etapa_" ~ etapa.nombre ~ "_hecha.html" %}
+{% else %}
+  {% include "instalar/etapa_" ~ etapa.nombre ~ ".html" %}
+{% endif %}
+
+<p class="navegacion">
+  {% if hecha and siguiente %}
+    <a class="boton" href="{{ url_for('instalar.etapa', nombre=siguiente.nombre) }}">Siguiente: {{ siguiente.titulo }} →</a> ·
+  {% endif %}
+  <a href="{{ url_for('instalar.pasos') }}">Ver los diez pasos internos</a>
+</p>
+{% endblock %}

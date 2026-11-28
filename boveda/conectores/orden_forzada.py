@@ -1,0 +1,1711 @@
+#!/usr/bin/env python3
+"""Orden forzada de la bóveda: lo único que la clave SSH de la bóveda puede ejecutar en un nodo Proxmox.
+
+POR QUÉ EXISTE (paso 2c del plan de la bóveda completa, 2026-11-14): hoy el motor manda guiones
+de shell enteros por `ssh NODO "pct exec CT -- sh -c '…'"` con una clave que es root en el nodo.
+En producción la bóveda tendrá su propia clave, y en `authorized_keys` irá con
+`command="python3 …/orden_forzada.py",restrict,from="<IP del CT>"`. Así esa clave NUNCA abre una
+shell ni un `pct exec` libre: solo puede pedir una de las operaciones de la tabla `OPERACIONES`,
+y solo sobre los CTs, rutas, contenedores, unidades y bases que dice `/etc/boveda/orden-forzada.json`.
+
+Se ejecuta copiado como fichero suelto, en el nodo: solo biblioteca estándar, sin el paquete. La
+misma tabla y los mismos guiones los importa el lado cliente (`boveda/conectores/operaciones.py`) y
+los ejecutan también los conectores «tal cual» (`proxmox`, `local`): hay UNA sola definición de cada
+operación, y cambia solo quién la lleva al guest (paso 10.9).
+
+Fallos que cierra cada guarda, o que cerraría si faltara:
+- Un CT o una ruta «parecida» a una permitida (`.env.bak`, `.envx`, `…/x`) → la lista es de rutas
+  EXACTAS, no de prefijos. La única excepción son las copias `RUTA.bak-AAAAMMDD-HHMMSS` de una ruta
+  permitida, y solo para LEER (una copia para un rollback).
+- Un argumento con `$`, comillas, `;` o un salto de línea → la orden entera tiene que pasar
+  `RAW_OK` y cada argumento su tipo. Ningún valor pasa jamás por una shell: los datos llegan a
+  `sh -c` como parámetros posicionales (`sh -c 'guion' _ ARG…`), y el guion no se construye con ellos.
+- Un fichero que se escribe encima de un cambio ajeno → `escribir` exige la huella del contenido
+  anterior (`previo`), o `nuevo` si el fichero no debe existir.
+- Un propietario que la lista no dice → `dueno` tiene que ser el de la configuración de esa ruta
+  (o `-`, que significa «no tocar el dueño»). Igual para el modo.
+- Un contenido que no llega o llega vacío → `[ -s ]` en el CT y rechazo antes de ejecutar nada.
+- Un destino que es un enlace simbólico (el CT lo redirige a otro fichero) → la escritura es por renombrado
+  (`mktemp` en el mismo directorio y `mv -T` sobre el destino): el renombrado sustituye el enlace y nunca
+  escribe a través de él. Lo mismo con la copia previa `RUTA.bak-<sello>`, y la retención solo mira copias
+  con el patrón del sello, sin seguir enlaces. No hace falta que el directorio sea de root.
+  Efecto declarado: el renombrado cambia el inodo; un fichero montado suelto en un contenedor sigue viendo
+  el viejo hasta recrear el servicio.
+- Un contenido cortado a medias → la huella del contenido se anuncia en la orden y se comprueba antes de
+  escribir nada (código 2).
+- Una consulta de Postgres que casa con varias filas → `UPDATE … AND (SELECT count(*) …) = 1`: no cambia
+  nada, y psql va con `-q`, así que su etiqueta «UPDATE n» no se lee como respuesta.
+- Un `cat >` sobre el destino (que seguiría un enlace que haya en él, o que rompería un bind mount de un solo
+  fichero) → la escritura es por descriptor y renombrado: el renombrado cambia el inodo (declarado en
+  docs/ORDEN-FORZADA.md, con qué servicios recrear después).
+- Una salida desmedida del CT (un CT comprometido puede devolver lo que quiera) → tope de tamaño
+  al leer, y el cliente vuelve a comprobarlo.
+- Un valor en argv (visible con `ps` en el nodo) → el valor de `postgres_fila` va por stdin, a un
+  fichero de `/dev/shm` que lee `pg_read_file`. La sentencia la construye este programa con
+  identificadores validados; no la recibe hecha.
+- Un enlace intermedio en la ruta de un fichero del nodo (aunque su destino quede dentro de una raíz) → `leer` y
+  `escribir` se niegan antes de ejecutar nada: cada componente de la ruta dada se mira con lstat (revisión 0.3.0,
+  ronda 3, N-C2).
+- Un fichero de configuración escribible por otros → se niega a cargarlo (fallo cerrado).
+- Un cerrojo del desplegador que no es de la bóveda → `cerrojo_tomar` no sobrescribe (noclobber), y
+  `cerrojo_soltar` solo lo quita si lo pide quien lo tomó (o si está vacío y huérfano).
+- Una configuración que se elige por el entorno → la ruta la fija el argumento de `command=`, no
+  `BOVEDA_ORDEN_CONFIG`.
+
+Códigos de salida: 0 ok · 2 rechazada antes de ejecutar nada · 3 no existe · 4 el comando del CT
+falló · 5 salida demasiado grande · 6 comprobación posterior falló (vacío, huella distinta,
+enlace simbólico, base sin fila) · 7 el fichero cambió desde la lectura · 8 configuración no válida ·
+9 el cerrojo lo tiene otro.
+
+Registro: una línea por operación (operación, objetivo, argumentos y resultado) en el fichero que
+dice `registro` de la configuración, o en syslog si no lo dice. NUNCA contenidos.
+"""
+import fcntl
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import syslog
+import tempfile
+import threading
+import time
+
+CONFIG_DEFECTO = "/etc/boveda/orden-forzada.json"
+RUTA_BINARIOS_DEFECTO = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+TOPE_ENTRADA = 1 << 20          # un .env o un PEM caben de sobra en 1 MiB
+TOPE_SALIDA = 1 << 20           # tope de `leer`: lo que el cliente acepta leer de un CT
+TOPE_SALIDA_TEXTO = 64 << 10    # tope de las órdenes que devuelven texto corto
+TOPE_CONFIG = 1 << 20
+TIEMPO = 120                    # segundos: un CT colgado no deja la orden abierta
+# 0.5: VM por el agente de QEMU (`qm guest exec`). Ensayado en nodo5 (PVE 9.2, qga 10.0): sobre JSON con `exitcode`,
+# `exited`, `out-data` y `out-truncated`; stdin y salida de 1 MiB enteros; con `--timeout` el proceso SIGUE VIVO en
+# la VM, así que dentro va `timeout -k 5`. Un sobre sin `exited` o sin `exitcode` es un fallo (4).
+TIEMPO_VM = 110                 # dentro de la VM; el `--timeout` de qm es TIEMPO_VM + 5
+TOPE_SOBRE_VM = 6 << 20         # el JSON de qm (con escapes) de una salida de TOPE_SALIDA
+PVE_DEFECTO = "/etc/pve"        # lxc/ID.conf -> CT de este nodo; qemu-server/ID.conf -> VM de este nodo
+# 0.5: verbos de solo lectura para adoptar y para buscar copias (docs/ORDEN-FORZADA.md § 0.5).
+BUSCAR_MAX = 500                # ficheros que devuelve `buscar`
+BUSCAR_PROFUNDIDAD = 6
+TOPE_HUELLAS = 2000             # huellas por petición de `huellas_copias`
+COSECHA_FICHERO = 512 << 10     # `huellas_copias`: un fichero más grande no se mira
+COSECHA_CT = 32 << 20           # lo que se lee de un CT en una petición
+COSECHA_VM = 700 << 10          # de una VM (el sobre de qm tiene que caber)
+RAICES_BUSQUEDA_EXTRA = ("/var/www",)   # además de las raíces de los límites, solo para huellas de copias
+# Ficheros del propio nodo donde ya apareció una copia (motor/copias.py, 2026-08-25).
+# Sin /root/.pgpass (revisión de seguridad de la 0.5, M1): su contraseña no sale como valor entero y solo servía de
+# oráculo sobre un fichero de root.
+FICHEROS_COPIAS_NODO = ("/etc/postfix/sasl_passwd", "/etc/postfix/main.cf", "/etc/aliases")
+TOPE_TROZOS = 20000             # valores por fichero que se comparan (M2)
+TOPE_RESULTADOS = 4000          # líneas «HUELLA DÓNDE» que devuelve huellas_copias (H2)
+# El cerrojo del desplegador (las herramientas de antes, `ops/desplegar-secretos.sh`): en el nodo. La configuración puede
+# cambiarla (clave `cerrojo`, para las pruebas del taller); si no la pone, es esta.
+CERROJO = "/run/lock/homelab-secrets.lock"
+
+OK, RECHAZO, NO_EXISTE, FALLO, DEMASIADA, COMPROBACION, CAMBIO, CONFIG_MALA, OCUPADO = 0, 2, 3, 4, 5, 6, 7, 8, 9
+
+RAW_OK = re.compile(r"[A-Za-z0-9_./@+=:\- ]{1,4096}")
+RUTA = re.compile(r"/[A-Za-z0-9_./@+-]{1,255}")
+MODO = re.compile(r"0[0-7]{3}")
+NOMBRE_DUENO = r"[a-z_][a-z0-9_.-]{0,31}"
+# Dueño de la configuración: «usuario» o «usuario:grupo».
+DUENO_CFG = re.compile(NOMBRE_DUENO + r"(:" + NOMBRE_DUENO + r")?")
+# Valor de una ruta en la configuración: «0600» o «0640 root:adm». Sin dueño, no se toca el dueño.
+MODO_CFG = re.compile(r"(-|0[0-7]{3})( " + DUENO_CFG.pattern + r")?")
+DUENO_ARG = re.compile(r"-|" + DUENO_CFG.pattern)
+# Modo: «0600», o «-» para formatos parciales (yaml, env_linea…), que no cambian el modo del fichero.
+MODO_ARG = re.compile(r"-|0[0-7]{3}")
+PREVIO = re.compile(r"nuevo|[0-9a-f]{64}")
+SELLO = re.compile(r"[0-9]{8}-[0-9]{6}")
+SUFIJO_COPIA = re.compile(r"\.bak-[0-9]{8}-[0-9]{6}")
+CONTENEDOR = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
+UNIDAD = re.compile(r"[A-Za-z0-9@_][A-Za-z0-9@_.-]{0,127}")
+BASE = re.compile(r"[A-Za-z0-9_]{1,63}")
+RELACION = re.compile(r"[a-z_][a-z0-9_]{0,62}(\.[a-z_][a-z0-9_]{0,62})?")
+IDENT = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+CONDICION = re.compile(r"[a-z_][a-z0-9_]{0,62}=[0-9]{1,18}")
+NODO = re.compile(r"[a-z][a-z0-9-]{0,62}")
+QUIEN = re.compile(r"[A-Za-z0-9@._:-]{1,120}")
+# Prueba funcional: solo HTTP en loopback, dentro del propio CT.
+URL_PRUEBA = re.compile(r"http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?(/[A-Za-z0-9_./@+=-]{0,200})?")
+SEGUNDOS = re.compile(r"[1-9][0-9]?")
+# Salida de `escribir`: «HUELLA MODO USUARIO:GRUPO», tal como lo devuelve stat tras escribir.
+ESCRITURA_SALIDA = re.compile(r"([0-9a-f]{64}) ([0-7]{3,4}) ([A-Za-z0-9_.-]{1,32}:[A-Za-z0-9_.-]{1,32})")
+# La respuesta de `postgres_fila`: «sha256 HUELLA».
+HUELLA_SOLA = re.compile(r"sha256 ([0-9a-f]{64})")
+# Formato de lo que el envoltorio devuelve al cliente: «sha256 HUELLA MODO DUEÑO» (el cliente lo valida).
+HUELLA_LINEA = re.compile(r"sha256 ([0-9a-f]{64}) ([0-7]{3,4}) ([A-Za-z0-9_.-]{1,32}:[A-Za-z0-9_.-]{1,32})")
+NOMBRE_OPERACION = re.compile(r"[a-z_]{1,20}")
+
+# ── configuración firmada (verbo `configurar`, fase E de la 0.3.0) ───────────────────────────────────
+# La bóveda firma la configuración con su clave de firma (`ssh-keygen -Y sign`, espacio de nombres
+# ESPACIO_FIRMA). El nodo la verifica con el firmante fijado al instalarlo (principal PRINCIPAL_FIRMA) y la
+# acepta solo si cabe entera en los límites duros y es más nueva que la instalada (`serie`, dentro del
+# contenido firmado). Los límites y el firmante viven junto a la configuración, en el mismo directorio.
+OPERACION_CONFIGURAR = "configurar"
+ESPACIO_FIRMA = "boveda-orden-forzada"
+PRINCIPAL_FIRMA = "boveda-nodos"
+LIMITES_NOMBRE = "orden-forzada-limites.json"
+FIRMANTE_NOMBRE = "orden-forzada-firmante"
+CERROJO_CONFIG = ".orden-forzada.lock"
+CONFIG_PREVIA_SUFIJO = ".previo"       # copia de la configuración anterior: RUTA_CONFIG + ".previo"
+TOPE_NUEVA_CONFIG = 256 << 10          # el contenido firmado (la configuración entera)
+TOPE_FIRMA = 8 << 10                   # una firma SSH de ed25519 pesa unos cientos de bytes
+TOPE_ENVOLTORIO = TOPE_NUEVA_CONFIG + TOPE_FIRMA + (16 << 10)   # JSON que los envuelve (escapes incluidos)
+SERIE_MAX = 2 ** 53                    # cabe en un JSON leído por cualquier parser
+
+# ── límites: lo que NINGÚN límite puede abrir ─────────────────────────────────────────────────────────
+# Patrones de directorio o fichero, componente a componente, con comodines de shell (`cron*` cubre cron.d,
+# crontab…): cubren todo lo que cuelga de ellos. En el NODO se comparan la ruta tal cual y la RESUELTA (con
+# todos sus enlaces, y las entradas sin comodín también resueltas: en Debian /lib es /usr/lib). Dentro de un
+# CT solo por forma, porque el nodo no ve ese sistema de ficheros.
+LISTA_NEGRA_NODO = (
+    # Revisión 0.3.0, ronda 3 (N-C4). Lo que el root del sistema ejecuta o carga sin que nadie lo pida: los guiones
+    # que sourcean los init.d (/etc/default), el de arranque (/etc/rc.local), las unidades transitorias (/run/systemd),
+    # la base de paquetes (/var/lib/dpkg: sus guiones se ejecutan en la siguiente operación con apt o dpkg) y el
+    # sistema de ficheros del clúster, donde está la configuración que sincroniza pmxcfs (/var/lib/pve-cluster).
+    "/run/systemd", "/etc/default", "/etc/rc.local", "/var/lib/dpkg", "/var/lib/pve-cluster",
+    "/etc/boveda", "/etc/pve", "/root", "/usr/local/lib/boveda",
+    "/etc/cron*", "/var/spool/cron", "/etc/systemd", "/lib/systemd", "/usr/lib/systemd",
+    "/etc/ssh", "/etc/sudoers*", "/etc/profile*", "/etc/ld.so*", "/etc/pam.d",
+    "/etc/passwd", "/etc/shadow", "/etc/group", "/boot",
+    # Revisión 0.3.0, ronda 2: paquetes, red, arranque de servicios, módulos, sudo, vzdump y los programas que van
+    # primero en el PATH de la orden (/usr/local/bin y /usr/local/sbin).
+    "/etc/logrotate.d", "/etc/apt", "/etc/network", "/etc/init.d", "/etc/udev", "/etc/modprobe.d",
+    "/etc/update-motd.d", "/etc/sudo.conf", "/etc/vzdump.conf", "/usr/local/bin", "/usr/local/sbin",
+)
+LISTA_NEGRA_CT = (
+    "/etc/cron*", "/var/spool/cron", "/etc/systemd", "/lib/systemd", "/usr/lib/systemd",
+    "/etc/ssh", "/root/.ssh", "/etc/sudoers*", "/etc/profile*", "/etc/ld.so*", "/etc/pam.d",
+    "/etc/passwd", "/etc/shadow", "/etc/group",
+    # Lo mismo que en el nodo: en un CT el root también es root.
+    "/etc/logrotate.d", "/etc/apt", "/etc/network", "/etc/init.d", "/etc/udev", "/etc/modprobe.d",
+    "/etc/update-motd.d", "/etc/sudo.conf", "/etc/vzdump.conf", "/usr/local/bin", "/usr/local/sbin",
+    # N-C4: lo mismo que en el nodo (guiones de root que se ejecutan o se cargan, y la base de paquetes).
+    "/etc/default", "/etc/rc.local", "/var/lib/dpkg", "/run/systemd",
+)
+# Directorios del sistema. Una raíz de límites no puede ser uno de ellos NI un padre de ninguno: `/etc` entero
+# abriría cron, sudo, la propia orden y los paquetes; `/` abriría todo. Solo se admiten subdirectorios concretos
+# (`/etc/postfix`, `/etc/ssl/private`). Vale igual en el nodo y en los CT: el root de un CT también es root.
+# N-C4 (ronda 3): /run, /dev, /proc y /sys son sistemas de ficheros del núcleo y de systemd; /var/lib es el estado de
+# paquetes y servicios (dpkg, pmxcfs…), y su raíz abriría de golpe todo lo que cuelga de él. Sus subdirectorios
+# concretos siguen admitidos como raíz, como cualquier otro, si la lista negra no los cubre.
+DIRECTORIOS_SISTEMA = ("/etc", "/usr", "/var", "/lib", "/bin", "/sbin", "/boot", "/root",
+                       "/run", "/dev", "/proc", "/sys", "/var/lib")
+
+
+def _patron(ruta: str, patron: str) -> bool:
+    """¿`ruta` cae dentro de `patron`? Componente a componente, con comodines de shell."""
+    rc = [c for c in ruta.split("/") if c]
+    pc = [c for c in patron.split("/") if c]
+    return len(rc) >= len(pc) and all(fnmatch.fnmatchcase(r, p) for r, p in zip(rc, pc))
+
+
+def _entradas_nodo() -> tuple:
+    """La lista negra del nodo más la resolución real de cada entrada sin comodín."""
+    salida = []
+    for p in LISTA_NEGRA_NODO:
+        salida.append(p)
+        if not any(c in p for c in "*?["):
+            salida.append(os.path.realpath(p))
+    return tuple(dict.fromkeys(salida))
+
+
+def bloqueada(ruta: str, nodo: bool) -> bool:
+    """¿La ruta cae en la lista negra? En el nodo se mira también la ruta RESUELTA (todos los enlaces)."""
+    if nodo:
+        return any(_patron(x, p) for x in {ruta, os.path.realpath(ruta)} for p in _entradas_nodo())
+    return any(_patron(ruta, p) for p in LISTA_NEGRA_CT)
+
+
+def _dentro(ruta: str, base: str) -> bool:
+    """¿`ruta` es `base` o cuelga de él? Por componentes, nunca por cadena."""
+    return ruta == base or ruta.startswith(base + "/")
+
+
+def _raiz_del_sistema(raiz: str) -> bool:
+    """¿La raíz es un directorio del sistema, o un padre de alguna entrada concreta de la lista negra o del sistema?
+    Un padre así abre también lo que está bloqueado dentro. Las entradas con comodín no entran aquí: las cubre
+    `bloqueada`, que compara la propia raíz contra el patrón."""
+    concretas = [p for p in (*DIRECTORIOS_SISTEMA, *LISTA_NEGRA_NODO, *LISTA_NEGRA_CT)
+                 if not any(c in p for c in "*?[")]
+    return any(_dentro(p, raiz) for p in concretas)
+
+
+# B3 (ronda 4, informe §2 «bloquear enteros /proc, /sys, /dev, /run y /usr en el nodo»): en el NODO ninguna raíz puede
+# caer dentro de estos árboles ni ser uno de ellos. Solo el nodo: un CT tiene su propio /proc, /run, /usr...
+SUBARBOLES_NODO_VETADOS = ("/proc", "/sys", "/dev", "/usr", "/run")
+
+
+def raiz_valida(valor, nodo: bool) -> bool:
+    """Una raíz de límites: ruta absoluta, distinta de `/`, que no caiga en la lista negra, que no sea un directorio
+    del sistema ni padre de uno, y (en el nodo) que ni ella ni su ruta RESUELTA caigan en un árbol del sistema."""
+    if not ruta_ok(valor) or valor == "/" or bloqueada(valor, nodo) or _raiz_del_sistema(valor):
+        return False
+    if not nodo:
+        return True
+    resuelta = os.path.realpath(valor)
+    if _raiz_del_sistema(resuelta):
+        return False
+    return not any(_dentro(r, base) for r in (valor, resuelta) for base in SUBARBOLES_NODO_VETADOS)
+
+
+def ruta_ok(valor) -> bool:
+    """Ruta absoluta, sin `..`, sin `//`, sin barra final. Lo mismo para la configuración y para la orden."""
+    return (isinstance(valor, str) and RUTA.fullmatch(valor) is not None
+            and ".." not in valor.split("/") and "//" not in valor and not valor.endswith("/"))
+
+
+def _entero_o_nodo(valor) -> bool:
+    return valor == "nodo" or re.fullmatch(r"[0-9]{1,9}", valor or "") is not None
+
+
+HUELLA_HEX = re.compile(r"[0-9a-f]{64}")
+VALIDOS = {
+    "objetivo": _entero_o_nodo,
+    "ruta": ruta_ok,
+    "dir": ruta_ok,
+    "modo": MODO_ARG.fullmatch,
+    "previo": PREVIO.fullmatch,
+    "dueno": DUENO_ARG.fullmatch,
+    "sello": SELLO.fullmatch,
+    "contenedor": CONTENEDOR.fullmatch,
+    "unidad": UNIDAD.fullmatch,
+    "base": BASE.fullmatch,
+    "relacion": RELACION.fullmatch,
+    "columna": IDENT.fullmatch,
+    "condicion": CONDICION.fullmatch,
+    "quien": QUIEN.fullmatch,
+    "huella": HUELLA_HEX.fullmatch,
+    "url": URL_PRUEBA.fullmatch,
+    "segundos": SEGUNDOS.fullmatch,
+}
+
+# operación -> (tipos de argumento, ¿lleva contenido por stdin?)
+OPERACIONES = {
+    # 0.5, solo lectura (no dependen de la configuración firmada, sí de los límites del nodo).
+    "inventario": (("objetivo",), False),
+    "buscar": (("objetivo",), False),
+    "leer_adoptar": (("objetivo", "ruta"), False),
+    "huellas_copias": (("objetivo",), True),
+    "leer": (("objetivo", "ruta"), False),
+    "escribir": (("objetivo", "ruta", "modo", "previo", "dueno", "sello", "huella"), True),
+    "leer_dentro": (("objetivo", "contenedor", "ruta"), False),
+    "escribir_dentro": (("objetivo", "contenedor", "ruta", "modo", "previo", "dueno", "sello", "huella"), True),
+    "recrear": (("objetivo", "dir"), False),
+    "reiniciar": (("objetivo", "unidad"), False),
+    "estado": (("objetivo", "unidad"), False),
+    "en_fallo": (("objetivo",), False),
+    "contenedores": (("objetivo",), False),
+    "prueba_http": (("objetivo", "url", "segundos"), False),
+    "postgres_fila": (("objetivo", "base", "relacion", "columna", "condicion", "huella"), True),
+    "postgres_estado": (("objetivo", "base", "relacion", "columna", "condicion"), False),
+    "postfix_recargar": (("objetivo", "ruta"), False),
+    "cerrojo_tomar": (("objetivo", "quien"), False),
+    "cerrojo_leer": (("objetivo",), False),
+    "cerrojo_soltar": (("objetivo", "quien"), False),
+    # Solo `configurar nodo`: el contenido firmado va por stdin (ver `_leer_envoltorio`).
+    OPERACION_CONFIGURAR: (("objetivo",), True),
+}
+OPERACIONES_DE_LECTURA_LIBRE = {"inventario", "buscar", "leer_adoptar", "huellas_copias"}
+OPERACIONES_DE_CT = {"buscar", "leer_adoptar",
+                     "reiniciar", "estado", "en_fallo", "contenedores", "prueba_http", "recrear",
+                     "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado"}
+OPERACIONES_DE_NODO = {"inventario", "postfix_recargar", "cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar",
+                       OPERACION_CONFIGURAR}
+OPERACIONES_DE_ESCRITURA = {"escribir", "escribir_dentro"}
+
+# Los guiones se ejecutan con `sh -c GUION _ ARG…`: los datos son $1, $2…, nunca texto del guion.
+# Lectura por descriptor (N-C): el nombre se abre UNA vez, sin seguir enlaces, y lo que se lee sale del
+# descriptor. Tras abrir, el nombre tiene que seguir siendo el mismo inodo; si no, falla cerrado (6).
+GUION_LEER = r'''
+[ -L "$1" ] && exit 6
+[ -f "$1" ] || exit 3
+exec 3< "$1" || exit 6
+[ -f /proc/$$/fd/3 ] && [ ! -L "$1" ] && [ "$(stat -c %d:%i -- "$1")" = "$(stat -L -c %d:%i /proc/$$/fd/3)" ] || exit 6
+exec cat <&3
+'''
+
+GUION_ESCRIBIR = r'''
+umask 077
+ruta=$1
+modo=$2
+previo=$3
+dueno=$4
+sello=$5
+want=$6
+d=$(dirname -- "$ruta")
+tmp=""
+tmpc=""
+# Si el guion muere a mitad, el temporal no se queda con el secreto dentro: el trap lo quita (rm no sigue enlaces).
+trap 'rm -f -- "$tmp" "$tmpc" 2>/dev/null' EXIT
+trap 'exit 6' INT TERM HUP
+# Escritura por descriptor y renombrado. El temporal se nombra al azar sin crearlo (mktemp -u) y se crea
+# EXCLUSIVAMENTE con noclobber: si alguien ha puesto algo en ese nombre, la creación falla. A partir de ahí
+# todo se hace por el descriptor (/proc/$$/fd/N): nunca por nombre hasta el renombrado. Así un enlace que
+# se ponga en el nombre no recibe ningún dato ni cambia modo o dueño ajenos. El renombrado (mv -T, rename(2))
+# sustituye lo que haya en el destino, enlaces incluidos. Tras el renombrado se comprueba que el destino es
+# el inodo que se escribió; si no, falla cerrado. Requiere /proc/PID/fd (si la imagen no lo tiene, cierra).
+[ -d /proc/$$/fd ] || exit 6
+command -v mktemp >/dev/null 2>&1 && command -v mv >/dev/null 2>&1 || exit 6
+existe=0
+if [ "$previo" = nuevo ]; then
+  if [ -e "$ruta" ] || [ -L "$ruta" ]; then exit 7; fi
+else
+  [ -f "$ruta" ] && [ ! -L "$ruta" ] || exit 7
+  # Un solo descriptor de lectura sobre $ruta. Todo lo que se lee de él (huella previa, copia, modo y dueño)
+  # sale de /proc/$$/fd/5, nunca del nombre. Tras abrirlo, sin seguir enlaces, el nombre tiene que seguir siendo
+  # ese inodo. (Un FIFO puesto en el nombre entre la comprobación y la apertura bloquea la apertura: es un
+  # cuelgue, no una escritura ajena; ver la documentación.)
+  exec 5< "$ruta" || exit 7
+  [ -f /proc/$$/fd/5 ] && [ ! -L "$ruta" ] && [ "$(stat -c %d:%i -- "$ruta")" = "$(stat -L -c %d:%i /proc/$$/fd/5)" ] || exit 7
+  [ "$(sha256sum /proc/$$/fd/5 | cut -c1-64)" = "$previo" ] || exit 7
+  existe=1
+fi
+# Restos de temporales de escrituras muertas (sin seguir enlaces: rm no sigue).
+for x in "$d"/.boveda-escritura.???????? "$d"/.boveda-copia.????????; do
+  if [ -e "$x" ] || [ -L "$x" ]; then rm -f -- "$x"; fi
+done
+if [ "$existe" = 1 ]; then
+  # Copia previa .bak-<sello>, por el mismo camino (descriptor 4 y renombrado sobre el nombre de la copia).
+  copia="$ruta.bak-$sello"
+  tmpc=$(mktemp -u -- "$d/.boveda-copia.XXXXXXXX") || exit 6
+  set -C
+  exec 4> "$tmpc" || exit 6
+  set +C
+  cat /proc/$$/fd/5 >&4 && chmod 600 /proc/$$/fd/4 || { exec 4>&-; rm -f -- "$tmpc"; exit 6; }
+  idc=$(stat -L -c %d:%i /proc/$$/fd/4) || { exec 4>&-; rm -f -- "$tmpc"; exit 6; }
+  exec 4>&-
+  mv -T -- "$tmpc" "$copia" || { rm -f -- "$tmpc"; exit 6; }
+  [ ! -L "$copia" ] && [ "$(stat -c %d:%i -- "$copia")" = "$idc" ] || exit 6
+  # Retención: solo copias del patrón del sello (catorce dígitos). Un enlace se quita sin seguirlo.
+  regulares=0
+  for v in "$ruta".bak-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]; do
+    if [ -L "$v" ]; then rm -f -- "$v"; elif [ -f "$v" ]; then regulares=$((regulares + 1)); fi
+  done
+  n=0
+  for v in "$ruta".bak-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]; do
+    [ -f "$v" ] && [ ! -L "$v" ] || continue
+    n=$((n + 1))
+    [ "$n" -le $((regulares - 2)) ] || continue
+    # Borrado simple: rm no sigue enlaces. El borrado seguro no garantiza nada en tmpfs, ZFS ni sistemas con copia
+    # en escritura, y además sigue enlaces, así que no se usa.
+    rm -f -- "$v"
+  done
+fi
+tmp=$(mktemp -u -- "$d/.boveda-escritura.XXXXXXXX") || exit 6
+set -C
+exec 3> "$tmp" || exit 6
+set +C
+cat >&3 || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+# Modo y dueño finales: justo antes de la huella y del renombrado (el temporal es 0600 mientras se escribe).
+# Lo que se conserva del fichero que hay (modo y dueño): un formato parcial no los cambia.
+if [ "$existe" = 1 ]; then
+  orig=$(stat -L -c '%a %u %g' /proc/$$/fd/5) || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+  exec 5<&-
+  set -- $orig
+  chown "$2:$3" /proc/$$/fd/3 2>/dev/null
+  chmod "$1" /proc/$$/fd/3 || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+fi
+[ -s /proc/$$/fd/3 ] || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+if [ "$modo" != - ]; then chmod "$modo" /proc/$$/fd/3 || { exec 3>&-; rm -f -- "$tmp"; exit 6; }; fi
+if [ "$dueno" != - ]; then chown "$dueno" /proc/$$/fd/3 || { exec 3>&-; rm -f -- "$tmp"; exit 6; }; fi
+# La huella del contenido que quedó en el descriptor, antes de renombrar: un contenido cortado no se instala.
+got=$(sha256sum /proc/$$/fd/3 | cut -c1-64)
+[ "$got" = "$want" ] || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+idf=$(stat -L -c %d:%i /proc/$$/fd/3) || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+# El informe sale del descriptor (mismo inodo que quedará en el destino), no del nombre.
+informe="$got $(stat -L -c '%a %U:%G' /proc/$$/fd/3)" || { exec 3>&-; rm -f -- "$tmp"; exit 6; }
+exec 3>&-
+mv -T -- "$tmp" "$ruta" || { rm -f -- "$tmp"; exit 6; }
+# Tras el renombrado: el destino tiene que ser el inodo escrito (no un enlace que se pusiera en el nombre).
+[ ! -L "$ruta" ] && [ "$(stat -c %d:%i -- "$ruta")" = "$idf" ] || exit 6
+echo "$informe"
+'''
+
+GUION_RECREAR = r'''
+set -f
+d=$1
+shift
+[ -f "$d/docker-compose.yml" ] || exit 3
+cd -- "$d" || exit 4
+id=$(docker compose ps -q 2>/dev/null | head -n 1)
+ficheros=
+if [ -n "$id" ]; then
+  ficheros=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$id" 2>/dev/null)
+fi
+if [ -n "$ficheros" ]; then
+  viejo=$IFS
+  IFS=,
+  for f in $ficheros; do set -- "$@" -f "$f"; done
+  IFS=$viejo
+else
+  set -- -f docker-compose.yml
+fi
+exec docker compose "$@" up -d --force-recreate
+'''
+
+GUION_REINICIAR = 'exec systemctl restart "$1"'
+GUION_ESTADO = 'systemctl is-active "$1" 2>/dev/null\nexit 0'
+GUION_EN_FALLO = "systemctl --failed --plain --no-legend --no-pager 2>/dev/null | cut -d ' ' -f 1\nexit 0"
+GUION_POSTFIX = 'postmap "$1" || exit 4\nsystemctl reload postfix 2>/dev/null || systemctl restart postfix'
+
+# Estado de los contenedores para el healthcheck: `docker ps -a` y el contador de reinicios de cada
+# uno. Sin Docker, dice SIN_DOCKER y el cliente mira la unidad de systemd. Una línea «SIN_DOCKER» o
+# «DOCKER», las de `nombre<TAB>estado`, «--REINICIOS--» y las de `nombre cuenta`.
+GUION_CONTENEDORES = r'''
+command -v docker >/dev/null 2>&1 || { echo SIN_DOCKER; exit 0; }
+echo DOCKER
+docker ps -a --format '{{.Names}}\t{{.Status}}' || exit 4
+echo --REINICIOS--
+docker ps -q | xargs -r docker inspect --format '{{.Name}} {{.RestartCount}}' 2>/dev/null | sort
+exit 0
+'''
+
+# La prueba funcional: el código HTTP que devuelve la URL de loopback, desde dentro del CT.
+GUION_PRUEBA = r'''
+curl -s -o /dev/null -w '%{http_code}' -m "$2" "$1" 2>/dev/null || true
+'''
+
+# El temporal se crea EXCLUSIVAMENTE (set -C) y se escribe, se pone dueño y modo, por el descriptor 3, igual que
+# GUION_ESCRIBIR: un enlace puesto en ese nombre no recibe el valor ni cambia de dueño. La limpieza (trap) se
+# arma solo después de crearlo, para no borrar un nombre que no era nuestro.
+GUION_POSTGRES = r'''
+umask 077
+tmp=$1
+base=$2
+sql=$3
+[ -d /proc/$$/fd ] || exit 6
+set -C
+exec 3> "$tmp" || exit 6
+set +C
+trap 'rm -f -- "$tmp" 2>/dev/null' EXIT
+cat >&3 || exit 6
+chown postgres /proc/$$/fd/3 2>/dev/null
+chmod 400 /proc/$$/fd/3 || exit 6
+exec 3>&-
+runuser -u postgres -- psql -d "$base" -v ON_ERROR_STOP=1 -X -q -tA -c "$sql"
+rc=$?
+rm -f -- "$tmp"
+exit $rc
+'''
+
+# Solo lectura: cuántas filas casan y la longitud del valor. El valor no sale del CT.
+GUION_POSTGRES_ESTADO = r'''
+runuser -u postgres -- psql -d "$1" -X -q -tA -c "$2"
+'''
+
+# El cerrojo: `$1` es la ruta. `cerrojo_tomar` no sobrescribe (noclobber); lo que escribe es quién lo toma.
+GUION_CERROJO_TOMAR = r'''
+set -C
+printf '%s\n' "$2" > "$1"
+'''
+# Los dos guiones del cerrojo abren el nombre por descriptor, como GUION_LEER (N-C).
+GUION_CERROJO_LEER = r'''
+[ -L "$1" ] && exit 6
+[ -f "$1" ] || exit 3
+exec 3< "$1" || exit 6
+[ -f /proc/$$/fd/3 ] && [ ! -L "$1" ] && [ "$(stat -c %d:%i -- "$1")" = "$(stat -L -c %d:%i /proc/$$/fd/3)" ] || exit 6
+stat -L -c %s /proc/$$/fd/3 || exit 4
+exec cat <&3
+'''
+GUION_CERROJO_SOLTAR = r'''
+[ -L "$1" ] && exit 6
+[ -e "$1" ] || exit 0
+[ -f "$1" ] || exit 6
+exec 3< "$1" || exit 6
+[ -f /proc/$$/fd/3 ] && [ ! -L "$1" ] && [ "$(stat -c %d:%i -- "$1")" = "$(stat -L -c %d:%i /proc/$$/fd/3)" ] || exit 6
+if [ -s /proc/$$/fd/3 ] && [ "$(cat <&3)" != "$2" ]; then exit 9; fi
+rm -f -- "$1"
+'''
+
+# 0.5: los nombres que buscan `buscar` y `huellas_copias` (los de motor/copias.py, más claves y compose).
+NOMBRES_BUSCAR = ("-name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.env.*' -o -name 'docker-compose*.y*ml' "
+                  "-o -name 'compose*.y*ml' -o -name '*.conf' -o -name '*.ini' -o -name '*.toml' -o -name 'config.php' "
+                  "-o -name 'sasl_passwd' -o -name '.pgpass' -o -name '*.pem' -o -name '*.key'")
+NOMBRES_COSECHA = NOMBRES_BUSCAR + " -o -name '*.yaml' -o -name '*.yml' -o -name '*.json'"
+
+# `leer_adoptar` (revisión de seguridad de la 0.5, H1): como GUION_LEER, y además la ruta RESUELTA del descriptor
+# abierto tiene que ser la dada. Un enlace en cualquier componente (`/opt/x` -> `/etc`) la cambia y se niega (6):
+# solo se lee lo que de verdad está dentro de las raíces. También cierra la carrera entre comprobar y abrir.
+GUION_LEER_ADOPTAR = r'''
+[ -L "$1" ] && exit 6
+[ -f "$1" ] || exit 3
+exec 3< "$1" || exit 6
+[ -f /proc/$$/fd/3 ] && [ "$(readlink -f /proc/$$/fd/3)" = "$1" ] || exit 6
+exec cat <&3
+'''
+
+# `buscar`: tamaño, fecha y ruta de los ficheros con aspecto de secretos, dentro de las raíces. Sin contenidos.
+# $1 profundidad, $2 máximo, el resto las raíces. Un enlace como raíz no se sigue; find no sigue enlaces.
+GUION_BUSCAR = r'''
+prof=$1
+max=$2
+shift 2
+for r in "$@"; do
+  [ -d "$r" ] && [ ! -L "$r" ] && [ "$(readlink -f "$r")" = "$r" ] || continue
+  find "$r" -xdev -maxdepth "$prof" -type f \( @NOMBRES@ \) -size -1024k 2>/dev/null
+done | head -n "$max" | while IFS= read -r f; do
+  stat -c '%s %Y %n' -- "$f" 2>/dev/null
+done
+exit 0
+'''.replace("@NOMBRES@", NOMBRES_BUSCAR)
+
+# `huellas_copias` en un guest: el entorno de cada contenedor Docker y los ficheros candidatos, en base64, para que
+# el NODO los trocee y compare con las huellas. Lo leído no sale del nodo: al cliente solo van las huellas que casan.
+# $1 tope total, $2 tope por fichero (bytes), el resto las raíces. «#MAS» si quedó algo sin mirar.
+GUION_COSECHA = r'''
+total=$1
+porf=$2
+shift 2
+command -v base64 >/dev/null 2>&1 || exit 4
+if command -v docker >/dev/null 2>&1; then
+  for c in $(docker ps -q 2>/dev/null); do
+    printf '#D:%s\n' "$c"
+    docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$c" 2>/dev/null | base64 | tr -d '\n'
+    echo
+  done
+fi
+for r in "$@"; do
+  [ -d "$r" ] && [ ! -L "$r" ] && [ "$(readlink -f "$r")" = "$r" ] || continue
+  find "$r" -xdev -maxdepth 6 -type f \( @NOMBRES@ \) -size -"$porf"c 2>/dev/null
+done | head -n 2000 | {
+  usado=0
+  while IFS= read -r f; do
+    t=$(stat -c %s -- "$f" 2>/dev/null) || continue
+    usado=$((usado + t))
+    if [ "$usado" -gt "$total" ]; then echo "#MAS"; break; fi
+    printf '#F:%s\n' "$f"
+    base64 < "$f" 2>/dev/null | tr -d '\n'
+    echo
+  done
+}
+exit 0
+'''.replace("@NOMBRES@", NOMBRES_COSECHA)
+
+
+class Parada(Exception):
+    """Corta la orden con un código de salida. Nada de lo que se haya hecho se deshace."""
+
+    def __init__(self, codigo: int, motivo: str):
+        super().__init__(motivo)
+        self.codigo = codigo
+
+
+class ConfiguracionNoValida(Parada):
+    def __init__(self, motivo: str):
+        super().__init__(CONFIG_MALA, motivo)
+
+
+def interpretar(raw):
+    """La orden de `SSH_ORIGINAL_COMMAND` -> (operación, argumentos). Lanza Parada si no vale.
+
+    Primero la forma (solo caracteres de la lista), después la operación, el número de argumentos
+    y el tipo de cada uno. Nada se ejecuta antes de que esto pase."""
+    if not isinstance(raw, str) or not RAW_OK.fullmatch(raw):
+        raise Parada(RECHAZO, "orden con caracteres no permitidos")
+    try:
+        partes = shlex.split(raw)
+    except ValueError:
+        raise Parada(RECHAZO, "orden mal formada")
+    if not partes:
+        raise Parada(RECHAZO, "orden vacía")
+    op, args = partes[0], partes[1:]
+    if op not in OPERACIONES:
+        raise Parada(RECHAZO, "operación desconocida")
+    tipos, _ = OPERACIONES[op]
+    if len(args) != len(tipos):
+        raise Parada(RECHAZO, f"{op} espera {len(tipos)} argumentos y llegaron {len(args)}")
+    for tipo, valor in zip(tipos, args):
+        if not VALIDOS[tipo](valor):
+            raise Parada(RECHAZO, f"argumento no válido ({tipo})")
+    if args[0] == "nodo" and op in OPERACIONES_DE_CT:
+        raise Parada(RECHAZO, "esa operación solo va a un CT")
+    if args[0] != "nodo" and op in OPERACIONES_DE_NODO:
+        raise Parada(RECHAZO, "esa operación va al nodo")
+    return op, args
+
+
+def validar_configuracion(c):
+    """La configuración, o ConfiguracionNoValida. Es la misma función que usa el generador del cliente,
+    así que lo que el cliente escribe siempre se puede cargar aquí."""
+    if not isinstance(c, dict):
+        raise ConfiguracionNoValida("la configuración tiene que ser un diccionario")
+    claves = {"version", "serie", "nodo", "cts", "nodo_ficheros", "postfix_mapa", "ruta_binarios", "registro",
+              "cerrojo"}
+    if set(c) - claves:
+        raise ConfiguracionNoValida(f"claves desconocidas: {', '.join(sorted(set(c) - claves))}")
+    if c.get("version") != 1:
+        raise ConfiguracionNoValida("version tiene que ser 1")
+    if "nodo" in c and not (isinstance(c["nodo"], str) and NODO.fullmatch(c["nodo"])):
+        raise ConfiguracionNoValida("nodo: nombre no válido")
+    if "serie" in c and not _serie_ok(c["serie"]):
+        raise ConfiguracionNoValida("serie: entero no negativo")
+    for nombre in ("nodo_ficheros",):
+        if nombre in c:
+            _validar_ficheros(c[nombre], nombre)
+    if "postfix_mapa" in c and not ruta_ok(c["postfix_mapa"]):
+        raise ConfiguracionNoValida("postfix_mapa: ruta no válida")
+    if "registro" in c and not ruta_ok(c["registro"]):
+        raise ConfiguracionNoValida("registro: ruta no válida")
+    if "cerrojo" in c and not ruta_ok(c["cerrojo"]):
+        raise ConfiguracionNoValida("cerrojo: ruta no válida")
+    if "ruta_binarios" in c:
+        rb = c["ruta_binarios"]
+        if not isinstance(rb, str) or not rb or any(not p.startswith("/") or ".." in p.split("/") or not p
+                                                    for p in rb.split(":")):
+            raise ConfiguracionNoValida("ruta_binarios: lista de directorios absolutos separados por :")
+    cts = c.get("cts", {})
+    if not isinstance(cts, dict):
+        raise ConfiguracionNoValida("cts tiene que ser un diccionario")
+    for ct, e in cts.items():
+        if not isinstance(ct, str) or not re.fullmatch(r"[0-9]{1,9}", ct) or not isinstance(e, dict):
+            raise ConfiguracionNoValida(f"CT no válido: {ct!r}")
+        _validar_ct(ct, e)
+    return c
+
+
+def _validar_ficheros(f, donde):
+    if not isinstance(f, dict):
+        raise ConfiguracionNoValida(f"{donde} tiene que ser un diccionario ruta -> modo")
+    for ruta, modo in f.items():
+        if not ruta_ok(ruta) or not isinstance(modo, str) or not MODO_CFG.fullmatch(modo):
+            raise ConfiguracionNoValida(f"{donde}: entrada no válida ({ruta!r})")
+
+
+def _validar_ct(ct, e):
+    claves = {"ficheros", "directorios_compose", "unidades", "contenedores", "postgres"}
+    if set(e) - claves:
+        raise ConfiguracionNoValida(f"CT {ct}: claves desconocidas {sorted(set(e) - claves)}")
+    _validar_ficheros(e.get("ficheros", {}), f"CT {ct}.ficheros")
+    for d in e.get("directorios_compose", []):
+        if not ruta_ok(d):
+            raise ConfiguracionNoValida(f"CT {ct}: directorio no válido ({d!r})")
+    for u in e.get("unidades", []):
+        if not isinstance(u, str) or not UNIDAD.fullmatch(u):
+            raise ConfiguracionNoValida(f"CT {ct}: unidad no válida ({u!r})")
+    for cont, f in e.get("contenedores", {}).items():
+        if not isinstance(cont, str) or not CONTENEDOR.fullmatch(cont):
+            raise ConfiguracionNoValida(f"CT {ct}: contenedor no válido ({cont!r})")
+        _validar_ficheros(f, f"CT {ct}.contenedores.{cont}")
+    for base, rels in e.get("postgres", {}).items():
+        if not isinstance(base, str) or not BASE.fullmatch(base) or not isinstance(rels, dict):
+            raise ConfiguracionNoValida(f"CT {ct}: base no válida ({base!r})")
+        for rel, t in rels.items():
+            if not RELACION.fullmatch(rel) or not isinstance(t, dict) or set(t) - {"columnas", "condiciones"}:
+                raise ConfiguracionNoValida(f"CT {ct}: relación no válida ({rel!r})")
+            for k in ("columnas", "condiciones"):
+                for col in t.get(k, []):
+                    if not isinstance(col, str) or not IDENT.fullmatch(col):
+                        raise ConfiguracionNoValida(f"CT {ct}: columna no válida ({col!r})")
+
+
+def _serie_ok(valor) -> bool:
+    return isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor <= SERIE_MAX
+
+
+def _leer_seguro(ruta, nombre: str, tope: int = TOPE_CONFIG) -> bytes:
+    """Lee un fichero de configuración del nodo con las mismas garantías para todos: regular, sin escritura
+    para grupo u otros, de root (o del usuario que ejecuta, en pruebas) y en un directorio que tampoco lo sea.
+    Fallo cerrado: cualquier cosa que no encaje es ConfiguracionNoValida. `nombre` sale en el motivo."""
+    try:
+        st = os.stat(ruta)
+    except OSError:
+        raise ConfiguracionNoValida(f"no se puede leer {nombre}")
+    if not os.path.isfile(ruta):
+        raise ConfiguracionNoValida(f"{nombre} no es un fichero regular")
+    if st.st_mode & 0o022:
+        raise ConfiguracionNoValida(f"{nombre} es escribible por grupo u otros")
+    # Que no sea escribible por otros no basta: un fichero 0644 de otro usuario lo
+    # cambia su dueño, y un directorio escribible deja sustituirlo entero.
+    duenos = {0, os.geteuid()}
+    if st.st_uid not in duenos:
+        raise ConfiguracionNoValida(f"{nombre} no es de root")
+    try:
+        sd = os.stat(os.path.dirname(os.path.abspath(ruta)))
+    except OSError:
+        raise ConfiguracionNoValida(f"no se puede comprobar el directorio de {nombre}")
+    if sd.st_mode & 0o022 or sd.st_uid not in duenos:
+        raise ConfiguracionNoValida(f"el directorio de {nombre} es escribible por otros")
+    try:
+        with open(ruta, "rb") as f:
+            crudo = f.read(tope + 1)
+    except OSError:
+        raise ConfiguracionNoValida(f"no se puede leer {nombre}")
+    if len(crudo) > tope:
+        raise ConfiguracionNoValida(f"{nombre} demasiado grande")
+    return crudo
+
+
+def _json(crudo: bytes, nombre: str):
+    try:
+        return json.loads(crudo.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ConfiguracionNoValida(f"{nombre} no es JSON válido")
+
+
+def cargar_configuracion(ruta):
+    """Lee y valida la configuración. Fallo cerrado: si algo no encaja, no se ejecuta nada."""
+    return validar_configuracion(_json(_leer_seguro(ruta, "la configuración"), "la configuración"))
+
+
+# ── configuración firmada: límites duros, firma y `configurar` ──────────────────────────────────────
+
+def validar_limites(l):
+    """Los límites duros del nodo: el nombre del nodo, qué guest (CT o VM), qué raíces de ruta de los guest y qué
+    raíces de ruta DEL NODO puede traer cualquier configuración. Las del nodo van vacías salvo que se pidan.
+
+    `cts`: la lista de guest de antes, o «todos» (0.5, decisión D1): cualquier CT o VM de este nodo salvo los de
+    `excluidos` (la propia bóveda, por ejemplo). `pve`: dónde mirar si un id es CT o VM (por defecto /etc/pve; otra
+    ruta solo en las pruebas)."""
+    if not isinstance(l, dict) or set(l) - {"version", "nodo", "cts", "excluidos", "raices", "raices_nodo", "pve"} \
+            or l.get("version") != 1:
+        raise ConfiguracionNoValida("los límites: forma no válida (version 1, nodo, cts, excluidos, raices, "
+                                    "raices_nodo)")
+    if not isinstance(l.get("nodo"), str) or not NODO.fullmatch(l["nodo"]):
+        raise ConfiguracionNoValida("los límites: nodo tiene que ser el nombre del nodo")
+    cts, raices, raices_nodo = l.get("cts"), l.get("raices"), l.get("raices_nodo")
+    if cts != "todos" and (not isinstance(cts, list) or not cts
+                           or not all(isinstance(c, str) and re.fullmatch(r"[0-9]{1,9}", c) for c in cts)):
+        raise ConfiguracionNoValida("los límites: cts tiene que ser «todos» o una lista de CT")
+    excl = l.get("excluidos", [])
+    if not isinstance(excl, list) or not all(isinstance(c, str) and re.fullmatch(r"[1-9][0-9]{0,8}", c) for c in excl):
+        raise ConfiguracionNoValida("los límites: excluidos tiene que ser una lista de CT o VM")
+    if "pve" in l and not ruta_ok(l["pve"]):
+        raise ConfiguracionNoValida("los límites: pve tiene que ser una ruta absoluta")
+    if not isinstance(raices, list) or not raices or not all(raiz_valida(r, False) for r in raices):
+        raise ConfiguracionNoValida("los límites: raices tiene que ser una lista de rutas absolutas de los CT")
+    if not isinstance(raices_nodo, list) or not all(raiz_valida(r, True) for r in raices_nodo):
+        raise ConfiguracionNoValida("los límites: raices_nodo tiene que ser una lista (puede estar vacía) de rutas "
+                                    "absolutas del nodo")
+    return l
+
+
+def guest_en_limites(l, guest: str) -> bool:
+    """¿Puede la bóveda llegar a este guest según los límites? (Que exista en el nodo se mira aparte.)"""
+    if guest in l.get("excluidos", []):
+        return False
+    return l["cts"] == "todos" or guest in l["cts"]
+
+
+def tipo_de_guest(l, guest: str) -> str:
+    """«ct» o «vm», según el fichero de configuración de Proxmox de ESTE nodo (/etc/pve/lxc es un enlace al directorio
+    del nodo local: un guest de otro nodo del clúster no está). Parada(RECHAZO) si no es de este nodo, o si los
+    límites no lo permiten."""
+    # Sin ceros delante (M3): «0140» no es «140» para los excluidos, pero Proxmox no tiene ese fichero; se niega antes.
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", guest or "") or not guest_en_limites(l, guest):
+        raise Parada(RECHAZO, "CT o VM no permitido en este nodo")
+    pve = l.get("pve", PVE_DEFECTO)
+    if os.path.isfile(os.path.join(pve, "lxc", guest + ".conf")):
+        return "ct"
+    if os.path.isfile(os.path.join(pve, "qemu-server", guest + ".conf")):
+        return "vm"
+    raise Parada(RECHAZO, "no es un CT ni una VM de este nodo")
+
+
+def cargar_limites(ruta):
+    return validar_limites(_json(_leer_seguro(ruta, "los límites"), "los límites"))
+
+
+def comprobar_limites(c, l):
+    """La configuración ENTERA cabe en los límites, o ConfiguracionNoValida. Las rutas se comparan con su
+    raíz por prefijo de directorio (no por cadena), y las que el nodo puede ver se resuelven por completo:
+    un enlace que escape de la raíz no pasa. Las rutas que están dentro de un CT no las ve el nodo: se
+    comprueban por su forma (raíz y `..`), no por su contenido."""
+    raices, raices_nodo = l["raices"], l.get("raices_nodo", [])
+
+    def dentro(ruta: str, donde: str) -> None:
+        if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") for r in raices):
+            raise ConfiguracionNoValida(f"fuera de los límites del nodo: {donde} ({ruta!r})")
+        if bloqueada(ruta, nodo=False):
+            raise ConfiguracionNoValida(f"ruta bloqueada: {donde} ({ruta!r})")
+
+    def dentro_del_nodo(ruta: str, donde: str) -> None:
+        if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") for r in raices_nodo):
+            raise ConfiguracionNoValida(f"fuera de los límites del nodo: {donde} ({ruta!r})")
+        real = os.path.realpath(ruta)
+        if not any(real.startswith(os.path.realpath(r) + "/") for r in raices_nodo):
+            raise ConfiguracionNoValida(f"el enlace {donde} ({ruta!r}) sale de los límites del nodo")
+        if bloqueada(ruta, nodo=True):
+            raise ConfiguracionNoValida(f"ruta bloqueada en el nodo: {donde} ({ruta!r})")
+
+    for ct, e in c.get("cts", {}).items():
+        if not guest_en_limites(l, ct):
+            raise ConfiguracionNoValida(f"el CT {ct} no está en los límites del nodo")
+        for ruta in e.get("ficheros", {}):
+            dentro(ruta, f"CT {ct}")
+        for d in e.get("directorios_compose", []):
+            dentro(d, f"CT {ct}, directorio")
+        for cont, f in e.get("contenedores", {}).items():
+            for ruta in f:
+                dentro(ruta, f"CT {ct}, contenedor {cont}")
+    for ruta in c.get("nodo_ficheros", {}):
+        dentro_del_nodo(ruta, "nodo")
+    for clave in ("postfix_mapa", "registro", "cerrojo"):
+        if clave in c:
+            dentro_del_nodo(c[clave], clave)
+    # Los binarios que corren como root: solo los del sistema, nunca un directorio que pueda escribir la bóveda.
+    if "ruta_binarios" in c:
+        ajenos = [p for p in c["ruta_binarios"].split(":") if p not in RUTA_BINARIOS_DEFECTO.split(":")]
+        if ajenos:
+            raise ConfiguracionNoValida("ruta_binarios: directorios fuera de los del sistema")
+
+
+def _leer_envoltorio(entrada: bytes):
+    """El envoltorio de stdin: {"contenido": <texto exacto firmado>, "firma": <firma SSH>}. -> (bytes, bytes)."""
+    try:
+        obj = json.loads(entrada.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise Parada(RECHAZO, "envoltorio no válido")
+    if not isinstance(obj, dict) or set(obj) != {"contenido", "firma"} \
+            or not isinstance(obj["contenido"], str) or not isinstance(obj["firma"], str):
+        raise Parada(RECHAZO, "envoltorio no válido")
+    try:
+        contenido, firma = obj["contenido"].encode("utf-8"), obj["firma"].encode("utf-8")
+    except UnicodeEncodeError:
+        raise Parada(RECHAZO, "envoltorio no válido")
+    if not contenido or len(contenido) > TOPE_NUEVA_CONFIG or not firma or len(firma) > TOPE_FIRMA:
+        raise Parada(RECHAZO, "tamaño de la configuración o de la firma no válido")
+    return contenido, firma
+
+
+def verificar_firma(firmante: str, contenido: bytes, firma: bytes, ruta_binarios: str) -> None:
+    """`ssh-keygen -Y verify` contra el firmante fijado, con el principal y el espacio de nombres propios.
+    Sin git. Lanza Parada(RECHAZO) si la firma no es de esa clave, de ese espacio o de ese contenido."""
+    d = tempfile.mkdtemp(prefix="boveda-firma-")          # 0700, de root
+    try:
+        ruta_firma = os.path.join(d, "firma")
+        fd = os.open(ruta_firma, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(firma)
+        env = {"PATH": ruta_binarios, "LANG": "C", "LC_ALL": "C"}
+        try:
+            rc, _salida, _error, excedida = correr_con_tope(
+                ["ssh-keygen", "-Y", "verify", "-f", firmante, "-I", PRINCIPAL_FIRMA,
+                 "-n", ESPACIO_FIRMA, "-s", ruta_firma], contenido, 4096, env=env)
+        except OSError:
+            raise Parada(FALLO, "no se pudo lanzar ssh-keygen")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    if rc != 0 or excedida:
+        raise Parada(RECHAZO, "firma no válida para este nodo")
+
+
+def _escribir_atomico(ruta: str, datos: bytes, modo: int) -> None:
+    """Escritura atómica: temporal en el mismo directorio, fsync y renombrado. Nunca queda a medias."""
+    directorio = os.path.dirname(ruta)
+    fd, tmp = tempfile.mkstemp(dir=directorio, prefix=".tmp-orden-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(datos)
+            f.flush()
+            os.fchmod(f.fileno(), modo)
+            os.fsync(f.fileno())
+        os.replace(tmp, ruta)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    dfd = os.open(directorio, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
+def configurar(cfg, ruta_config: str, entrada: bytes) -> bytes:
+    """`configurar nodo`: acepta una configuración NUEVA firmada por la bóveda.
+
+    En orden: el envoltorio; los límites y el firmante (sin ellos, el nodo no acepta nada); la firma; la forma
+    de la configuración; que cabe entera en los límites; que su `serie` es mayor que la instalada, con un
+    cerrojo para que dos envíos no se pisen. Solo entonces se escribe: la configuración anterior va a
+    `RUTA.previo`, la nueva se escribe de forma atómica, y se vuelve a cargar; si no carga, se restaura.
+    Devuelve «serie N huella H» (sin contenido)."""
+    contenido, firma = _leer_envoltorio(entrada)
+    base = os.path.dirname(os.path.abspath(ruta_config))
+    ruta_limites = os.path.join(base, LIMITES_NOMBRE)
+    ruta_firmante = os.path.join(base, FIRMANTE_NOMBRE)
+    if not (os.path.lexists(ruta_limites) and os.path.lexists(ruta_firmante)):
+        raise Parada(CONFIG_MALA, "el nodo no tiene límites ni firmante: no acepta configuraciones nuevas")
+    try:
+        limites = cargar_limites(ruta_limites)
+        _leer_seguro(ruta_firmante, "el firmante", tope=64 << 10)
+    except ConfiguracionNoValida as e:
+        raise Parada(CONFIG_MALA, str(e))
+    verificar_firma(ruta_firmante, contenido, firma, cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO))
+    try:
+        nueva = validar_configuracion(json.loads(contenido.decode("utf-8")))
+    except (UnicodeDecodeError, ValueError):
+        raise Parada(CONFIG_MALA, "la configuración firmada no es JSON válido")
+    except ConfiguracionNoValida as e:
+        raise Parada(CONFIG_MALA, str(e))
+    if "serie" not in nueva:
+        raise Parada(CONFIG_MALA, "la configuración firmada no tiene serie")
+    # Un envoltorio firmado para OTRO nodo no vale aquí, aunque la firma sea buena y la serie sea mayor.
+    if nueva.get("nodo") != limites["nodo"]:
+        raise Parada(RECHAZO, "la configuración firmada es para otro nodo (o no dice cuál)")
+    try:
+        comprobar_limites(nueva, limites)
+    except ConfiguracionNoValida as e:
+        raise Parada(CONFIG_MALA, str(e))
+    fd = os.open(os.path.join(base, CERROJO_CONFIG), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            actual = cargar_configuracion(ruta_config)
+        except ConfiguracionNoValida as e:
+            raise Parada(CONFIG_MALA, f"la configuración instalada no carga: {e}")
+        if nueva["serie"] <= actual.get("serie", -1):
+            raise Parada(RECHAZO, "la configuración no es más nueva que la instalada")
+        anterior = _leer_seguro(ruta_config, "la configuración")
+        _escribir_atomico(ruta_config + CONFIG_PREVIA_SUFIJO, anterior, 0o600)
+        _escribir_atomico(ruta_config, contenido, 0o644)
+        try:
+            cargar_configuracion(ruta_config)
+        except ConfiguracionNoValida:
+            _escribir_atomico(ruta_config, anterior, 0o644)
+            raise Parada(FALLO, "la configuración escrita no carga: se restauró la anterior")
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+    huella = hashlib.sha256(contenido).hexdigest()
+    return f"serie {nueva['serie']} huella {huella[:16]}\n".encode()
+
+
+# ── ejecución: qué guion corre cada operación, y cómo se traduce lo que devuelve ────────────────
+
+def ejecucion(op, args):
+    """Para una operación ya validada: (guion, argumentos del guion, tope de salida, contenedor o None).
+
+    Es la única definición de cómo se hace cada operación. La usan el envoltorio (en el nodo) y los
+    conectores «tal cual» (`proxmox`, `local`), que mandan el mismo guion con `sh -c`."""
+    if op == "leer":
+        return GUION_LEER, [args[1]], TOPE_SALIDA, None
+    if op == "leer_dentro":
+        return GUION_LEER, [args[2]], TOPE_SALIDA, args[1]
+    if op == "escribir":
+        return GUION_ESCRIBIR, args[1:7], TOPE_SALIDA_TEXTO, None
+    if op == "escribir_dentro":
+        return GUION_ESCRIBIR, [args[2], *args[3:8]], TOPE_SALIDA_TEXTO, args[1]
+    if op == "recrear":
+        return GUION_RECREAR, [args[1]], TOPE_SALIDA_TEXTO, None
+    if op == "reiniciar":
+        return GUION_REINICIAR, [args[1]], TOPE_SALIDA_TEXTO, None
+    if op == "estado":
+        return GUION_ESTADO, [args[1]], TOPE_SALIDA_TEXTO, None
+    if op == "en_fallo":
+        return GUION_EN_FALLO, [], TOPE_SALIDA_TEXTO, None
+    if op == "contenedores":
+        return GUION_CONTENEDORES, [], TOPE_SALIDA_TEXTO, None
+    if op == "prueba_http":
+        return GUION_PRUEBA, [args[1], args[2]], TOPE_SALIDA_TEXTO, None
+    if op == "postgres_estado":
+        cond_col, cond_val = args[4].split("=")
+        sql = (f"SELECT count(*), coalesce(max(length({args[3]})), 0) FROM {args[2]} "
+               f"WHERE {cond_col} = {cond_val}")
+        return GUION_POSTGRES_ESTADO, [args[1], sql], TOPE_SALIDA_TEXTO, None
+    if op == "postgres_fila":
+        # La sentencia la construyen aquí los identificadores ya validados; el valor no entra en ella.
+        tmp = "/dev/shm/.boveda-" + secrets.token_hex(8)
+        return GUION_POSTGRES, [tmp, args[1], sentencia_postgres(tmp, args[2], args[3], args[4])], \
+            TOPE_SALIDA_TEXTO, None
+    if op == "postfix_recargar":
+        return GUION_POSTFIX, [args[1]], TOPE_SALIDA_TEXTO, None
+    if op == "cerrojo_tomar":
+        return GUION_CERROJO_TOMAR, [CERROJO, args[1]], TOPE_SALIDA_TEXTO, None
+    if op == "cerrojo_leer":
+        return GUION_CERROJO_LEER, [CERROJO], TOPE_SALIDA_TEXTO, None
+    if op == "cerrojo_soltar":
+        return GUION_CERROJO_SOLTAR, [CERROJO, args[1]], TOPE_SALIDA_TEXTO, None
+    raise Parada(RECHAZO, "operación desconocida")
+
+
+def sentencia_postgres(tmp, relacion, columna, condicion):
+    cond_col, cond_val = condicion.split("=")
+    # La cuenta va en el WHERE: si la condición no casa con exactamente una fila, no se cambia ninguna.
+    return (f"UPDATE {relacion} SET {columna} = pg_read_file('{tmp}') "
+            f"WHERE {cond_col} = {cond_val} AND (SELECT count(*) FROM {relacion} "
+            f"WHERE {cond_col} = {cond_val}) = 1 "
+            f"RETURNING encode(sha256(convert_to({columna}::text, 'UTF8')), 'hex')")
+
+
+def traducir(op, rc, salida, contenido=None):
+    """Lo que devuelve el guion (código y salida) -> lo que la operación devuelve, o Parada.
+
+    Lo usan el envoltorio y los conectores «tal cual»: el código de salida significa lo mismo en
+    los dos sitios. `contenido` es lo que se envió por stdin (escribir y postgres_fila lo comprueban)."""
+    if op in ("leer", "leer_dentro"):
+        if rc == 3:
+            raise Parada(NO_EXISTE, "no existe")
+        if rc != 0:
+            raise Parada(COMPROBACION if rc == 6 else FALLO, "el CT no dejó leer el fichero")
+        return salida
+    if op in OPERACIONES_DE_ESCRITURA:
+        if rc == 6:
+            raise Parada(COMPROBACION, "el CT no dejó escribir (vacío, copia fallida, o falta mktemp/mv en el contenedor)")
+        if rc == 7:
+            raise Parada(CAMBIO, "el fichero cambió desde que se leyó")
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo escribir el fichero")
+        return _comprobar_escritura(salida, contenido)
+    if op == "postgres_fila":
+        if rc != 0:
+            raise Parada(FALLO, "el UPDATE falló")
+        return _comprobar_postgres(salida, contenido)
+    if op == "recrear":
+        if rc == 3:
+            raise Parada(NO_EXISTE, "el directorio no tiene docker-compose.yml")
+        if rc != 0:
+            raise Parada(FALLO, "docker compose no recreó el servicio")
+        return b""
+    if op == "reiniciar":
+        if rc != 0:
+            raise Parada(FALLO, "systemctl no reinició la unidad")
+        return b""
+    if op == "postgres_estado":
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo consultar la base")
+        return salida
+    if op == "estado":
+        return salida                                       # el estado es lo que diga; el cliente lo valida
+    if op == "en_fallo":
+        return salida
+    if op == "contenedores":
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo mirar los contenedores")
+        return salida
+    if op == "prueba_http":
+        return salida                                       # un código que no responde es 000, no un fallo
+    if op == "postfix_recargar":
+        if rc != 0:
+            raise Parada(FALLO, "postmap o postfix no recargaron")
+        return b""
+    if op == "cerrojo_tomar":
+        if rc != 0:
+            raise Parada(OCUPADO, "el cerrojo lo tiene otro")
+        return b""
+    if op == "cerrojo_leer":
+        if rc == 3:
+            raise Parada(NO_EXISTE, "no hay cerrojo")
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo leer el cerrojo")
+        return salida
+    if op == "cerrojo_soltar":
+        if rc == 9:
+            raise Parada(OCUPADO, "el cerrojo es de otro despliegue")
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo soltar el cerrojo")
+        return b""
+    raise Parada(RECHAZO, "operación desconocida")
+
+
+def _comprobar_escritura(salida: bytes, contenido) -> bytes:
+    """La huella que devuelve el CT tiene que ser la del contenido enviado, con el modo y el dueño reales."""
+    texto = salida.decode("ascii", errors="replace").strip()
+    m = ESCRITURA_SALIDA.fullmatch(texto)
+    if not m or contenido is None or m.group(1) != hashlib.sha256(contenido).hexdigest():
+        raise Parada(COMPROBACION, "la huella que devolvió el CT no coincide")
+    return f"sha256 {m.group(1)} {m.group(2)} {m.group(3)}\n".encode("ascii")
+
+
+def _comprobar_postgres(salida: bytes, contenido) -> bytes:
+    lineas = salida.decode("ascii", errors="replace").split()
+    if len(lineas) != 1:
+        raise Parada(COMPROBACION, "el UPDATE no afectó a exactamente una fila")
+    if contenido is None or not HUELLA_HEX.fullmatch(lineas[0]) \
+            or lineas[0] != hashlib.sha256(contenido).hexdigest():
+        raise Parada(COMPROBACION, "la huella que devolvió el CT no coincide")
+    return f"sha256 {lineas[0]}\n".encode("ascii")
+
+
+# ── el envoltorio: permisos de la configuración, y ejecución ─────────────────────────────────────
+
+def correr_con_tope(argv, entrada, tope_salida, tiempo=TIEMPO, env=None):
+    """Ejecuta `argv` sin shell. Devuelve (rc, salida, error, excedida). Corta si la salida pasa del tope.
+
+    Se usa en el nodo (con binarios de `ruta_binarios`) y en el cliente (con `ssh`)."""
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE if entrada is not None else subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, close_fds=True)
+    cronometro = threading.Timer(tiempo, p.kill)
+    cronometro.start()
+    hilos = []
+    if entrada is not None:
+        def alimentar():
+            try:
+                p.stdin.write(entrada)
+            except OSError:
+                pass
+            finally:
+                try:
+                    p.stdin.close()
+                except OSError:
+                    pass
+        hilos.append(threading.Thread(target=alimentar, daemon=True))
+    error = bytearray()
+
+    def leer_error():
+        while True:
+            trozo = p.stderr.read(4096)
+            if not trozo:
+                break
+            if len(error) < 4096:
+                error.extend(trozo[:4096 - len(error)])
+    hilos.append(threading.Thread(target=leer_error, daemon=True))
+    for h in hilos:
+        h.start()
+    salida = bytearray()
+    excedida = False
+    while True:
+        trozo = p.stdout.read(65536)
+        if not trozo:
+            break
+        salida.extend(trozo)
+        if len(salida) > tope_salida:
+            excedida = True
+            p.kill()
+            break
+    rc = p.wait()
+    cronometro.cancel()
+    for h in hilos:
+        h.join(timeout=5)
+    p.stdout.close()
+    return rc, bytes(salida), bytes(error), excedida
+
+
+def _ct(cfg, objetivo):
+    if objetivo == "nodo" or objetivo not in cfg.get("cts", {}):
+        raise Parada(RECHAZO, "CT no permitido en este nodo")
+    return cfg["cts"][objetivo]
+
+
+def _permiso_fichero(cfg, objetivo, ruta, modo=None, dueno=None, contenedor=None, copia=False):
+    """¿Está la ruta en la lista exacta (y, si hay modo o dueño, con esos)? Lanza Parada si no.
+
+    `copia=True` (solo para leer): la ruta puede ser `RUTA.bak-AAAAMMDD-HHMMSS` de una ruta listada."""
+    if contenedor is not None:
+        mapa = cfg.get("cts", {}).get(objetivo, {}).get("contenedores", {}).get(contenedor)
+        if mapa is None:
+            raise Parada(RECHAZO, "contenedor no permitido")
+    elif objetivo == "nodo":
+        mapa = cfg.get("nodo_ficheros", {})
+    else:
+        mapa = cfg.get("cts", {}).get(objetivo, {}).get("ficheros", {})
+    base = ruta
+    if copia and ruta not in mapa:
+        m = SUFIJO_COPIA.search(ruta)
+        if m and m.end() == len(ruta):
+            base = ruta[:m.start()]
+    if base not in mapa:
+        raise Parada(RECHAZO, "ruta no permitida")
+    if objetivo == "nodo" and contenedor is None and bloqueada(ruta, nodo=True):
+        raise Parada(RECHAZO, "ruta bloqueada en el nodo")
+    if copia and base != ruta:
+        return                                              # una copia se lee; no lleva modo ni dueño
+    modo_cfg, _, dueno_cfg = mapa[ruta].partition(" ")
+    if modo is not None and modo != "-" and modo_cfg != modo:
+        raise Parada(RECHAZO, "modo no permitido para esa ruta")
+    if dueno is not None and (dueno_cfg or "-") != dueno:
+        raise Parada(RECHAZO, "dueño no permitido para esa ruta")
+
+
+def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None) -> None:
+    """Antes de CADA operación sobre un fichero del nodo, con el disco tal como está AHORA, no como estaba al
+    configurar: un enlace o un directorio que alguien pone después de `configurar` no tiene que llevar la escritura
+    fuera de sus raíces. Lanza Parada(RECHAZO) si:
+      - la ruta DADA tiene un componente que es un enlace simbólico. Cada componente, desde `/` hasta el fichero, se mira
+        con lstat (sin seguir nada), y un enlace intermedio dentro de una raíz tampoco pasa (revisión 0.3.0, ronda 3,
+        N-C2). Así la ruta resuelta es la dada;
+      - la ruta RESUELTA no cae dentro de una raíz del nodo;
+      - la ruta o la resuelta caen en la lista negra del nodo;
+      - algún componente de la ruta (desde `/` hasta el fichero) no es de root, no es un directorio ni un fichero
+        regular, o es escribible por grupo u otros sin ser un directorio con sticky (como /tmp, que solo aparece en las
+        pruebas). Solo el último componente puede no existir (escritura nueva).
+    `duenos` por defecto: root y el usuario que ejecuta (como en `_leer_seguro`, para que las pruebas corran sin root).
+    Lo que queda sin cerrar: un cambio entre esta comprobación y el guion (microsegundos). El guion vuelve a mirar el
+    último componente por descriptor (`GUION_ESCRIBIR`), así que ahí no hay ventana."""
+    duenos = {0, os.geteuid()} if duenos is None else set(duenos)
+    if not raices_nodo:
+        raise Parada(RECHAZO, "el nodo no tiene raíces propias: no toca ningún fichero del nodo")
+    if not ruta_ok(ruta):
+        raise Parada(RECHAZO, "ruta del nodo no válida")
+    resuelta = os.path.realpath(ruta)      # sin enlaces en la ruta dada (lo mira el bucle), es la misma ruta
+    if not any(resuelta.startswith(os.path.realpath(r) + "/") for r in raices_nodo):
+        raise Parada(RECHAZO, "el fichero del nodo sale de sus raíces (su ruta resuelta)")
+    if bloqueada(ruta, nodo=True) or bloqueada(resuelta, nodo=True):
+        raise Parada(RECHAZO, "ruta bloqueada en el nodo")
+    partes = [p for p in ruta.split("/") if p]
+    componentes = ["/"] + ["/" + "/".join(partes[:i + 1]) for i in range(len(partes))]
+    for i, comp in enumerate(componentes):
+        ultimo = i == len(componentes) - 1
+        try:
+            st = os.lstat(comp)
+        except FileNotFoundError:
+            if ultimo:
+                return                     # el fichero aún no existe (escritura nueva): sus padres ya se comprobaron
+            raise Parada(RECHAZO, f"componente de la ruta que no existe: {comp}")
+        if stat.S_ISLNK(st.st_mode):
+            raise Parada(RECHAZO, f"componente de la ruta que es un enlace: {comp}")
+        if not (stat.S_ISDIR(st.st_mode) or (ultimo and stat.S_ISREG(st.st_mode))):
+            raise Parada(RECHAZO, f"componente de la ruta que no es fichero ni directorio: {comp}")
+        escribible_por_otros = st.st_mode & 0o022 and not (stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX)
+        if st.st_uid not in duenos or escribible_por_otros:
+            raise Parada(RECHAZO, f"componente de la ruta que no es de root o es escribible por otros: {comp}")
+
+
+def _raices_nodo(ruta_config: str):
+    """Las raíces del nodo, de los límites que están al lado de la configuración (los ya validados)."""
+    base = os.path.dirname(os.path.abspath(ruta_config))
+    try:
+        return cargar_limites(os.path.join(base, LIMITES_NOMBRE))["raices_nodo"]
+    except ConfiguracionNoValida as e:
+        raise Parada(CONFIG_MALA, str(e))
+
+
+def permisos(cfg, op, args):
+    """Lo que la configuración del nodo tiene que decir para que la operación se haga. Lanza Parada."""
+    objetivo = args[0]
+    if op == "leer":
+        _permiso_fichero(cfg, objetivo, args[1], copia=True)
+    elif op == "escribir":
+        _permiso_fichero(cfg, objetivo, args[1], args[2], args[4])
+    elif op == "leer_dentro":
+        _ct(cfg, objetivo)
+        _permiso_fichero(cfg, objetivo, args[2], contenedor=args[1], copia=True)
+    elif op == "escribir_dentro":
+        _ct(cfg, objetivo)
+        _permiso_fichero(cfg, objetivo, args[2], args[3], args[5], contenedor=args[1])
+    elif op == "recrear":
+        if args[1] not in _ct(cfg, objetivo).get("directorios_compose", []):
+            raise Parada(RECHAZO, "directorio no permitido")
+    elif op in ("reiniciar", "estado"):
+        if args[1] not in _ct(cfg, objetivo).get("unidades", []):
+            raise Parada(RECHAZO, "unidad no permitida")
+    elif op in ("en_fallo", "contenedores", "prueba_http"):
+        _ct(cfg, objetivo)
+    elif op in ("postgres_fila", "postgres_estado"):
+        _permiso_postgres(cfg, objetivo, args[1:5])
+    elif op == "postfix_recargar":
+        if args[1] != cfg.get("postfix_mapa"):
+            raise Parada(RECHAZO, "mapa de postfix no permitido en este nodo")
+    # los cerrojos son fijos del nodo: no hay nada que comprobar en la configuración
+
+
+def _permiso_postgres(cfg, objetivo, args):
+    base, relacion, columna, condicion = args
+    rels = _ct(cfg, objetivo).get("postgres", {}).get(base)
+    if rels is None or relacion not in rels:
+        raise Parada(RECHAZO, "base o relación no permitida")
+    cols = rels[relacion]
+    cond_col = condicion.split("=")[0]
+    if columna not in cols.get("columnas", []) or cond_col not in cols.get("condiciones", []):
+        raise Parada(RECHAZO, "columna o condición no permitida")
+
+
+# 0.5.2: en una VM, el guion va por stdin, delante de la entrada. Prueba real en nodo5 (2026-11-26): un argumento de
+# 5.000 caracteres en `qm guest exec` falla («QEMU guest agent is not running», rc 255) y deja el agente colgado un
+# rato; uno de 500 pasa, y stdin aguanta 1 MB. El arranque, corto, lee EXACTAMENTE los bytes del guion (dd de byte en
+# byte: no se come la entrada que va detrás), comprueba que llegaron todos y lo ejecuta con los argumentos; lo que
+# queda en stdin (el valor, si lo hay) es la entrada del guion, como con `pct exec`.
+ARRANQUE_VM = ('g=$(dd bs=1 count="$1" 2>/dev/null) && [ "$(( $(printf %s "$g" | wc -c) ))" -eq "$1" ] || exit 6; '
+               'shift; eval "$g"')
+
+
+def guion_vm(guion: str) -> bytes:
+    """Los bytes del guion que van por stdin a una VM (sin el salto final, que `$(...)` quitaría)."""
+    return guion.rstrip("\n").encode("utf-8")
+
+
+def argv_de(objetivo, tipo, guion, args, contenedor=None, con_entrada=False):
+    """La orden entera, sin shell: el guion corre en el nodo, en un CT (`pct exec`) o en una VM (`qm guest exec`, con
+    `timeout` dentro porque el de qm deja el proceso vivo), y dentro de un contenedor si se pide. En una VM el guion
+    no va como argumento sino por stdin (ARRANQUE_VM): `_correr` lo pone delante de la entrada."""
+    docker = ["docker", "exec", "-i", contenedor] if contenedor is not None else []
+    if objetivo != "nodo" and tipo == "vm":
+        interior = docker + ["sh", "-c", ARRANQUE_VM, "_", str(len(guion_vm(guion))), *args]
+        return (["qm", "guest", "exec", objetivo, "--timeout", str(TIEMPO_VM + 5), "--pass-stdin", "1"]
+                + ["--", "timeout", "-k", "5", str(TIEMPO_VM)] + interior)
+    interior = docker + ["sh", "-c", guion, "_", *args]
+    if objetivo == "nodo":
+        return interior
+    return ["pct", "exec", objetivo, "--"] + interior
+
+
+def sobre_vm(crudo: bytes, tope: int):
+    """El JSON de `qm guest exec` -> (código, salida). Lanza Parada si no es el sobre de un proceso terminado."""
+    try:
+        d = json.loads(crudo.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise Parada(FALLO, "la VM no devolvió el sobre de qm guest exec")
+    if (not isinstance(d, dict) or d.get("exited") not in (1, True) or not isinstance(d.get("exitcode"), int)
+            or isinstance(d.get("exitcode"), bool)):
+        raise Parada(FALLO, "el proceso de la VM no terminó a tiempo (o el agente no respondió)")
+    if d.get("out-truncated") not in (None, 0, False):
+        raise Parada(DEMASIADA, "la salida de la VM vino cortada")
+    salida = d.get("out-data", "")
+    if not isinstance(salida, str):
+        raise Parada(FALLO, "la VM devolvió una salida no válida")
+    datos = salida.encode("utf-8", "surrogateescape")
+    if len(datos) > tope:
+        raise Parada(DEMASIADA, "la salida pasa del tope")
+    return d["exitcode"], datos
+
+
+def _correr(cfg, objetivo, guion, args, entrada, tope, contenedor=None, tipo="ct"):
+    env = {"PATH": cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO), "LANG": "C", "LC_ALL": "C"}
+    argv = argv_de(objetivo, tipo, guion, args, contenedor, con_entrada=entrada is not None)
+    vm = objetivo != "nodo" and tipo == "vm"
+    if vm:
+        entrada = guion_vm(guion) + (entrada or b"")
+    try:
+        rc, salida, _error, excedida = correr_con_tope(argv, entrada, TOPE_SOBRE_VM if vm else tope, env=env)
+    except OSError:
+        raise Parada(FALLO, "no se pudo lanzar el comando del CT")
+    if excedida:
+        raise Parada(DEMASIADA, "la salida pasa del tope")
+    if vm:
+        if rc != 0:
+            raise Parada(FALLO, "qm guest exec falló (¿agente parado?)")
+        return sobre_vm(salida, tope)
+    return rc, salida
+
+
+def _limites(ruta_config: str):
+    base = os.path.dirname(os.path.abspath(ruta_config))
+    try:
+        return cargar_limites(os.path.join(base, LIMITES_NOMBRE))
+    except ConfiguracionNoValida as e:
+        raise Parada(CONFIG_MALA, str(e))
+
+
+def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
+    """Hace la operación ya interpretada y validada. Devuelve lo que se escribe en stdout."""
+    if op == OPERACION_CONFIGURAR:
+        return configurar(cfg, ruta_config, entrada)
+    limites = _limites(ruta_config)
+    if op in OPERACIONES_DE_LECTURA_LIBRE:
+        return lectura_libre(op, args, cfg, entrada, limites)
+    permisos(cfg, op, args)
+    # 0.5: el guest tiene que ser de este nodo y caber en los límites AHORA (no solo al configurar); el nodo decide
+    # si es CT o VM.
+    tipo = None if args[0] == "nodo" else tipo_de_guest(limites, args[0])
+    if args[0] == "nodo" and op in ("leer", "escribir"):
+        # En cada operación sobre el nodo, el disco de ahora: no lo que había al configurar (N4).
+        comprobar_fichero_nodo(args[1], _raices_nodo(ruta_config))
+    guion, gargs, tope, cont = ejecucion(op, args)
+    if op.startswith("cerrojo_"):
+        # La ruta del cerrojo es la de la configuración del nodo (por defecto, la del desplegador).
+        gargs = [cfg.get("cerrojo", CERROJO), *gargs[1:]]
+    if op in OPERACIONES_DE_ESCRITURA and not entrada:
+        raise Parada(RECHAZO, "contenido vacío")
+    if op in OPERACIONES_DE_ESCRITURA or op == "postgres_fila":
+        # La huella anunciada: un contenido cortado a medias no es el anunciado y no se escribe nada.
+        if hashlib.sha256(entrada or b"").hexdigest() != args[-1]:
+            raise Parada(RECHAZO, "el contenido no es el anunciado (cortado o alterado)")
+    if op == "postgres_fila" and (not entrada or _no_utf8(entrada)):
+        raise Parada(RECHAZO, "el valor tiene que ser texto UTF-8 no vacío")
+    rc, salida = _correr(cfg, args[0], guion, gargs, entrada, tope, cont, tipo)
+    return traducir(op, rc, salida, entrada)
+
+
+# ── 0.5: lectura para adoptar, inventario y huellas de copias ────────────────────────────────────────
+
+def lectura_libre(op, args, cfg, entrada, limites):
+    """Los verbos que no dependen de la configuración firmada (no escriben nada), sí de los límites del nodo."""
+    if op == "inventario":
+        return inventario(cfg, limites)
+    if op == "huellas_copias":
+        _anotar_huellas(cfg, args[0], len(_huellas_pedidas(entrada)))
+    if op == "huellas_copias" and args[0] == "nodo":
+        return huellas_en_nodo(_huellas_pedidas(entrada))
+    tipo = tipo_de_guest(limites, args[0])
+    if op == "buscar":
+        rc, salida = _correr(cfg, args[0], GUION_BUSCAR, [str(BUSCAR_PROFUNDIDAD), str(BUSCAR_MAX), *limites["raices"]],
+                             None, TOPE_SALIDA, tipo=tipo)
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo buscar en el guest")
+        return filtrar_busqueda(salida, limites["raices"])
+    if op == "leer_adoptar":
+        ruta = args[1]
+        if not any(ruta.startswith(r + "/") for r in limites["raices"]) or bloqueada(ruta, nodo=False):
+            raise Parada(RECHAZO, "ruta fuera de las carpetas permitidas")
+        rc, salida = _correr(cfg, args[0], GUION_LEER_ADOPTAR, [ruta], None, TOPE_SALIDA, tipo=tipo)
+        return traducir("leer", rc, salida)
+    if op == "huellas_copias":
+        pedidas = _huellas_pedidas(entrada)
+        total = COSECHA_VM if tipo == "vm" else COSECHA_CT
+        raices = [*limites["raices"], *(r for r in RAICES_BUSQUEDA_EXTRA if r not in limites["raices"])]
+        rc, salida = _correr(cfg, args[0], GUION_COSECHA, [str(total), str(COSECHA_FICHERO), *raices], None,
+                             total * 4 // 3 + (1 << 20), tipo=tipo)
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo mirar el guest (¿falta base64?)")
+        return huellas_en_cosecha(salida, pedidas, raices)
+    raise Parada(RECHAZO, "operación desconocida")
+
+
+def _anotar_huellas(cfg, objetivo, n: int) -> None:
+    """M1: cuántas huellas se preguntaron (el abuso del oráculo se ve en el registro del nodo)."""
+    try:
+        _registrar(cfg.get("registro"), "huellas_copias", objetivo, [f"n={n}"], "pedidas")
+    except OSError:
+        pass
+
+
+def filtrar_busqueda(salida: bytes, raices) -> bytes:
+    """Solo las líneas «TAMAÑO FECHA RUTA» bien formadas, dentro de las raíces y fuera de la lista negra."""
+    lineas = []
+    for linea in salida.decode("utf-8", "replace").splitlines():
+        partes = linea.split(" ", 2)
+        if len(partes) != 3 or not re.fullmatch(r"[0-9]{1,12}", partes[0]) \
+                or not re.fullmatch(r"[0-9]{1,12}", partes[1]):
+            continue
+        ruta = partes[2]
+        if ruta_ok(ruta) and any(ruta.startswith(r + "/") for r in raices) and not bloqueada(ruta, nodo=False):
+            lineas.append(linea)
+    return ("\n".join(lineas[:BUSCAR_MAX]) + ("\n" if lineas else "")).encode()
+
+
+def _huellas_pedidas(entrada) -> set:
+    lineas = (entrada or b"").decode("ascii", "replace").split()
+    if not lineas or len(lineas) > TOPE_HUELLAS or not all(HUELLA_HEX.fullmatch(h) for h in lineas):
+        raise Parada(RECHAZO, f"huellas_copias espera de 1 a {TOPE_HUELLAS} huellas sha256 por stdin")
+    return set(lineas)
+
+
+def trozos(texto: str) -> set:
+    """Los valores que puede tener un fichero de configuración: la línea entera, lo que va tras el primer `=` o
+    `:`, y cada palabra; sin espacios, comillas ni comas en los bordes. Los de menos de 6 caracteres no cuentan."""
+    salida = set()
+    for linea in texto.splitlines():
+        linea = linea.strip()
+        if not linea or linea.startswith("#"):
+            continue
+        candidatos = {linea, *linea.split()}
+        for sep in ("=", ":"):
+            if sep in linea:
+                candidatos.add(linea.split(sep, 1)[1])
+        for c in candidatos:
+            c = c.strip().strip(",;").strip().strip("\"'").strip()
+            if len(c) >= 6:
+                salida.add(c)
+    return salida
+
+
+def _casan(texto: str, pedidas: set) -> list:
+    if len(texto) > COSECHA_FICHERO:
+        texto = texto[:COSECHA_FICHERO]                      # M2: lo que el guest diga, nunca más del tope
+    candidatos = list(trozos(texto))[:TOPE_TROZOS]
+    return sorted({h for h in (hashlib.sha256(t.encode("utf-8", "surrogateescape")).hexdigest()
+                               for t in candidatos) if h in pedidas})
+
+
+def huellas_en_cosecha(salida: bytes, pedidas: set, raices=None) -> bytes:
+    """La cosecha del guest («#F:ruta» o «#D:contenedor» y su base64) -> «HUELLA DÓNDE» de lo que casa, y una última
+    línea «COMPLETO» o «INCOMPLETO». Nada de lo leído sale de aquí. Lo que dice el guest se trata como hostil (revisión
+    de seguridad de la 0.5, H2, M2, L4): un contenedor es un id hexadecimal, una ruta tiene que estar dentro de las
+    raíces, un fichero no pasa del tope y el resultado está acotado."""
+    import base64
+    lineas = salida.decode("utf-8", "replace").splitlines()
+    resultado, completo, i = set(), True, 0
+    tope_b64 = COSECHA_FICHERO * 4 // 3 + 8
+    while i < len(lineas):
+        l = lineas[i]
+        if l == "#MAS":
+            completo = False
+            i += 1
+            continue
+        if (l.startswith("#F:") or l.startswith("#D:")) and i + 1 < len(lineas):
+            nombre, b64 = l[3:], lineas[i + 1]
+            i += 2
+            if l.startswith("#D:"):
+                if not re.fullmatch(r"[0-9a-f]{6,64}", nombre):
+                    completo = False
+                    continue
+                donde = "docker:" + nombre
+            else:
+                if not ruta_ok(nombre) or (raices is not None and not any(nombre.startswith(r + "/") for r in raices)):
+                    completo = False
+                    continue
+                donde = nombre
+            if len(b64) > tope_b64:
+                completo = False
+                continue
+            try:
+                texto = base64.b64decode(b64, validate=True).decode("utf-8", "surrogateescape")
+            except ValueError:
+                completo = False
+                continue
+            for h in _casan(texto, pedidas):
+                resultado.add(f"{h} {donde}")
+                if len(resultado) >= TOPE_RESULTADOS:
+                    return ("\n".join(sorted(resultado)) + "\nINCOMPLETO\n").encode()
+            continue
+        i += 1
+    return ("\n".join([*sorted(resultado), "COMPLETO" if completo else "INCOMPLETO"]) + "\n").encode()
+
+
+def huellas_en_nodo(pedidas: set) -> bytes:
+    """Los ficheros fijos del propio nodo (FICHEROS_COPIAS_NODO), leídos aquí sin seguir enlaces."""
+    resultado = []
+    for ruta in FICHEROS_COPIAS_NODO:
+        try:
+            fd = os.open(ruta, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        with os.fdopen(fd, "rb") as f:
+            datos = f.read(COSECHA_FICHERO + 1)
+        if len(datos) > COSECHA_FICHERO:
+            continue
+        resultado += [f"{h} {ruta}" for h in _casan(datos.decode("utf-8", "surrogateescape"), pedidas)]
+    resultado.append("COMPLETO")
+    return ("\n".join(resultado) + "\n").encode()
+
+
+def inventario(cfg, limites) -> bytes:
+    """Los CT y VM de este nodo: id, tipo, nombre, estado, agente (VM), y si la bóveda puede llegar. Sin contenidos.
+    -> JSON {"guests": [...]}."""
+    env = {"PATH": cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO), "LANG": "C", "LC_ALL": "C"}
+    pve = limites.get("pve", PVE_DEFECTO)
+    estados = {}
+    for orden, col in ((["pct", "list"], 1), (["qm", "list"], 2)):
+        try:
+            rc, salida, _e, _x = correr_con_tope(orden, None, TOPE_SALIDA_TEXTO, tiempo=30, env=env)
+        except OSError:
+            continue
+        for linea in salida.decode("utf-8", "replace").splitlines()[1:]:
+            partes = linea.split()
+            if len(partes) > col and partes[0].isdigit():
+                estados[partes[0]] = partes[col]
+    guests = []
+    for tipo, sub, clave in (("ct", "lxc", "hostname"), ("vm", "qemu-server", "name")):
+        try:
+            nombres = sorted(os.listdir(os.path.join(pve, sub)), key=lambda n: (len(n), n))
+        except OSError:
+            continue
+        for n in nombres:
+            gid = n[:-5] if n.endswith(".conf") else ""
+            if not re.fullmatch(r"[0-9]{1,9}", gid):
+                continue
+            conf = {}
+            try:
+                with open(os.path.join(pve, sub, n), encoding="utf-8", errors="replace") as f:
+                    for linea in f.read(TOPE_CONFIG).splitlines():
+                        if linea.startswith("["):
+                            break                               # lo que sigue son instantáneas
+                        k, _, v = linea.partition(":")
+                        conf.setdefault(k.strip(), v.strip())
+            except OSError:
+                pass
+            nombre = conf.get(clave, "")
+            g = {"id": gid, "tipo": tipo, "nombre": nombre if NODO.fullmatch(nombre or "-") or
+                 re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", nombre or "") else "",
+                 "estado": estados.get(gid, "desconocido") if re.fullmatch(r"[a-z]{1,20}", estados.get(gid, "x"))
+                 else "desconocido",
+                 "permitido": guest_en_limites(limites, gid)}
+            if tipo == "vm":
+                agente = conf.get("agent", "")
+                activado = agente.startswith("1") or "enabled=1" in agente
+                g["agente"] = "no"
+                if activado:
+                    g["agente"] = "activado"
+                    if g["estado"] == "running" and g["permitido"]:
+                        try:
+                            rc, _s, _e, _x = correr_con_tope(["qm", "agent", gid, "ping"], None, 4096, tiempo=10,
+                                                             env=env)
+                            if rc == 0:
+                                g["agente"] = "responde"
+                        except OSError:
+                            pass
+            guests.append(g)
+    return (json.dumps({"nodo": limites["nodo"], "guests": guests}, sort_keys=True) + "\n").encode()
+
+
+def _no_utf8(entrada: bytes) -> bool:
+    try:
+        entrada.decode("utf-8")
+        return False
+    except UnicodeDecodeError:
+        return True
+
+
+def _registrar(ruta, op, objetivo, args, resultado):
+    # Las huellas (sha256 del contenido) no van completas al registro: sin pimienta, un valor corto se
+    # adivina por fuerza bruta a partir de su hash. Solo los ocho primeros caracteres.
+    args = [a[:8] + "…" if HUELLA_HEX.fullmatch(a or "") else a for a in args]
+    marca = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    linea = f"{marca} op={op} objetivo={objetivo} args={' '.join(args) or '-'} resultado={resultado}"
+    if ruta:
+        fd = os.open(ruta, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(linea + "\n")
+    else:
+        syslog.openlog("boveda-orden-forzada", 0, syslog.LOG_AUTH)
+        syslog.syslog(syslog.LOG_INFO, linea)
+
+
+def _nombre_seguro(op) -> str:
+    return op if isinstance(op, str) and NOMBRE_OPERACION.fullmatch(op) else "?"
+
+
+def main(entorno=None, stdin=None, stdout=None, stderr=None, argv=None) -> int:
+    entorno = os.environ if entorno is None else entorno
+    stdin = sys.stdin.buffer if stdin is None else stdin
+    stdout = sys.stdout.buffer if stdout is None else stdout
+    stderr = sys.stderr if stderr is None else stderr
+    # La ruta de la configuración la fija `command=` en authorized_keys (argumento), nunca el entorno: un
+    # entorno que llegue por otra vía no puede cambiar qué se permite.
+    ruta_config = (argv or [CONFIG_DEFECTO])[0]
+    try:
+        cfg = cargar_configuracion(ruta_config)
+    except ConfiguracionNoValida as e:
+        _registrar(None, "configuracion", "-", [], f"codigo {CONFIG_MALA}: {e}")
+        print(f"orden forzada: {e}", file=stderr)
+        return CONFIG_MALA
+    registro = cfg.get("registro")
+    raw = entorno.get("SSH_ORIGINAL_COMMAND")
+    try:
+        op, args = interpretar(raw)
+    except Parada as e:
+        primera = (raw or "").split()[:1]
+        _registrar(registro, _nombre_seguro(primera[0] if primera else None), "-", [], f"codigo {e.codigo}")
+        print(f"orden forzada: rechazada: {e}", file=stderr)
+        return e.codigo
+    entrada = None
+    if OPERACIONES[op][1]:
+        tope = TOPE_ENVOLTORIO if op == OPERACION_CONFIGURAR else TOPE_ENTRADA
+        entrada = stdin.read(tope + 1)
+        if len(entrada) > tope:
+            _registrar(registro, op, args[0], args[1:], f"codigo {RECHAZO}: contenido demasiado grande")
+            print("orden forzada: rechazada: contenido demasiado grande", file=stderr)
+            return RECHAZO
+    try:
+        resultado = ejecutar(op, args, cfg, entrada, ruta_config)
+    except Parada as e:
+        _registrar(registro, op, args[0], args[1:], f"codigo {e.codigo}")
+        print(f"orden forzada: {e}", file=stderr)
+        return e.codigo
+    except Exception:
+        _registrar(registro, op, args[0], args[1:], f"codigo {FALLO}")
+        print("orden forzada: fallo interno", file=stderr)
+        return FALLO
+    try:
+        # `configurar` deja en el registro la serie y la huella que aceptó (nunca el contenido).
+        detalle = resultado.decode("utf-8", "replace").strip() if op == OPERACION_CONFIGURAR else ""
+        _registrar(registro, op, args[0], args[1:], f"ok {detalle}".rstrip())
+    except OSError:
+        print("orden forzada: no se pudo registrar la operación", file=stderr)
+        return FALLO
+    stdout.write(resultado)
+    stdout.flush()
+    return OK
+
+
+if __name__ == "__main__":
+    sys.exit(main(argv=sys.argv[1:]))

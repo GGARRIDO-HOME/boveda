@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar: {{ titulo }}{% endblock %}
+{% block contenido %}
+<h1>Confirmar: {{ titulo }}</h1>
+{% if ensayo %}<h2>Dónde escribiría</h2>
+<div class="caja"><p class="{{ 'ok' if ensayo.ok else 'mal' }}"><strong>{{ 'Se puede' if ensayo.ok else 'No se puede' }}</strong></p>
+<pre>{{ ensayo.texto or ensayo.motivo }}</pre></div>{% endif %}
+<h2>Qué cambia</h2>
+<ul>{% for c in cambios %}<li>{{ c }}</li>{% else %}<li class="suave">Nada.</li>{% endfor %}</ul>
+{% if diff %}<h2>Diferencia exacta</h2><pre>{{ diff }}</pre>{% endif %}
+{% if peligro %}<div class="aviso grave">Esto cambia qué programa vive dónde o lo quita de la bóveda. El .env del CT no se toca.</div>{% endif %}
+{% if pendiente %}
+<form method="post" action="{{ aplicar_url }}" data-confirmar="¿Aplicar: {{ titulo }}?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  <button type="submit" class="{{ 'peligro' if peligro }}">Aplicar</button>
+  <a class="boton secundario" href="{{ volver_url }}">Cancelar</a>
+</form>
+{% else %}
+<p class="mal">{{ bloqueo or "No se puede aplicar." }}</p>
+<p><a class="boton secundario" href="{{ volver_url }}">Volver</a></p>
+{% endif %}
+{% endblock %}

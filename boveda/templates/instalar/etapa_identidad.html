@@ -1,0 +1,12 @@
+{% if pendiente == "comprobaciones" %}
+  <div class="aviso grave">Antes de seguir hay que arreglar esto, en la consola del servidor:</div>
+  <ul>{% for f in vistas.comprobaciones.fallos %}<li>{{ f }}</li>{% endfor %}</ul>
+  <form method="post" action="{{ accion }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit">Comprobar otra vez</button>
+  </form>
+{% elif pendiente == "quien_entra" %}
+  {% with paso=pasos.quien_entra, ver=vistas.quien_entra %}{% include "instalar/paso_quien_entra.html" %}{% endwith %}
+{% else %}
+  {% with paso=pasos.identidad, ver=vistas.identidad %}{% include "instalar/paso_identidad.html" %}{% endwith %}
+{% endif %}

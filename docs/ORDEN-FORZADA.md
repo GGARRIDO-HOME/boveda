@@ -1,0 +1,373 @@
+# Orden forzada: el único comando que la clave de la bóveda puede ejecutar en un nodo
+
+Código: `boveda/conectores/orden_forzada.py` (lo que corre en el nodo, solo biblioteca
+estándar) y `boveda/conectores/operaciones.py` (el lado cliente y el generador de la configuración).
+
+## Por qué
+
+Hoy el motor manda guiones de shell enteros con `ssh NODO "pct exec CT -- sh -c '…'"`, con una clave
+que es root en el nodo. En producción la bóveda tendrá su propia clave, y en `authorized_keys` del nodo
+irá con `command=` apuntando a este programa. Esa clave **no abre nunca una shell ni un `pct exec`
+libre**: solo puede pedir una de las operaciones de la lista de abajo, y solo sobre los CT, rutas,
+contenedores, unidades y bases que dice la configuración del nodo.
+
+## Operaciones
+
+Todas llevan el objetivo primero: un número de guest (CT o VM, desde la 0.5), o `nodo` para lo que vive en el propio
+nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`): ver «CT y VM» más abajo.
+
+| Operación | Argumentos | Contenido por stdin | Para qué |
+|---|---|---|---|
+| `leer` | objetivo, ruta | no | Leer un fichero listado, o una copia `RUTA.bak-AAAAMMDD-HHMMSS` de uno. Tope de 1 MiB |
+| `escribir` | objetivo, ruta, modo, huella previa, dueño, sello, huella del contenido | sí | Escribir un fichero listado **por renombrado**: temporal con `mktemp` en el mismo directorio, `cat`, modo y dueño, y `mv -T` sobre el destino. Copia previa `RUTA.bak-<sello>` por el mismo camino, retención 2 (solo copias con el patrón del sello; un enlace se quita sin seguirlo). Devuelve la huella, el modo y el dueño que confirma `stat` |
+| `leer_dentro` | objetivo, contenedor, ruta | no | Leer un fichero dentro de un contenedor Docker del CT |
+| `escribir_dentro` | objetivo, contenedor, ruta, modo, huella previa, dueño, sello, huella del contenido | sí | Igual que `escribir`, dentro del contenedor (`docker exec -i`) |
+| `recrear` | objetivo, directorio | no | `docker compose up -d --force-recreate` con los ficheros de la etiqueta `com.docker.compose.project.config_files` (regla 4: `restart` no relee el `.env`) |
+| `reiniciar` | objetivo, unidad | no | `systemctl restart` de una unidad listada |
+| `estado` | objetivo, unidad | no | `systemctl is-active` de una unidad listada |
+| `en_fallo` | objetivo | no | Unidades en fallo del CT (línea base antes de tocar nada) |
+| `contenedores` | objetivo | no | Estado de Docker para el healthcheck: `docker ps -a` (nombre y estado) y el contador de reinicios de cada contenedor. Sin Docker, dice `SIN_DOCKER` |
+| `prueba_http` | objetivo, URL, segundos | no | Prueba funcional: el código HTTP de una URL de **loopback** (`http://127.0.0.1` o `localhost`), pedida desde dentro del CT |
+| `postgres_fila` | objetivo, base, relación, columna, condición, huella del valor | sí | `UPDATE` de una fila con el valor leído de un fichero en `/dev/shm` con `pg_read_file`. El valor nunca va en la sentencia ni en argv |
+| `postgres_estado` | objetivo, base, relación, columna, condición | no | Solo lectura: «filas|longitud» de la fila que casa con la condición. El valor no sale del CT |
+| `postfix_recargar` | `nodo`, mapa | no | `postmap` del mapa de postfix (el de la configuración) y recarga del servicio, en el nodo |
+| `cerrojo_tomar` | `nodo`, quién | no | Toma el cerrojo del desplegador (`/run/lock/homelab-secrets.lock`, o el de la clave `cerrojo`). Con noclobber: si lo tiene otro, código 9 |
+| `cerrojo_leer` | `nodo` | no | Tamaño y contenido del cerrojo. Un cerrojo de 0 bytes no identifica a nadie |
+| `cerrojo_soltar` | `nodo`, quién | no | Quita el cerrojo si es de quién lo pide (o si está vacío y huérfano). Si es de otro: código 9 |
+| `inventario` | `nodo` | no | 0.5. Los CT y VM de este nodo (de `/etc/pve`, `pct list`, `qm list` y `qm agent ID ping`): id, tipo, nombre, estado, si la bóveda llega (límites) y, en una VM, el agente de QEMU (`no`, `activado`, `responde`). JSON, sin contenidos |
+| `buscar` | guest | no | 0.5. Ficheros con aspecto de secretos (`.env`, compose, `*.conf`, claves…) dentro de las raíces de los límites: «TAMAÑO FECHA RUTA», hasta 500, profundidad 6. Sin contenidos |
+| `leer_adoptar` | guest, ruta | no | 0.5 (decisión D6). Cualquier fichero regular dentro de las raíces de los límites y fuera de la lista negra, para adoptarlo. Tope de 1 MiB. Queda en el registro del nodo |
+| `huellas_copias` | guest o `nodo` | sí: sha256, una por línea (hasta 2000) | 0.5. ¿Dónde aparece alguno de esos valores? El guest manda al NODO sus ficheros candidatos (raíces más `/var/www`, hasta 512 KiB cada uno) y el entorno de sus contenedores; el nodo los trocea en valores y devuelve solo «HUELLA DÓNDE» de lo que casa, y una línea final `COMPLETO` o `INCOMPLETO`. En el nodo mira solo tres ficheros fijos (`/etc/postfix/sasl_passwd`, `main.cf` y `/etc/aliases`). Lo que manda el guest se trata como hostil: rutas fuera de las raíces, nombres de contenedor raros o ficheros por encima del tope se descartan y la respuesta dice `INCOMPLETO` |
+
+Un formato parcial (yaml, env_linea, php…) no cambia el modo ni el dueño del fichero: el modo llega como `-`.
+Un fichero entero (fichero, pem, postfix_sasl) fija su modo (`0600` por defecto) y, si el registro lo dice,
+su dueño, y lo confirma con `stat`.
+
+`escribir` pide además la **huella previa**: la sha256 del contenido que hay (o `nuevo` si el fichero no
+debe existir). Si no coincide, no toca nada (código 7). Es el único control de concurrencia sobre el
+fichero: no sustituye al cerrojo del desplegador (`cerrojo_*`). El **sello** pone el nombre de la copia
+previa (`RUTA.bak-<sello>`), para que `--rollback` encuentre la que dice el mensaje del despliegue.
+
+Lo que **no** es operación: los parches por formato (`env_ml`, `yaml`, `php`…). Los hace el cliente: lee el
+fichero, parchea en memoria solo lo que toca y escribe el resultado completo con la huella previa. El nodo
+solo mueve ficheros enteros. (`postgres_fila` y `postfix_recargar` son operaciones porque lo que hacen no
+es escribir un fichero.)
+
+## Configuración del nodo
+
+`/etc/boveda/orden-forzada.json`, con dueño root y sin escritura para grupo ni otros (si la tiene, el
+programa se niega a cargarla). La genera la bóveda desde el registro de esquema 1 y la topología, con
+`boveda.conectores.operaciones.configuracion_nodo(datos, nodo)`. Ejemplo (valores inventados):
+
+```json
+{
+  "version": 1,
+  "cts": {
+    "220": {
+      "ficheros": {"/opt/app/.env": "0600"},
+      "directorios_compose": ["/opt/app"],
+      "unidades": ["app"],
+      "contenedores": {},
+      "postgres": {}
+    },
+    "230": {
+      "ficheros": {},
+      "directorios_compose": [],
+      "unidades": [],
+      "contenedores": {},
+      "postgres": {"dashboard_v2": {"public.paneles": {"columnas": ["valor"], "condiciones": ["id"]}}}
+    }
+  },
+  "nodo_ficheros": {"/etc/postfix/sasl_passwd": "0600"},
+  "postfix_mapa": "/etc/postfix/sasl_passwd"
+}
+```
+
+- `cts`: solo los CT de ese nodo. Por CT, las rutas son **exactas** (no prefijos), con su modo.
+- `ficheros` sirve para `leer` y para `escribir`. El valor es el modo (`"0600"`), o `"-"` si el formato no
+  fija el modo, o `"0640 usuario:grupo"` si además fija el dueño. El modo y el dueño de `escribir` tienen que
+  ser los de la lista (`-` cuenta como «ninguno»): si la lista dice dueño, la orden lo exige.
+- `directorios_compose`: los directorios de los `.env` del CT (el de `recrear`).
+- `unidades`: las de `reiniciar` y `estado`.
+- `contenedores`: ficheros dentro de cada contenedor Docker del CT.
+- `postgres`: base → relación → columnas y columnas de condición que puede tocar `postgres_fila`.
+- `nodo_ficheros` y `postfix_mapa`: lo que vive en el propio nodo.
+- Opcionales: `ruta_binarios` (PATH de los hijos; por defecto el del sistema), `registro` (fichero de
+  registro; si no está, syslog) y `cerrojo` (ruta del cerrojo del desplegador; por defecto
+  `/run/lock/homelab-secrets.lock`).
+
+Las rutas no pueden llevar `..`, `//`, barra final ni caracteres fuera de `[A-Za-z0-9_./@+-]`. La
+configuración se valida con la misma función al generarla en el cliente y al cargarla en el nodo.
+
+**Lo que no cabe en la lista se niega, no se omite.** `construir()` devuelve, además de la configuración,
+los destinos que la orden no cubre (con su motivo) y cuántos son manuales (`escritura: manual…`, que la
+bóveda no escribe por diseño). `configuracion_nodo()` se niega si hay destinos no cubiertos, salvo con
+`ignorar_no_cubiertos=True`.
+
+## Protocolo
+
+La orden viaja como una línea de texto en `SSH_ORIGINAL_COMMAND`. Se valida en este orden, y nada se
+ejecuta antes de que pase todo:
+
+1. Solo caracteres de `[A-Za-z0-9_./@+=:\- ]`. Comillas, `$`, `;`, `|`, `` ` ``, barras invertidas,
+   tabuladores y saltos de línea se rechazan aunque `shlex` supiera leerlos.
+2. Operación de la tabla, y número de argumentos exacto.
+3. Tipo de cada argumento (por ejemplo, `ruta` es absoluta, sin `..`).
+4. Objetivo y ruta, unidad, contenedor, base… dentro de la configuración, con el modo exacto.
+5. Para `escribir` y `postgres_fila`: contenido no vacío y no mayor de 1 MiB, que llega por stdin.
+
+Los guiones del nodo son constantes en el código. Los argumentos llegan a `sh -c 'guion' _ ARG…` como
+parámetros posicionales. `postgres_fila` construye la sentencia SQL solo con identificadores ya validados.
+
+## Escritura por renombrado, y lo que cambia
+
+`escribir` no escribe nunca a través de un enlace, y no depende de que el directorio sea de root:
+- el nombre del temporal se genera al azar (`mktemp -u`) y el temporal se crea **exclusivamente** (noclobber):
+  si alguien ha puesto algo en ese nombre, la creación falla;
+- a partir de ahí todo se hace **por descriptor** (`/proc/PID/fd/N`): el contenido, el modo y el dueño, y la
+  huella. El nombre no se vuelve a usar hasta el renombrado (`mv -T`, rename(2)), que sustituye lo que haya en el
+  destino, enlaces incluidos;
+- tras el renombrado se comprueba que el destino es el inodo que se escribió; si no, falla cerrado;
+- la huella del contenido que quedó en el descriptor se compara con la anunciada **antes** del renombrado: un
+  contenido cortado no se instala;
+- el temporal es 0600 mientras se escribe, y el modo y el dueño finales se aplican justo antes de la huella;
+- un `trap` quita el temporal si el guion muere (EXIT, INT, TERM y HUP), y al empezar se borran los restos de
+  temporales viejos, sin seguir enlaces;
+- la copia previa `RUTA.bak-<sello>` sigue el mismo camino, y la retención solo mira copias con el patrón del
+  sello (catorce dígitos), sin seguir enlaces. Las copias viejas se borran con `rm`, no con `shred`: `shred` sigue
+  enlaces y no garantiza nada en tmpfs, ZFS ni sistemas con copia en escritura. La orden forzada no usa `shred`
+  en ningún guion.
+- `$ruta` se abre una sola vez (descriptor 5) tras comprobar que es fichero regular y no enlace. A partir de ahí,
+  la huella previa, el contenido de la copia, el modo y el dueño salen de `/proc/PID/fd/5`, y el nombre solo se
+  usa para el renombrado y para comprobar que sigue siendo ese inodo (sin seguir enlaces). El informe final sale
+  del descriptor 3, antes del renombrado.
+
+**Cambio de comportamiento:** un destino que es un **enlace simbólico** se rechaza con código 7 («el fichero
+cambió desde la lectura»). Antes el renombrado lo sustituía. Es coherente con la rama `nuevo`, que ya rechazaba un
+enlace en el destino al crear. Los 33 destinos reales del registro son ficheros normales; el único enlace que
+aparece es un `config.php` del CT 240 que no existe fuera de su contenedor (problema previo del registro).
+- Si la imagen no trae `/proc/PID/fd`, `mktemp` o `mv`, la escritura falla cerrada (código 6, sin tocar nada).
+- Residual declarado: la huella viaja en el argv de ssh y del `sh -c` (no en el registro: ahí van ocho caracteres).
+  Quitarla del argv exige cambiar el protocolo (la huella en stdin); no se ha hecho.
+
+**Efecto declarado: el renombrado cambia el inodo.**
+- Un fichero montado suelto en un contenedor (bind mount de un solo fichero) sigue viendo el inodo viejo hasta
+  que se recrea el servicio. Según el núcleo, un `mv` sobre un bind mount de un solo fichero puede fallar (EBUSY):
+  entonces la escritura falla cerrada. **No comprobado aquí** (no hay Docker real en el taller).
+- Quién recrea después de escribir:
+  - el desplegador (`.env`): recrea siempre tras escribir;
+  - la rotación (`boveda_cli`): reinicia los servicios que el registro declara para cada destino de formato;
+  - **la entrega (paso 5c) NO recrea**. Un destino de formato cuyo servicio no esté declarado, o un fichero montado
+    suelto, queda con el inodo viejo hasta reiniciar a mano. Hoy la entrega NO avisa de ese hueco en su resultado. Pendiente: que la entrega recree el servicio que
+    declare el registro, o que avise.
+
+La configuración la fija el argumento de `command=` (`orden-forzada.py /etc/boveda/orden-forzada.json`), no el
+entorno.
+
+**Códigos de salida:** 0 ok · 2 rechazada antes de ejecutar nada · 3 no existe · 4 el comando del CT
+falló · 5 salida demasiado grande · 6 comprobación posterior fallida (vacío, huella o dueño distintos,
+enlace simbólico, ninguna fila) · 7 el fichero cambió desde la lectura · 8 configuración no válida ·
+9 el cerrojo lo tiene otro.
+
+**Registro:** una línea por operación (marca, operación, objetivo, argumentos y resultado). Nunca
+contenidos ni valores; un valor no puede llegar al registro porque no pasa por argumentos.
+
+## Lado cliente
+
+Hay una sola definición de cada operación, `orden_forzada.ejecucion` (qué guion y con qué argumentos) y
+`orden_forzada.traducir` (qué significa cada código de salida y qué comprueba la respuesta). Los transportes
+solo llevan la orden y devuelven lo que dijo el destino:
+
+- `operaciones.Orden`: la clave de la bóveda por `ssh`, a la orden forzada del nodo. Es el transporte de
+  producción. Construye la orden con `shlex.join` y la manda con `BatchMode=yes`,
+  `StrictHostKeyChecking=yes` con un `known_hosts` propio, `IdentitiesOnly=yes`, `IdentityAgent=none`, sin
+  reenvíos, `-F /dev/null`, y `-l` con el usuario del nodo.
+- `proxmox.ProxmoxSsh` (ssh al nodo y `pct exec`) y `local.Local` (el taller y la demo): ejecutan el MISMO
+  guion con `sh -c`, con los argumentos como parámetros posicionales. Son el transporte actual y el de las
+  pruebas.
+
+La validación de los argumentos (`operaciones.Operaciones`) es la misma para los tres transportes. Lo que
+vuelve del destino también se valida. Un CT comprometido puede devolver lo que quiera:
+
+- la salida tiene tope (1 MiB para `leer` y `contenedores`, 64 KiB para el resto);
+- la huella tiene que tener formato exacto, ser la del contenido enviado, y el modo y el dueño tienen que
+  ser los pedidos;
+- `estado`, los nombres de `en_fallo` y las líneas de `contenedores` se comprueban con su formato;
+- un código de salida que no esté en la tabla es un error, no un éxito.
+
+## Instalación (paso 10)
+
+No se instala en este paso. En el nodo, `authorized_keys` de root llevará, por cada clave de la bóveda:
+
+```
+command="python3 -I /usr/local/lib/boveda/orden_forzada.py",restrict,from="<IP del CT de la bóveda>" ssh-ed25519 AAAA… boveda
+```
+
+- `restrict` desactiva pty, reenvíos y `environment=`; `from=` limita quién puede conectar.
+- La IP de `from=` la mide el NODO, no lo que dice el CT (un root en el CT lo falsifica): con IP fija, la de
+  `pct config`; con DHCP, la del espacio de red del CT, leída desde el nodo con `lxc-info -pH` y `nsenter`. El guion
+  la valida antes de usarla, y `instalar_nodo.py` solo admite IPv4 o IPv6 sin identificador de zona (`%`), en forma
+  canónica. La línea entera se valida con una expresión cerrada antes de escribirla: una IP con salto de línea,
+  comillas o `%zona` no deja nunca una línea ajena (`tests/test_instalar_nodo_ip.py`).
+- `python3 -I` ignora `PYTHON*` y el directorio del usuario.
+- El programa y `/etc/boveda/orden-forzada.json` son de root y sin escritura para grupo ni otros.
+- Un cambio en el registro se traduce en una configuración nueva: se regenera y se instala; no hay que
+  tocar la clave.
+
+## Configuración firmada (fase E, 0.3.0)
+
+Sin esto, cada destino nuevo obliga a volver a la shell del nodo. Con esto, la bóveda genera la
+configuración, la **firma** y la manda con el verbo `configurar`. Código: `boveda/nodos_config.py` (bóveda),
+`boveda/conectores/orden_forzada.py` (verbo en el nodo) y `boveda/conectores/instalar_nodo.py` (instalación).
+
+**Ficheros del nodo.** Todos están junto a la configuración, son de root y no tienen escritura para grupo ni
+otros:
+
+- `/etc/boveda/orden-forzada-limites.json`: `{"version": 1, "nodo": "nodo1", "cts": ["220", …], "raices": ["/opt/app", …], "raices_nodo": []}`.
+  Lo fija `instalar_nodo.py`. Solo se AMPLÍA (unión), y desde la shell del nodo; el instalador no quita nada. `nodo` es el
+  nombre con el que la bóveda configura el nodo (`boveda nodos configurar NODO`): se fija al instalar y no cambia.
+  `raices` son las raíces de rutas DE LOS CT; `raices_nodo` las del propio nodo, y van VACÍAS por defecto.
+- `/etc/boveda/orden-forzada-firmante`: una línea `allowed_signers`, `boveda-nodos ssh-ed25519 AAAA…`. Es el
+  ancla: si ya hay otro firmante, el instalador se niega a cambiarlo. Puede faltar: un nodo sin firmante acepta SSH
+  y límites, pero ninguna configuración firmada, y el verbo `configurar` se niega. El firmante se añade después con
+  `instalar_nodo.py --firmante-pub`, o con `arranque-proxmox.sh` (desde la 0.4.7 la lee sola del CT; `--firmante-nodos` la da a mano).
+- `/etc/boveda/orden-forzada.json.previo`: la configuración anterior (0600), antes de cada `configurar`.
+
+**El verbo.** `configurar nodo` (sin más argumentos). El contenido va por stdin como un envoltorio JSON:
+
+```json
+{"contenido": "<la configuración, texto exacto que se firmó>", "firma": "-----BEGIN SSH SIGNATURE-----…"}
+```
+
+Topes: contenido 256 KiB, firma 8 KiB, envoltorio 280 KiB. Por encima se corta antes de leer nada más.
+
+**Orden de las comprobaciones.** Nada se escribe hasta pasar todas:
+
+1. Envoltorio con esas dos claves y solo esas, texto UTF-8 y tamaños dentro de los topes (código 2).
+2. Límites y firmante presentes y bien formados. Si falta uno, el nodo no acepta nada (código 8).
+3. Firma: `ssh-keygen -Y verify -f <firmante> -I boveda-nodos -n boveda-orden-forzada`, con el contenido por
+   stdin, sin git. Otra clave, otro espacio de nombres o un contenido cambiado dan código 2.
+4. Forma de la configuración: la misma `validar_configuracion` que al cargarla. La `serie` tiene que estar.
+5. Límites duros (código 8). Ver abajo.
+6. Contador: `serie` mayor que la instalada (código 2).
+7. Escritura: copia previa a `.previo`; la nueva, de forma atómica (temporal, fsync y renombrado, modo 0644);
+   se vuelve a cargar, y si no carga se restaura la anterior.
+
+**Lista negra (fija, ningún límite la abre).** Se compara por componentes, con comodines (`cron*` cubre `cron.d`):
+- en el NODO (`LISTA_NEGRA_NODO`): `/etc/boveda`, `/etc/pve`, `/root`, `/usr/local/lib/boveda`, cron (`/etc/cron*`, `/var/spool/cron`), systemd (`/etc/systemd`, `/lib/systemd`, `/usr/lib/systemd`), `/etc/ssh`, `/etc/sudoers*`, `/etc/profile*`, `/etc/ld.so*`, `/etc/pam.d`, `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/boot`, y (revisión de la 0.3.0, ronda 2) `/etc/logrotate.d`, `/etc/apt`, `/etc/network`, `/etc/init.d`, `/etc/udev`, `/etc/modprobe.d`, `/etc/update-motd.d`, `/etc/sudo.conf`, `/etc/vzdump.conf`, `/usr/local/bin`, `/usr/local/sbin` y (revisión 0.3.0, ronda 3, N-C4) `/run/systemd`, `/etc/default` (lo cargan como shell los init.d, como root), `/etc/rc.local` (se ejecuta como root al arrancar), `/var/lib/dpkg` (sus guiones se ejecutan con apt o dpkg) y `/var/lib/pve-cluster` (la base de pmxcfs). Se mira la ruta tal cual y la RESUELTA (con todos sus enlaces); las entradas sin comodín también se resuelven (en Debian `/lib` es `/usr/lib`);
+- dentro de un CT (`LISTA_NEGRA_CT`): el equivalente para cron, systemd, ssh (`/root/.ssh` incluido), sudoers, `profile.d`, `ld.so`, pam, passwd, shadow y group, más las mismas entradas de paquetes, red, arranque y `/usr/local` de arriba, y `/etc/default`, `/etc/rc.local`, `/var/lib/dpkg` y `/run/systemd`. El nodo no ve el sistema de ficheros del CT: aquí solo se compara por forma (sin resolver enlaces).
+
+Una raíz de límites que cae en la lista negra se niega al instalar. Los directorios del sistema que no admiten raíz (`DIRECTORIOS_SISTEMA`) son `/etc`, `/usr`, `/var`, `/lib`, `/bin`, `/sbin`, `/boot`, `/root` y, desde la 0.3.1, `/run`, `/dev`, `/proc`, `/sys` y `/var/lib` (el estado de paquetes y servicios: su raíz abriría `/var/lib/dpkg` y `/var/lib/pve-cluster`). Sus subdirectorios concretos siguen admitidos si no están en la lista negra. Las pruebas cubren: la configuración que intenta escribir sus propios límites, el firmante, `/etc/pve/priv/authorized_keys` o `/etc/cron.d/x` (también con `..` y con enlaces), y un registro en zona bloqueada.
+
+**Raíces (`raiz_valida`).** Una raíz no puede ser un directorio del sistema (`/etc`, `/usr`, `/var`, `/lib`, `/bin`, `/sbin`, `/boot`, `/root`), ni un padre de uno de ellos o de una entrada concreta de la lista negra (`/`, `/usr/local`, `/var/spool`…). Solo se admiten subdirectorios concretos (`/etc/postfix`, `/etc/ssl/private`). En el nodo, la raíz se mira también RESUELTA: un enlace que lleva a `/etc` no vale. Vale igual para las raíces de los CT y las del nodo: el root de un CT también es root. Las raíces por defecto del guion son `/opt,/srv` (desde la 0.4.1; antes también `/etc/postfix` y `/etc/ssl/private`). Un destino bajo `/etc` se añade con `--raices`, explícito.
+
+**Comprobación en cada operación sobre el nodo.** `leer` y `escribir` con objetivo `nodo` no confían en lo que había al configurar. Antes de lanzar ningún guion, miran el disco de ese momento: cada componente de la ruta DADA (desde `/`) se mira con `lstat` y ninguno puede ser un enlace, ni siquiera uno intermedio que apunte dentro de la raíz (revisión 0.3.0, ronda 3, N-C2; `tests/test_031_nodo_enlaces.py`); la ruta RESUELTA sigue dentro de una raíz del nodo; ni ella ni la ruta caen en la lista negra; y cada componente es de root, no es un enlace y no es escribible por grupo u otros (un directorio con sticky, como `/tmp`, sí vale). Un enlace o un directorio puesto después de `configurar` se niega (`tests/test_escritura_nodo_enlace_tardio.py`). Queda una ventana de microsegundos entre esta comprobación y el guion; el guion vuelve a mirar el último componente por descriptor.
+
+**Límites duros.** El CT tiene que estar en `cts`. Cada ruta (`ficheros`, `directorios_compose`, rutas de
+contenedores, `nodo_ficheros`, `postfix_mapa`, `registro`, `cerrojo`) empieza por una de las `raices` seguida de
+`/`, y no lleva `..`, `//` ni es relativa. En las rutas que el nodo ve, la ruta RESUELTA también tiene que quedar
+dentro de una raíz: un enlace que sale de ella no pasa. `ruta_binarios` solo puede apuntar a directorios del
+sistema. `registro` va dentro de los límites: si no, sería un «añadir a cualquier fichero» como root.
+
+**El contador (`serie`).** Es un entero no negativo DENTRO del contenido firmado. El nodo acepta solo una `serie`
+mayor que la instalada, así que una firma vieja reenviada no vuelve a valer. La bóveda la genera como
+`max(última + 1, milisegundos desde 1970)`, y lo guarda en `BOVEDA_ESTADO/series-nodos.json`. Si se pierde ese
+fichero, la serie vuelve a crecer desde el reloj; si solo retrocede el reloj, la serie sigue creciendo desde la última.
+Pero si pasan las **dos cosas a la vez** (se pierde el estado y el reloj va atrasado), la serie nueva puede quedar por
+debajo de la instalada en el nodo: el nodo la rechaza (código 2) hasta que el reloj pase de la última serie. Es un
+bloqueo, no una brecha: lo fija `test_sin_estado_y_con_el_reloj_atrasado_la_serie_puede_bajar` en `tests/test_rotacion.py`,
+y el procedimiento de recuperación está en `docs/ROTACION.md`. Un cerrojo `.orden-forzada.lock` (flock) impide que dos
+envíos se pisen entre la comprobación y la escritura.
+
+**Registro.** Una línea como `op=configurar objetivo=nodo args=- resultado=ok serie N huella H[:16]`. Nunca el
+contenido ni la firma.
+
+**Clave de firma (bóveda).** `firma-nodos.age` está cifrada para la identidad y para la de rescate
+(`boveda nodos cifrar-pendiente --destinatario … --destinatario …`), y `firma-nodos.pub` es su pública. Para
+firmar hace falta la identidad: la clave en claro va a un fichero de 0600 en `/dev/shm` (tmpfs), que se
+sobrescribe y se borra al acabar, y si `/dev/shm` no es tmpfs no se firma. Desde la línea de órdenes:
+`boveda nodos configurar NODO --host H --clave K --known-hosts F [--datos DIR] [--solo-mostrar]`. La identidad
+llega por `SOPS_AGE_KEY_FILE` o `SOPS_AGE_KEY`. El transporte es el mismo `Orden` de siempre (`ssh` con la clave
+de la bóveda y `BatchMode`), y la respuesta se valida: tiene que ser `serie N huella H`.
+
+**Nombre del nodo.** La configuración lleva `nodo`, y el nodo acepta solo la que dice el suyo (`limites.nodo`). Así un envoltorio firmado para A no vale en B, aunque la firma sea buena y la serie mayor (código 2, «es para otro nodo»).
+
+**Instalación en el nodo** (root, idempotente, `--raiz` solo para pruebas). Las operaciones de rotación van aparte, de una en una: `--reemplazar-firmante F`, `--anadir-firmante F` y `--retirar-clave-ssh HUELLA` (`docs/ROTACION.md` §2.2 y §3.4). Solo cambian el firmante o las líneas de esa clave: no tocan límites, configuración ni serie, y dejan rastro en syslog con huellas:
+
+```
+python3 -I <fuente>/boveda/conectores/instalar_nodo.py --clave-pub F --firmante-pub F --ip-boveda IP \
+    --ct A[,B…] --raices R1[,R2…]
+```
+
+Instala `orden_forzada.py` en `/usr/local/lib/boveda/`, los límites (unión), el firmante, una configuración
+inicial vacía con `serie` 0 (solo si no hay ninguna) y la línea de `authorized_keys` de root
+(`command=…,restrict,from="IP"`). Solo toca esa línea: las demás, tal cual. Si la configuración instalada no cabe
+en los límites nuevos, no escribe nada.
+
+**Clave SSH en `authorized_keys`.** Cualquier línea de clave con el MISMO blob se sustituye por la línea restringida, esté como esté (sshd usa la primera coincidencia). Los comentarios no se tocan. Si `/root/.ssh/authorized_keys` es un enlace, solo se sigue si apunta literalmente a `/etc/pve/priv/authorized_keys` (el destino de Proxmox), y se escribe en ese destino por renombrado; otro enlace se niega. Si pmxcfs no admite la escritura (sin quórum, por ejemplo), el fallo sale con un mensaje claro, sin traza, con código 2, y se deshace lo que esa misma ejecución había escrito: los límites, el firmante y la orden no quedan a medias (N7; `tests/test_031_nodo_rotacion.py`, con dobles). Sin probar contra pmxcfs real: el renombrado sobre `/etc/pve` no está comprobado en un nodo.
+
+**Un nodo sin esto** (la configuración fija de hoy, sin límites ni firmante) sigue funcionando igual. El verbo
+`configurar` se niega, con código 8.
+
+## CT y VM, «todos menos los excluidos» (0.5)
+
+**Límites.** `cts` puede ser la lista de antes o `"todos"`: cualquier CT o VM de ESTE nodo menos los de `excluidos`
+(el CT de la propia bóveda siempre; `arranque-proxmox.sh` lo añade). Los límites solo se amplían desde la consola
+(`instalar_nodo.py --ct todos --excluir N,M`): una lista pasa a «todos», «todos» no vuelve a lista. Raíces por
+defecto (decisión D2): `/opt`, `/srv`, `/etc/postfix` y `/etc/ssl/private`.
+
+**Qué guest es.** En cada operación, no solo al configurar: si existe `/etc/pve/lxc/ID.conf` es un CT de este nodo;
+si existe `/etc/pve/qemu-server/ID.conf`, una VM. En un clúster esos directorios son los del nodo local, así que un
+guest de otro nodo se rechaza (2). `pve` en los límites cambia ese directorio: solo para las pruebas.
+
+**VM por el agente de QEMU.** `qm guest exec ID --timeout T --pass-stdin 1 -- timeout -k 5 N [docker exec -i C] sh -c
+ARRANQUE _ LARGO ARG…`, con el guion **por stdin**, delante de la entrada (0.5.2). El arranque lee con `dd` exactamente
+`LARGO` bytes, comprueba que llegaron todos (si no, sale con 6 sin ejecutar nada) y los ejecuta con los argumentos;
+lo que queda en stdin es la entrada del guion. Motivo: en nodo5, un argumento de 5.000 caracteres hace fallar `qm guest
+exec` («QEMU guest agent is not running», y el agente queda colgado un rato), y el guion de escribir mide unos 5.000.
+Ensayado en nodo5 (PVE 9.2, qga 10.0, 2026-11-26):
+
+| | |
+|---|---|
+| Respuesta | JSON con `exitcode`, `exited`, `out-data`, `out-truncated` (y `err-data` solo si hubo error) |
+| Entrada y salida | 1 MiB enteros en las dos direcciones; con 20 MiB de salida ya no devuelve JSON |
+| Código de salida | El del guion |
+| `--timeout` | Devuelve solo `{"pid": N}` y **el proceso sigue vivo dentro**: por eso va `timeout -k 5` dentro de la VM |
+| argv | Literal, sin shell: los datos siguen yendo como parámetros posicionales |
+| Largo de un argumento | 500 caracteres pasan; 5.000 fallan con «QEMU guest agent is not running» (rc 255) |
+
+Un sobre sin `exited` o sin `exitcode`, o que no es JSON, es un fallo (4); `out-truncated` o más de 1 MiB, código 5.
+Solo VM Linux con el agente instalado y activado (Options → QEMU Guest Agent). La web dice cómo activarlo.
+
+## Qué NO cubre
+
+- **VM sin agente.** Sin el agente de QEMU el nodo no puede entrar en la VM. Se puede declarar como máquina con
+  nombre, por ssh (`docs/MAQUINAS.md`).
+- **`leer_adoptar` lee valores.** Decisión D6: cualquier fichero dentro de las raíces, para adoptarlo. Una bóveda
+  comprometida puede leer así lo que haya en esas carpetas de cualquier guest no excluido.
+- **`huellas_copias` es un oráculo.** Quien maneje la bóveda puede preguntar si un valor concreto está en algún sitio.
+  Solo responde con huellas de valores enteros (no subcadenas), con un tope de 2000 por petición, y queda en el
+  registro del nodo.
+- **Lo que la clave puede leer.** Los ficheros listados (con sus secretos) se pueden leer con `leer`.
+  La orden limita QUÉ se puede tocar, no impide leer lo que se toca. Por eso la configuración es la lista
+  exacta y no un prefijo.
+- **Un CT comprometido.** Dentro de un CT, el atacante ya tiene root en ese CT: la orden no lo protege.
+  Protege al nodo y a los demás CT. El cliente solo valida lo que puede comprobar (formato, tope,
+  coincidencia de huella).
+- **Serialización de escrituras.** `escribir` detecta cambios concurrentes (huella previa) pero no los
+  impide; el cerrojo es del motor (paso 2d).
+- **Root del nodo.** Quien tenga root en el nodo puede editar la configuración o `authorized_keys`. La
+  orden es una barrera para la clave, no para el operador.
+- **Procesos que el CT deje tras una orden.** `correr_con_tope` mata el proceso directo; un hijo que se
+  quede fuera del grupo puede seguir corriendo.
+- **Reintentos y colas.** Una operación fallida no se reintenta: lo decide el llamante.
+- **`recrear` siempre fuerza** (`--force-recreate`, regla 4). El desplegador de hoy solo fuerza en
+  `--reiniciar`: el cambio se mide en el paso 10, sin paridad de rastro y con paridad de contenido.
+- **Límites globales, no por CT.** Una raíz vale para cualquier CT del nodo. Un CT con la raíz de otro CT
+  pasaría los límites. Las rutas que están DENTRO de un CT no las ve el nodo: se comprueban por forma (raíz,
+  `..`), no por su contenido.
+- **La clave de firma pasa por RAM en la bóveda.** Para firmar, `ssh-keygen` necesita un fichero: va a `/dev/shm`
+  (tmpfs). Python no puede borrar la copia que `pyrage` devuelve como `bytes`. El guion de arranque ya NO genera
+  la clave de firma (la crea el asistente, cifrada); una pendiente que exista por otra vía sí está en disco hasta cifrarla: se sobrescribe antes de borrar, sin garantía en copia en escritura.
+- **La prueba funcional es HTTP de loopback.** La orden no hace peticiones fuera del CT; quien la define
+  tiene que apuntar a un servicio que escuche en el propio CT.

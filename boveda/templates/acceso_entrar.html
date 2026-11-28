@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block contenido %}
+<h1>Entrar</h1>
+{% if fallo %}<div class="aviso" role="alert">{{ fallo }}</div>{% endif %}
+{% if not hay_usuarios %}
+<div class="caja">
+  <p>Todavía no hay ningún usuario. En la máquina de la bóveda, con el usuario que la ejecuta:</p>
+  <pre>boveda acceso enlace TU_NOMBRE</pre>
+  <p class="suave">Imprime un enlace de un solo uso (15 min) para poner tu contraseña. Después podrás añadir passkeys.</p>
+</div>
+{% else %}
+<form method="post" action="{{ url_for('acceso.entrar_post') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="usuario">Usuario</label>
+  <input id="usuario" name="usuario" autocomplete="username webauthn" value="{{ usuario }}" required autofocus>
+  <label for="contrasena">Contraseña</label>
+  <input id="contrasena" type="password" name="contrasena" autocomplete="current-password" required>
+  <button type="submit">Entrar</button>
+</form>
+{% if passkeys %}
+<div class="caja" id="passkey-entrar" data-opciones="{{ url_for('acceso.passkey_opciones_entrada') }}"
+     data-enviar="{{ url_for('acceso.passkey_entrar') }}" data-csrf="{{ csrf }}">
+  <button type="button" data-passkey="entrar">Entrar con passkey</button>
+  <p class="suave" data-passkey-mensaje role="status"></p>
+</div>
+{% endif %}
+<p class="suave">¿Sin acceso? En la máquina de la bóveda: <code>boveda acceso enlace TU_USUARIO</code>.</p>
+{% endif %}
+{% endblock %}

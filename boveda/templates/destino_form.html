@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Destino de {{ svc }}{% endblock %}
+{% block contenido %}
+<h1>{{ 'Editar destino' if accion == 'editar' else 'Nuevo destino' }} de {{ svc }}</h1>
+<p class="suave">Un secreto que se escribe en un fichero del CT (<code>{{ ct }}</code>) con un formato que no es
+  una variable de .env. Antes de guardar, la bóveda <strong>ensaya</strong>: lee el fichero real del CT y dice
+  dónde escribiría, con el valor tapado. No escribe nada en el ensayo.</p>
+<form method="post" action="{{ url_for('programa_destino_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="accion" value="{{ accion }}">
+  {% if accion == 'editar' %}
+    <input type="hidden" name="indice" value="{{ indice }}">
+    <input type="hidden" name="secreto" value="{{ secreto }}">
+    <p>Secreto: <a href="{{ url_for('ver_secreto', nombre=secreto) }}"><code>{{ secreto }}</code></a></p>
+  {% else %}
+    <label for="sec">Secreto</label>
+    <select id="sec" name="secreto">{% for n in nombres %}<option value="{{ n }}" {{ 'selected' if n == secreto }}>{{ n }}</option>{% endfor %}</select>
+  {% endif %}
+  <label for="fmt">Formato</label>
+  <select id="fmt" name="formato">{% for f in formatos %}<option value="{{ f }}" {{ 'selected' if f == v.get('formato') }}>{{ f }}</option>{% endfor %}</select>
+  <label for="fich">Fichero (ruta absoluta en el CT; en postgres_fila, el nombre de la base)</label>
+  <input id="fich" type="text" name="fichero" value="{{ v.get('fichero', '') }}" required spellcheck="false">
+  <label for="cl">Clave o variable (yaml, php, env_ml, yaml_lista; en postgres_fila, tabla.columna:id=N)</label>
+  <input id="cl" type="text" name="clave" value="{{ v.get('clave') or v.get('var') or '' }}" spellcheck="false">
+  <label for="sc">Sección (solo yaml)</label>
+  <input id="sc" type="text" name="seccion" value="{{ v.get('seccion', '') }}" spellcheck="false">
+  <label for="dt">Contenedor Docker, si el fichero vive dentro de uno</label>
+  <input id="dt" type="text" name="dentro" value="{{ v.get('dentro', '') }}" spellcheck="false">
+  <label for="md">Modo del fichero entero (fichero o pem)</label>
+  <input id="md" type="text" name="modo" value="{{ v.get('modo', '') }}" placeholder="0600" spellcheck="false">
+  <label for="du">Dueño del fichero entero (fichero o pem)</label>
+  <input id="du" type="text" name="dueno" value="{{ v.get('dueno', '') }}" spellcheck="false">
+  <button type="submit" class="secundario">Ensayar</button>
+  <a class="boton secundario" href="{{ url_for('ver_programa', svc=svc) }}">Cancelar</a>
+</form>
+{% endblock %}

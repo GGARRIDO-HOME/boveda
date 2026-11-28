@@ -1,0 +1,14 @@
+<fieldset class="caja">
+  <legend>Valor{{ ayuda("valor.origen") }}</legend>
+  <label><input type="radio" name="origen" value="pegado" checked data-muestra="origen"> Pegarlo</label>
+  <label><input type="radio" name="origen" value="generado" data-muestra="origen"> Generarlo</label>
+  <div data-grupo="origen" data-valor="pegado">
+    <label for="valor">Valor (no se vuelve a enseñar)</label>
+    <textarea id="valor" name="valor" autocomplete="off" spellcheck="false"></textarea>
+  </div>
+  <div data-grupo="origen" data-valor="generado" hidden>
+    <label for="longitud">Longitud (caracteres){{ ayuda("valor.longitud") }}</label><input id="longitud" type="number" name="longitud" value="32" min="16" max="256">
+    <label for="alfabeto">Qué caracteres usa{{ ayuda("valor.alfabeto") }}</label>
+    <select id="alfabeto" name="alfabeto">{% for a in alfabetos or ["alnum", "hex", "simbolos", "urlsafe"] %}<option value="{{ a }}">{{ NOMBRE_ALFABETO.get(a, a) }}</option>{% endfor %}</select>
+  </div>
+</fieldset>

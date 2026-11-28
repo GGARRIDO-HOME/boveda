@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titulo %}Rotar {{ s.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Rotar {{ s.nombre }}{{ ayuda("secreto.rotar") }} <span class="suave">({{ NOMBRE_MODO.get(s.modo, s.modo) }}{% if s.modo == "derivada" and s.herramienta %}, {{ s.herramienta }}{% endif %})</span></h1>
+
+<h2>Dónde se usa{{ ayuda("secreto.destinos") }}</h2>
+<div class="tabla"><table><caption class="solo-lector">Dónde se usa {{ s.nombre }}</caption><tr><th scope="col">CT</th><th scope="col">Programa / fichero</th><th scope="col">Formato</th><th scope="col">Variable / clave</th><th scope="col">Estado</th></tr>
+{% for d in destinos %}<tr><td>{{ d.ct }}</td><td>{{ d.servicio }}{% if d.fichero and d.servicio != d.fichero %} <code>{{ d.fichero }}</code>{% endif %}</td>
+  <td><span class="suave">{{ d.formato }}</span></td><td>{{ d.var }}</td>
+  <td>{% set fila = filas | selectattr("var", "equalto", d.var) | list %}{% if fila %}<span class="{{ 'ok' if fila[0].estado == 'OK' else 'mal' }}">{{ fila[0].estado }}</span>{% else %}<span class="suave">sin verificar</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="suave">Sin destinos declarados.</td></tr>{% endfor %}
+</table></div>
+{% if bd %}<p>Copias en bases de datos declaradas: {% for c in bd %}<code>{{ c.bd }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. Tras rotar, cada una queda como paso manual.</p>{% endif %}
+
+<h2>Copias no declaradas{{ ayuda("rotar.copias") }}</h2>
+<p class="suave">Antes de rotar hay que buscar si el valor está en algún sitio que la bóveda no conoce.</p>
+{% if s.seccion == "services" %}
+<form method="post" action="{{ url_for('copias', nombre=s.nombre) }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Buscar copias no declaradas</button>
+</form>
+{% else %}<p class="suave">buscar-copias solo mira services: en infrastructure no se puede autorizar una rotación.</p>{% endif %}
+{% if copias %}<p>Última búsqueda: {% if copias.rc == 0 %}<span class="ok">sin copias fuera del mapa</span>{% elif copias.rc == 1 %}<span class="mal">copias fuera del mapa</span>{% else %}<span class="mal">incompleta o fallida</span>{% endif %}.</p>{% endif %}
+{% if not autoriza and flujo %}<div class="aviso grave">{{ motivo_copias }}</div>{% endif %}
+
+<h2>Rotación{{ ayuda("rotar.ensayar") }}</h2>
+{% if not flujo %}
+<div class="aviso grave">No se rota desde la web: {{ motivo }}.</div>
+{% if s.modo == "no_rotar" %}
+  {% if s.procedimiento %}<h3>Procedimiento declarado</h3><pre>{{ s.procedimiento }}</pre>
+  {% else %}<p class="suave">Sin procedimiento declarado: no se puede rotar desde aquí. Apúntalo en el mapa (campo <code>procedimiento</code>).</p>{% endif %}
+{% elif s.modo == "manual" and s.aviso_rotacion %}<pre>{{ s.aviso_rotacion }}</pre>
+{% endif %}
+{% elif flujo == "interna" %}
+<p>La bóveda genera el valor nuevo, reescribe la línea de cada destino (y escribe con el formato de los demás), recrea los servicios y comprueba contra el proceso vivo.</p>
+{% elif flujo == "externa" %}
+<ol>
+  <li>Genera el valor nuevo en el panel:
+    {% if s.panel %}<a href="{{ s.panel }}" rel="noopener noreferrer" target="_blank">{{ s.panel_texto or s.panel }}</a>{% else %}{{ s.panel_texto or "panel del proveedor (no declarado)" }}{% endif %}</li>
+  <li>Pégalo aquí. Se ensaya la entrega en cada CT antes de confirmar.</li>
+  <li>Después: revoca el viejo en el panel.</li>
+</ol>
+{% elif flujo in ("postgres", "mysql") %}
+<p>Cambia la contraseña del rol <code>{{ s.rol or s.nombre }}</code> en su servidor ({{ "PostgreSQL" if flujo == "postgres" else "MariaDB" }}),
+  despliega el .env del programa y comprueba la conexión con la nueva. Si algo falla, el motor revierte el vault, la base y los destinos.</p>
+{% elif flujo == "derivada" %}
+<p>La bóveda genera la contraseña con <code>{{ s.herramienta }}</code> para el usuario <code>{{ s.usuario }}</code> y la deja en un fichero
+  de /dev/shm. Solo cuando confirmes que la tienes, cambia el hash en el vault y en los destinos. La contraseña nunca aparece en la web.</p>
+{% endif %}
+{% if flujo and autoriza %}
+<form method="post" action="{{ url_for('rotar_ensayo', nombre=s.nombre) }}"{% if flujo == "externa" %} class="caja" autocomplete="off"{% endif %}>
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if flujo == "externa" %}<input type="hidden" name="origen" value="pegado"><input type="hidden" name="seccion" value="{{ s.seccion }}">
+  <label for="valor">Valor nuevo (no se vuelve a enseñar)</label>
+  <textarea id="valor" name="valor" required autocomplete="off" spellcheck="false"></textarea>
+  {% endif %}
+  <button type="submit">{{ "Ensayar" if flujo == "externa" else "Ensayar rotación" }}</button>
+</form>
+{% endif %}
+{% set pendientes = pendientes_bd %}{% include "_bd_pendientes.html" %}
+{% endblock %}

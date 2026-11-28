@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar el valor nuevo{% endblock %}
+{% block contenido %}
+<h1>Confirmar: valor nuevo de {{ s.nombre }}</h1>
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+<h2>Plan</h2>
+<ol>
+  <li>Se guarda el valor nuevo en el vault, cifrado.</li>
+  {% if cts %}<li>Se escribe en {{ cts|length }} destino(s) y se reinician sus servicios: {{ cts|join(", ") }}.</li>
+  {% else %}<li>No hay programas que desplegar: solo cambia el vault.</li>{% endif %}
+  <li>Se comprueba contra lo que hay en cada destino.</li>
+</ol>
+<div class="tabla"><table><caption class="solo-lector">Dónde se escribirá el valor nuevo</caption><tr><th scope="col">Destino</th><th scope="col">Programa / fichero</th><th scope="col">Variable</th><th scope="col">Formato</th></tr>
+{% for p in plan %}<tr><td>{{ p.ct }}</td><td>{{ p.servicio }}</td><td>{{ p.var }}</td><td><code>{{ p.formato or "env" }}</code></td></tr>{% endfor %}
+</table></div>
+{% for b in bloques %}<div class="caja">Ensayo {{ b.ct }} · {{ b.servicio }}: <strong>{{ b.veredicto }}</strong>
+  {% if b.solo_ct %}<span class="ojo"> · solo en el destino: {{ b.solo_ct|join(", ") }}</span>{% endif %}
+  {% if b.error %}<span class="mal"> · {{ b.error }}</span>{% endif %}</div>{% endfor %}
+<form method="post" action="{{ url_for('cambiar_valor_aplicar', nombre=s.nombre) }}" data-confirmar="¿Cambiar el valor de {{ s.nombre }}?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  <button type="submit" class="peligro">Cambiar el valor</button>
+</form>
+<p><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver sin cambiar nada</a></p>
+{% endblock %}

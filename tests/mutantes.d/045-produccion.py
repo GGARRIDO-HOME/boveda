@@ -1,0 +1,57 @@
+# Mutantes de los arreglos del ensayo de producción (24-11, docs/INSTALAR.md). Pruebas en tests/test_040_produccion.py
+# y tests/test_040_personal.py.
+T = "tests/test_040_produccion.py::"
+AY = "boveda/ayudante.py"
+INS = "empaquetado/instalar.sh"
+MT = "boveda/mapa_texto.py"
+GUION = "empaquetado/arranque-proxmox.sh"
+
+MUTANTES = [
+    ("045-01: con clave se marca sin ningún usuario", AY,
+     "        if not self._hay_usuarios(env):\n", "        if False:\n",
+     f"{T}test_con_clave_y_sin_usuarios_no_se_marca"),
+    ("045-02: con tailscale se marca sin logins", AY,
+     "            if not logins:\n                raise ErrorVerbo(\"falta BOVEDA_LOGINS",
+     "            if False:\n                raise ErrorVerbo(\"falta BOVEDA_LOGINS",
+     f"{T}test_tailscale_sin_logins_no_se_marca_aunque_haya_usuarios"),
+    ("045-03: un modo de acceso desconocido pasa como clave", AY,
+     '        if acceso != "clave":\n            raise', '        if False:\n            raise',
+     f"{T}test_acceso_desconocido_no_se_marca"),
+    ("045-04: root sigue el enlace que pone la web", AY,
+     "fd = os.open(ruta, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)", "fd = os.open(ruta, os.O_RDONLY | os.O_NONBLOCK)",
+     f"{T}test_acceso_json_enlazado_no_cuenta"),
+    ("045-05: sin tope de tamaño para acceso.json", AY,
+     "        if len(crudo) > 1 << 20:\n            return False", "        if False:\n            return False",
+     f"{T}test_acceso_json_raro_no_cuenta"),
+    ("045-06: una lista de usuarios cuenta como usuarios", AY,
+     "return isinstance(usuarios, dict) and bool(usuarios)", "return bool(usuarios)",
+     f"{T}test_acceso_json_raro_no_cuenta"),
+    ("045-07: boveda-ayudante acceso pasa todo el boveda.env", AY,
+     'if re.fullmatch(r"BOVEDA_[A-Z0-9_]+", k)}', "if True}",
+     f"{T}test_acceso_solo_pasa_variables_boveda"),
+    ("045-08: boveda-ayudante acceso conserva los grupos de root", AY,
+     "user=web.pw_uid, group=web.pw_gid,\n                              extra_groups=[])",
+     "user=web.pw_uid, group=web.pw_gid)",
+     f"{T}test_acceso_en_produccion_baja_al_usuario_de_la_web"),
+    ("045-09: BOVEDA_DATOS en cualquier sitio, también /opt o /etc", INS,
+     "[[ $DATOS =~ ^/(srv|var/lib)/[A-Za-z0-9._-]+", "[[ $DATOS =~ ^/[A-Za-z0-9._-]+",
+     f"{T}test_instalador_rechaza_datos_fuera_de_srv_y_var_lib"),
+    ("045-10: el instalador rehace un repo de datos que ya está", INS,
+     '    if [ ! -e "$PREFIJO$DATOS" ]; then', "    if true; then",
+     f"{T}test_instalador_no_toca_un_repo_de_datos_que_ya_esta"),
+    ("045-11: la unidad no deja escribir el repo de datos", INS,
+     'if [ -n "$DATOS" ]; then RW_DATOS="-$DATOS"; fi', 'if false; then RW_DATOS="-$DATOS"; fi',
+     f"{T}test_instalador_crea_datos_y_los_deja_escribir"),
+    ("045-12: `services: {}` no se abre para la primera entrada", MT,
+     "    if not cab and len(vacias) == 1:", "    if False:",
+     f"{T}test_mapa_nuevo_admite_la_primera_entrada_y_vuelve_a_quedar_igual"),
+    ("045-13: quitar la última entrada deja la sección en null", MT,
+     "    if not esperado[seccion]:\n", "    if False:\n",
+     f"{T}test_quitar_la_ultima_entrada_deja_la_seccion_vacia_no_null"),
+    ("045-14: el guion pisa una BOVEDA_URL que ya hay", GUION,
+     "  if ! sed -n 's/^BOVEDA_URL=//p' \"$env\" | grep -q .; then", "  if true; then",
+     f"{T}test_ct_url_no_toca_la_que_ya_hay"),
+    ("045-15: el guion no pone BOVEDA_URL", GUION,
+     'en_ct ct_url "$DNS"\n', "\n",
+     f"{T}test_el_guion_pone_la_url_tras_validar_el_nombre_y_dice_como_crear_el_usuario"),
+]

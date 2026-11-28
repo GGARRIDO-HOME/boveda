@@ -1,0 +1,9 @@
+{% if ver.hecho %}
+  <p>Todo en orden: serve activo, sin funnel y versión verificada.</p>
+{% else %}
+  <ul>{% for f in ver.fallos %}<li>{{ f }}</li>{% endfor %}</ul>
+{% endif %}
+<form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button type="submit">Comprobar otra vez</button>
+</form>

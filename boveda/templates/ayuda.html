@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block titulo %}Ayuda{% endblock %}
+{% block contenido %}
+<h1>Ayuda</h1>
+<p class="suave">Lo que significa cada palabra y cada opción de la bóveda. En las páginas, el botón
+<strong>i</strong> redondo junto a una opción abre su explicación.</p>
+{% set nombres = {"glosario": "Palabras de la bóveda"} %}
+{% for seccion, entradas in secciones %}
+<h2 id="sec-{{ seccion }}">{{ nombres.get(seccion, seccion|replace("_", " ")|capitalize) }}</h2>
+<dl class="glosario">
+  {% for ancla, a in entradas %}
+  <dt id="{{ ancla }}">{{ a.titulo }}</dt>
+  <dd><p>{{ a.que }}</p>
+    {% if a.dudas %}<p><strong>Si dudas:</strong> {{ a.dudas }}</p>{% endif %}
+    {% if a.cuidado %}<p><strong>Cuidado:</strong> {{ a.cuidado }}</p>{% endif %}</dd>
+  {% endfor %}
+</dl>
+{% endfor %}
+{% endblock %}

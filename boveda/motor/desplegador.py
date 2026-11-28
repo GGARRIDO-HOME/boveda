@@ -1,0 +1,670 @@
+"""Desplegador de secretos: lleva el .env renderado desde SOPS a un CT.
+
+Reescritura en Python de las herramientas de antes (`ops/desplegar-secretos.sh`, paso 2d del plan de la bóveda completa).
+Hace lo mismo, en el mismo orden, con los mismos mensajes. Lo que cambia (paso 10.9):
+
+  · Cada paso remoto es una OPERACIÓN del motor (`boveda.conectores.operaciones`): leer, escribir con la
+    huella previa, recrear, reiniciar, estado, contenedores, prueba HTTP, cerrojo. El transporte lo decide el
+    conector: la orden forzada en producción, o el ssh+pct de hoy para las herramientas de antes (hasta el paso 13).
+  · El .env se parchea en memoria: se lee, y lo que se escribe es el render completo. La escritura lleva la
+    huella de lo leído: si el fichero cambió entre la comparación y el despliegue, no se escribe.
+  · La copia previa (.bak-<sello>, retención 2) la hace la propia escritura, con el sello de este
+    despliegue. Así `--rollback <sello>` encuentra la copia que dice el mensaje final.
+  · El cerrojo vive en el nodo, como operación (`cerrojo_*`), con el mismo fichero de siempre.
+
+Flujo: cerrojo en el nodo → lectura y comparación → escritura con copia previa → reinicio → healthcheck →
+prueba funcional → soltar el cerrojo. Por defecto es ensayo: compara sin tocar nada.
+
+Dos campos OPCIONALES del despliegue en el registro (docs/ESQUEMA.md): `reinicio` (compose por defecto,
+systemd o ninguno) y `prueba_funcional`. Sin ellos no se pide nada nuevo: compose es lo de siempre, y la
+prueba no existe. `ninguno` salta el reinicio y el healthcheck; la prueba no admite `ninguno`.
+
+    python -m boveda.motor.desplegador 118              # ensayo
+    python -m boveda.motor.desplegador 118 --aplicar    # despliega
+    python -m boveda.motor.desplegador 118 --rollback 20260822-153000 --aplicar
+    python -m boveda.motor.desplegador 118 --reiniciar [--servicio X] --aplicar
+    python -m boveda.motor.desplegador 118 --ct-destino 121 --aplicar   # el programa de 118, en el CT 121
+
+`--ct-destino N` (2026-11-16, para redesplegar un .env en un CT restaurado con otro ID): despliega el programa
+del CT de origen en el CT N. Solo con `--aplicar`, nunca con --rollback ni --reiniciar. N tiene que ser un guest
+válido y no estar en la lista fija de prohibidos (BOVEDA_AGENTES_PROHIBIDOS, si está definida). El diario anota
+el origen y el destino. Sin la opción, nada cambia.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import socket
+import sys
+import time
+
+from . import datos as _datos
+from . import diario as _diario
+from . import registro, render
+from ..conectores import operaciones as _op
+from ..conectores import orden_forzada as _of
+from ..conectores import elegir, proxmox
+
+VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
+LOCK = _of.CERROJO                  # el cerrojo del desplegador vive en el nodo: lo define la orden forzada
+SELLO = re.compile(r"^[0-9]{8}-[0-9]{6}\Z")
+TRANSITORIO = re.compile(r"starting|Restarting|activating|deactivating|Created|Exited|^inactive$", re.I | re.M)
+TIEMPO = 1800          # el .sh no ponía límite; esto solo evita colgarse para siempre
+CT_DESTINO = re.compile(r"[1-9][0-9]{0,5}")       # el mismo guest que admite la web (BOVEDA_AGENTES_PROHIBIDOS)
+
+
+class Salir(Exception):
+    def __init__(self, codigo: int):
+        self.codigo = codigo
+
+
+def out(texto: str = "") -> None:
+    print(texto, flush=True)
+
+
+def err(texto: str = "") -> None:
+    print(texto, file=sys.stderr, flush=True)
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+class Desplegador:
+    def __init__(self, ct: str, programa: str = "desplegar", conector=None, esperar=None):
+        self.ct = ct
+        self.programa = programa
+        self.esperar = esperar or (lambda s: time.sleep(s))
+        self.d = _datos.datos()
+        self.c = conector or elegir.conector(self.d.topologia, opciones=proxmox.OPCIONES_DESPLEGADOR)
+        self.nodo = ""
+        self.ts = time.strftime("%Y%m%d-%H%M%S")
+        self.lock_tomado = False
+        self.quien = ""                # quién tomó el cerrojo: solo quien lo tomó puede soltarlo (B10)
+        self.fallos_previos: list = []
+        self.reinicios: dict = {}      # servicio -> compose | systemd | ninguno (ausente: compose)
+        self.pruebas: dict = {}        # servicio -> prueba_funcional normalizada, si la declara
+        self.leido: dict = {}          # ruta -> bytes leídos al comparar (None si no existía): base de la huella previa
+        self.origen: str = ""          # con --ct-destino: el CT del que sale el programa (self.ct es el destino)
+
+    # ── lugares ──────────────────────────────────────────────────────────────
+    def _ct(self):
+        return self.c.lugar(self.ct)
+
+    def _nodo(self):
+        return self.c.lugar_nodo(self.nodo)
+
+    def modo_de(self, svc: str) -> str:
+        return self.reinicios.get(svc, "compose")
+
+    # ── cerrojo ──────────────────────────────────────────────────────────────
+    # El cerrojo es un fichero creado con noclobber en el nodo: atómico, y se sostiene hasta que el despliegue
+    # termina. Un cerrojo de 0 bytes no identifica a nadie (lo dejó una implementación antigua): se retira.
+    def tomar_lock(self) -> bool:
+        quien = f"{os.getpid()}@{socket.gethostname()}:{int(time.time())}"
+        self.quien = quien
+        lugar = self._nodo()
+        try:
+            self.c.cerrojo_tomar(lugar, quien)
+            self.lock_tomado = True
+            return True
+        except _op.CerrojoOcupado:
+            pass
+        except _op.ErrorOrden as e:
+            err(f"{ROJO}No se pudo tomar el lock: {e}{FIN}")
+            return False
+        try:
+            tamano, texto = self.c.cerrojo_leer(lugar)
+        except _op.NoExiste:
+            tamano, texto = 0, b""
+        except _op.ErrorOrden as e:
+            err(f"{ROJO}No se pudo leer el lock: {e}{FIN}")
+            return False
+        if tamano == 0:
+            out(f"{AMAR}Lock huerfano (0 bytes): no identifica a ningun proceso.")
+            out("Lo dejo la implementacion antigua, que creaba el fichero sin escribir dentro.")
+            out(f"Se retira y se continua.{FIN}")
+            try:
+                self.c.cerrojo_soltar(lugar, self.quien)
+                self.quien = f"{os.getpid()}@{socket.gethostname()}:{int(time.time())}"
+                self.c.cerrojo_tomar(lugar, self.quien)
+                self.lock_tomado = True
+                return True
+            except _op.ErrorOrden:
+                out(f"{ROJO}Aun asi no se pudo tomar: alguien lo cogio en el intervalo.{FIN}")
+                return False
+        out(f"{ROJO}No se pudo tomar el lock. Lo tiene:{FIN}")
+        out("\n".join("  " + l for l in texto.decode("utf-8", errors="replace").split("\n")))
+        out(f"{AMAR}Si estas seguro de que no hay otro despliegue en curso:{FIN}")
+        out(f"  ssh {self.nodo} rm -f {LOCK}")
+        return False
+
+    def soltar_lock(self) -> None:
+        try:
+            self.c.cerrojo_soltar(self._nodo(), self.quien)
+        except _op.ErrorOrden:
+            err(f"{AMAR}AVISO: no se pudo soltar el lock. Borralo a mano: ssh {self.nodo} rm -f {LOCK}{FIN}")
+
+    # ── piezas ───────────────────────────────────────────────────────────────
+    def render_env(self, svc: str) -> str | None:
+        """El .env de `svc` en memoria. El motivo de un fallo del render sale a quien despliega."""
+        try:
+            r = render.renderizar(svc, self.d)
+        except Exception as e:                                   # el .sh enseñaba la traza
+            r = render.Render(1, avisos=[f"{type(e).__name__}: {e}"])
+        if r.rc != 0:
+            err(f"{ROJO}Error renderando {svc}:{FIN}")
+            for linea in "\n".join(r.avisos).splitlines():
+                err("    " + linea)
+            return None
+        if not r.texto:
+            err(f"{ROJO}El render de {svc} salio VACIO. No se despliega.{FIN}")
+            return None
+        return r.texto
+
+    def diff_envs(self, local: str, ct: str, ruta: str) -> bool:
+        """Compara el .env renderado con el remoto, y guarda lo leído: es la huella previa del despliegue.
+        Un CT inaccesible no es un .env vacío."""
+        try:
+            remoto_b = self.c.leer(self._ct(), ruta)
+        except _op.NoExiste:
+            self.leido[ruta] = None
+            out(f"  {AMAR}NUEVO{FIN}  {ruta} no existe en CT{ct} (se creara)")
+            return True
+        except _op.ErrorOrden:
+            out(f"  {ROJO}ERROR{FIN} no se pudo leer {ruta} en CT{ct} (¿CT parado o SSH caido?)")
+            return False
+        self.leido[ruta] = remoto_b
+        remoto = remoto_b.decode("utf-8", errors="replace")
+        if not remoto:
+            out(f"  {ROJO}ERROR{FIN} respuesta vacia del CT{ct} — no es lo mismo que un .env vacio")
+            return False
+        for linea in comparar(local, remoto):
+            out(linea)
+        return True
+
+    def escribir_env(self, ct: str, ruta: str, texto: str) -> bool:
+        """El .env entero, parcheado en memoria: se escribe con la huella de lo que se leyó al comparar.
+        La copia previa .bak-<sello> la hace la escritura, si había algo que copiar."""
+        previo_b = self.leido.get(ruta)
+        previo = "nuevo" if previo_b is None else _sha(previo_b)
+        if previo_b is not None:
+            out(f"  {GRIS}backup: {ruta}.bak-{self.ts}{FIN}")
+        try:
+            self.c.escribir(self._ct(), ruta, texto.encode("utf-8"), "0600", previo, self.ts)
+        except _op.ErrorOrden as e:
+            err(f"  {ROJO}ERROR desplegando {ruta} en CT{ct}: {e}{FIN}")
+            err(f"  {AMAR}Restaura con: {self.programa} {ct} --rollback {self.ts} --aplicar{FIN}")
+            return False
+        return True
+
+    def restart_service(self, ct: str, svc: str, ruta: str, forzar: bool = False) -> bool:
+        """Recrear con compose (restart no relee el .env), o reiniciar la unidad de systemd."""
+        modo = self.modo_de(svc)
+        if modo == "ninguno":
+            out(f"  {GRIS}reinicio: ninguno en {svc}. El servicio sigue con el .env anterior hasta que se reinicie a mano{FIN}")
+            return True
+        unidad = self.unidades.get(svc, svc)
+        lugar = self._ct()
+        try:
+            if modo == "systemd":
+                self.c.reiniciar(lugar, unidad)
+            else:
+                try:
+                    self.c.recrear(lugar, os.path.dirname(ruta))
+                except _op.NoExiste:
+                    # Sin docker-compose.yml en el directorio, lo de siempre era reiniciar la unidad.
+                    self.c.reiniciar(lugar, unidad)
+        except _op.ErrorOrden as e:
+            err(f"  {ROJO}ERROR: el servicio no se reinicio ({e}).{FIN}")
+            return False
+        out(f"  {GRIS}{modo}: {unidad} recreado/reiniciado{FIN}")
+        return True
+
+    def tomar_referencia(self, ct: str) -> None:
+        """Foto de lo que YA estaba roto: la pregunta no es «está todo perfecto»
+        sino «lo he roto yo»."""
+        try:
+            self.fallos_previos = [u for u in self.c.en_fallo(self._ct()) if u]
+        except _op.ErrorOrden:
+            raise Salir(1)
+        if self.fallos_previos:
+            out(f"  {GRIS}ya estaban en fallo antes: {' '.join(self.fallos_previos)}{FIN}")
+
+    def prueba(self, ct: str, svc: str) -> bool:
+        """La prueba funcional declarada del servicio, tras reiniciarlo. Sin declarar no hace nada.
+        El código tiene que ser el esperado: una prueba que no responde (000) también falla."""
+        pf = self.pruebas.get(svc)
+        if not pf:
+            return True
+        try:
+            codigo = self.c.prueba_http(self._ct(), pf["url"], int(pf["timeout"]))
+        except _op.ErrorOrden:
+            codigo = ""
+        esperado = str(pf["espera"])
+        if codigo == esperado:
+            out(f"  {VERDE}✓{FIN} prueba funcional {svc}: HTTP {codigo}")
+            return True
+        out(f"  {ROJO}✗{FIN} prueba funcional {svc}: HTTP {codigo or 'sin respuesta'} (se esperaba {esperado})")
+        return False
+
+    def _estado(self, svc: str) -> str:
+        """Las líneas de estado del servicio, como el healthcheck las lee: `nombre<TAB>estado` por contenedor,
+        o `unidad active|activating|…|FALLIDA`. «» si no hay respuesta."""
+        unidad = self.unidades.get(svc, svc)
+        lugar = self._ct()
+        try:
+            if self.modo_de(svc) == "systemd":
+                return self._unidad(lugar, unidad)
+            cont = self.c.contenedores(lugar)
+            if cont.docker:
+                return "\n".join(f"{n}\t{s}" for n, s in cont.estados)
+            fallidas = [f"{u} FALLIDA" for u in self.c.en_fallo(lugar)]
+            return "\n".join([self._unidad(lugar, unidad), *fallidas])
+        except _op.ErrorOrden:
+            return ""
+
+    def _unidad(self, lugar, unidad: str) -> str:
+        s = self.c.estado(lugar, unidad)
+        if s == "active":
+            return f"{unidad} active"
+        if s in ("activating", "deactivating", "reloading"):
+            return f"{unidad} {s}"
+        return f"{unidad} FALLIDA"
+
+    def healthcheck(self, ct: str, svc: str) -> bool:
+        """Sondea hasta 90 s y sale en cuanto nada está en estado transitorio
+        (Created, Exited un instante al recrear, activating…). Contar 'Exited'
+        como fallo desde el primer vistazo revirtió dos veces una rotación
+        buena; rendirse a los 30 s, tres (el de fotos tarda más de 40)."""
+        if self.modo_de(svc) == "ninguno":
+            out(f"  {GRIS}sin healthcheck: reinicio ninguno en {svc}{FIN}")
+            return True
+        estado = ""
+        for _ in range(30):
+            estado = self._estado(svc)
+            if estado and not TRANSITORIO.search(estado):
+                break
+            self.esperar(3)
+        if not estado:
+            out(f"  {ROJO}SIN RESPUESTA{FIN} no se pudo consultar el estado del CT{ct}")
+            return False
+
+        # Descontar lo que ya estaba roto de antes: solo importan los fallos NUEVOS.
+        if self.fallos_previos:
+            viejos = {f"{u} FALLIDA" for u in self.fallos_previos}
+            estado = "\n".join(l for l in estado.split("\n") if l not in viejos)
+
+        lineas = estado.split("\n")
+        enfermos = sum(1 for l in lineas if re.search("unhealthy", l, re.I))
+        parados = sum(1 for l in lineas if re.search(r"Exited|Restarting|Created|Dead|^inactive$|FALLIDA", l))
+        total = sum(1 for l in lineas if l)
+        if enfermos > 0 or parados > 0:
+            out(f"  {ROJO}UNHEALTHY{FIN} {enfermos} enfermo(s), {parados} parado(s) de {total}")
+            for l in lineas:
+                if re.search(r"unhealthy|Exited|Restarting|Created|Dead|^inactive$|FALLIDA", l, re.I):
+                    out("    " + l)
+            return False
+
+        # El contador de reinicios de Docker no admite interpretación: si sube en
+        # una ventana de reposo, el contenedor se está muriendo aunque diga "Up".
+        antes = self._reinicios()
+        self.esperar(8)
+        despues = self._reinicios()
+        if antes and antes != despues:
+            out(f"  {ROJO}UNHEALTHY{FIN} algun contenedor se esta reiniciando en bucle:")
+            for nombre, cuenta in despues.items():
+                if antes.get(nombre) != cuenta:
+                    out(f"    ahora: {nombre} {cuenta}")
+            out(f'  {AMAR}Mira los logs: ssh {self.nodo} "pct exec {ct} -- docker logs <nombre> --tail 30"{FIN}')
+            return False
+        out(f"  {VERDE}HEALTHY{FIN} {total} contenedor(es)/unidad(es), ninguno enfermo ni parado")
+        return True
+
+    def _reinicios(self) -> dict:
+        try:
+            return self.c.contenedores(self._ct()).reinicios
+        except _op.ErrorOrden:
+            return {}
+
+    # ── los modos ────────────────────────────────────────────────────────────
+    def rollback(self, sello: str, aplicar: bool) -> int:
+        out(f"{AMAR}ROLLBACK CT{self.ct} desde .bak-{sello}{FIN}")
+        if not aplicar:
+            out("Dry-run. Anade --aplicar para restaurar.")
+            return 0
+        if not SELLO.match(sello):
+            err(f"{ROJO}--rollback espera un sello AAAAMMDD-HHMMSS: {sello!r}{FIN}")
+            return 1
+        if not self.tomar_lock():
+            return 1
+        lugar = self._ct()
+        # ANTES el código de salida no se miraba y con el CT caído se imprimía
+        # «Rollback completo». Mentir en un rollback es lo peor que puede hacer.
+        try:
+            copia = self.c.leer(lugar, self.ruta + ".bak-" + sello)
+        except _op.NoExiste:
+            err(f"No existe .bak-{sello}")
+            err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado.{FIN}")
+            return 1
+        except _op.ErrorOrden:
+            err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado.{FIN}")
+            return 1
+        try:
+            actual = self.c.leer(lugar, self.ruta)
+            previo = _sha(actual)
+        except _op.NoExiste:
+            previo = "nuevo"
+        try:
+            self.c.escribir(lugar, self.ruta, copia, "0600", previo, self.ts)
+        except _op.ErrorOrden as e:
+            err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado: {e}{FIN}")
+            err(f'{AMAR}Comprueba a mano:  ssh {self.nodo} "pct exec {self.ct} -- ls -l {self.ruta}*"{FIN}')
+            return 1
+        out("  Restaurado. Reiniciando...")
+        if not self.restart_service(self.ct, self.svc, self.ruta):
+            err(f"{ROJO}El .env se restauro pero el servicio NO reinicio.{FIN}")
+            return 1
+        if not self.healthcheck(self.ct, self.svc):
+            err(f"{ROJO}Restaurado y reiniciado, pero el healthcheck falla.{FIN}")
+            return 1
+        out(f"{VERDE}Rollback completo. Estado anterior en .bak-{self.ts}{FIN}")
+        return 0
+
+    def reiniciar(self, solo: str, aplicar: bool) -> int:
+        """Tras parchear UNA línea de un .env (escritor env_linea): recrear sin
+        volver a generar el fichero. Mismo reinicio, healthcheck y cerrojo."""
+        pares = [(self.svc, self.ruta)] + ([self.secundario] if self.secundario else [])
+        elegidos = [(s, r) for s, r in pares if not solo or s == solo]
+        if not elegidos:
+            err(f"ERROR: el CT {self.ct} no tiene el servicio '{solo}'")
+            return 1
+        if any(self.modo_de(s) == "ninguno" for s, _ in elegidos):
+            err(f"ERROR: {', '.join(s for s, _ in elegidos if self.modo_de(s) == 'ninguno')} tiene reinicio: ninguno; "
+                f"no se reinicia desde aquí")
+            return 1
+        if not aplicar:
+            for s, r in elegidos:
+                out(f"Ensayo: reiniciaría {s} en CT{self.ct} (sin tocar {r})")
+            return 0
+        if not self.tomar_lock():
+            return 1
+        self.tomar_referencia(self.ct)
+        for s, r in elegidos:
+            out(f"\n{GRIS}Reiniciando {s}...{FIN}")
+            if not self.restart_service(self.ct, s, r, forzar=True):
+                err(f"{ROJO}{s} NO reinició.{FIN}")
+                return 1
+        out(f"\n{GRIS}Healthcheck...{FIN}")
+        if not self.healthcheck(self.ct, self.svc):
+            err(f"{ROJO}Reiniciado, pero el healthcheck falla.{FIN}")
+            return 1
+        out(f"\n{VERDE}✓ Reiniciado sin tocar el .env{FIN}")
+        return 0
+
+    def desplegar(self, aplicar: bool, desatendido: bool) -> int:
+        if aplicar and not self.tomar_lock():
+            return 1
+        if aplicar and self.origen:
+            _diario.anotar({"evento": "redespliegue", "origen": self.origen, "destino": self.ct,
+                            "programa": self.svc})
+        out(f"\n{VERDE}═══ CT{self.ct} · {self.svc} · {self.ruta}{FIN}")
+        if self.origen:
+            out(f"{GRIS}Programa de CT{self.origen}, desplegado en CT{self.ct} (--ct-destino){FIN}")
+        texto = self.render_env(self.svc)
+        if texto is None:
+            return 1
+        out(f"\n{GRIS}Comparación con producción:{FIN}")
+        if not self.diff_envs(texto, self.ct, self.ruta):
+            return 1                                                 # set -e
+        if self.secundario:
+            svc2, ruta2 = self.secundario
+            out(f"\n{VERDE}═══ CT{self.ct} · {svc2} · {ruta2}{FIN}")
+            texto2 = self.render_env(svc2)
+            if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):
+                return 1
+        if not aplicar:
+            out(f"\n{GRIS}Dry-run. Añade --aplicar para desplegar.{FIN}")
+            return 0
+        if not desatendido:
+            out("")
+            try:
+                if sys.stdin.isatty():
+                    sys.stderr.write(f"Desplegar a CT{self.ct}? [y/N] ")
+                    sys.stderr.flush()
+                linea = sys.stdin.readline()
+            except (OSError, ValueError):
+                linea = ""
+            if not linea.endswith("\n"):
+                return 1                                 # set -e: `read` llega al final sin salto
+            if linea.rstrip("\n") != "y":
+                out("Abortado.")
+                return 0
+
+        out(f"\n{AMAR}Desplegando...{FIN}")
+        self.tomar_referencia(self.ct)
+        if not self.escribir_env(self.ct, self.ruta, texto):
+            return 1                                                 # set -e
+        out(f"  {VERDE}desplegado{FIN} {self.ruta}")
+
+        if self.secundario:
+            svc2, ruta2 = self.secundario
+            # ANTES, si el render fallaba aquí, se desplegaba un .env VACÍO al
+            # segundo servicio del contenedor.
+            texto2 = self.render_env(svc2)
+            if texto2 is None or not self.escribir_env(self.ct, ruta2, texto2):
+                return 1
+            out(f"  {VERDE}desplegado{FIN} {ruta2}")
+            # EL SECUNDARIO TAMBIÉN SE REINICIA: al rotar SCRAPER_TOKEN el
+            # 2026-08-23, miapp-scraper siguió doce horas con el viejo.
+            out(f"\n{GRIS}Reiniciando {svc2}...{FIN}")
+            if not self.restart_service(self.ct, svc2, ruta2):
+                err(f"  {ROJO}El .env de {svc2} se desplego pero el servicio NO reinicio.{FIN}")
+                return 1
+
+        out(f"\n{GRIS}Reiniciando {self.svc}...{FIN}")
+        if not self.restart_service(self.ct, self.svc, self.ruta):
+            return 1                                                 # set -e
+        out(f"\n{GRIS}Healthcheck...{FIN}")
+        pruebas = [self.svc] + ([self.secundario[0]] if self.secundario else [])
+        if self.healthcheck(self.ct, self.svc) and all(self.prueba(self.ct, s) for s in pruebas):
+            if self.origen:
+                out(f"\n{VERDE}✓ Despliegue completo en CT{self.ct}. Sin --rollback para un destino: la copia previa "
+                    f"es {self.ruta}.bak-{self.ts} en CT{self.ct}.{FIN}")
+            else:
+                out(f"\n{VERDE}✓ Despliegue completo. Rollback: {self.programa} {self.ct} --rollback {self.ts}{FIN}")
+            return 0
+        out(f"\n{ROJO}✗ FAILED — ROLLBACK AVAILABLE{FIN}")
+        if self.origen:
+            out(f"  {AMAR}copia previa: {self.ruta}.bak-{self.ts} en CT{self.ct} (--rollback no admite un destino){FIN}")
+        else:
+            out(f"  {AMAR}{self.programa} {self.ct} --rollback {self.ts}{FIN}")
+        return 1
+
+
+def comparar(local: str, remoto: str) -> list[str]:
+    """En dos niveles: primero byte a byte, y solo si difieren se desglosa por
+    clave, con huellas, para explicar en qué. Igual que el bloque del .sh."""
+    def hh(x):
+        return hashlib.sha256(x.encode()).hexdigest()[:10]
+
+    def parse(t):
+        d = {}
+        for l in t.splitlines():
+            if '=' in l and not l.startswith('#') and l.strip():
+                k, v = l.split('=', 1)
+                d[k.strip()] = v.strip().strip('"').strip("'")
+        return d
+    if local == remoto:
+        return ['  IDENTICO  byte a byte']
+    salida = []
+    rl, rr = parse(local), parse(remoto)
+    kl, kr = set(rl), set(rr)
+    ok = diff = 0
+    for k in sorted(kl & kr):
+        if hh(rl[k]) == hh(rr[k]):
+            ok += 1
+        else:
+            diff += 1
+            salida.append(f'  DIFF  {k}: render={hh(rl[k])} real={hh(rr[k])}')
+    multi = [k for k in kl & kr if chr(10) in rl[k] or chr(10) in rr[k]]
+    if multi:
+        salida.append(f'  OJO  multilinea, comparacion por clave NO fiable: {multi}')
+    solo_l, solo_r = kl - kr, kr - kl
+    if solo_l:
+        salida.append(f'  SOLO TPL: {sorted(solo_l)}')
+    if solo_r:
+        salida.append(f'  SOLO CT:  {sorted(solo_r)}')
+    if diff == 0 and not solo_l and not solo_r:
+        salida.append(f'  EQUIVALENTE  {ok} claves coinciden, pero los bytes diferen')
+    elif diff == 0:
+        salida.append(f'  PARCIAL  {ok} OK, +{len(solo_l)} tpl, +{len(solo_r)} CT')
+    else:
+        salida.append(f'  DIFF  {ok} OK, {diff} diff')
+    return salida
+
+
+def _motivo_no_destino(ct: str, nodo: str) -> str:
+    """Por qué un CT no puede ser destino de `--ct-destino`, o "" si puede. Lo que aplica aquí es la lista fija
+    de la configuración (BOVEDA_AGENTES_PROHIBIDOS): sin ella definida, no hay lista que mirar. Guest o nombre de
+    nodo, como en la web; `nodo` es el que la topología da al CT."""
+    crudo = os.environ.get("BOVEDA_AGENTES_PROHIBIDOS")
+    if crudo is None:
+        return ""
+    fijos = {t.strip().lower() for t in crudo.split(",") if t.strip()}
+    if ct in fijos:
+        return "está en BOVEDA_AGENTES_PROHIBIDOS"
+    if nodo in fijos:
+        return f"vive en el nodo {nodo}, que está en BOVEDA_AGENTES_PROHIBIDOS"
+    return ""
+
+
+def _argumentos(argv: list[str]) -> dict:
+    a = {"ct": argv[0] if argv else "", "aplicar": False, "rollback": "", "desatendido": False,
+         "reiniciar": False, "servicio": "", "ct_destino": ""}
+    resto = argv[1:]
+    i = 0
+    while i < len(resto):
+        x = resto[i]
+        if x == "--aplicar":
+            a["aplicar"] = True
+        elif x == "--desatendido":
+            a["desatendido"] = True
+        elif x in ("--rollback", "--servicio"):
+            if i + 1 >= len(resto):
+                err(f"desplegar: {x}: falta el valor")
+                raise Salir(1)
+            a["rollback" if x == "--rollback" else "servicio"] = resto[i + 1]
+            i += 1
+        elif x.startswith("--rollback="):
+            a["rollback"] = x[len("--rollback="):]
+        elif x == "--reiniciar":
+            a["reiniciar"] = True
+        elif x in ("--ct-destino",):
+            if i + 1 >= len(resto):
+                err(f"desplegar: {x}: falta el valor")
+                raise Salir(2)
+            a["ct_destino"] = resto[i + 1]
+            i += 1
+        elif x.startswith("--ct-destino="):
+            a["ct_destino"] = x[len("--ct-destino="):]
+        else:
+            out(f"Argumento no reconocido: {x}")
+        i += 1
+    return a
+
+
+def _con_destino(a: dict, dep: "Desplegador", origen: str, programa: str) -> int:
+    """`--ct-destino N`: el programa de `origen` (ya leído del registro) en el CT N. Valida N antes de tocar nada.
+    Lo que se escribe o se reinicia es del CT N; el cerrojo es el del nodo de N, y se suelta al acabar."""
+    destino = a["ct_destino"]
+    if a["rollback"] or a["reiniciar"]:
+        err("desplegar: --ct-destino solo vale para desplegar (no con --rollback ni --reiniciar)")
+        return 2
+    if not CT_DESTINO.fullmatch(destino):
+        err(f"desplegar: --ct-destino {destino!r}: tiene que ser un guest (de 1 a 6 cifras, sin ceros delante)")
+        return 2
+    try:
+        nodo = dep.d.topologia.nodo_de(destino)
+    except _datos.ErrorDatos as e:
+        err(f"desplegar: --ct-destino {destino}: {e}")
+        return 2
+    if destino == origen:
+        err(f"desplegar: --ct-destino {destino} es el mismo CT de origen: sin la opción")
+        return 2
+    motivo = _motivo_no_destino(destino, nodo)
+    if motivo:
+        err(f"desplegar: CT{destino} no puede ser destino: {motivo}")
+        return 1
+    nuevo = Desplegador(destino, programa)
+    nuevo.nodo = nodo
+    nuevo.svc, nuevo.ruta, nuevo.secundario = dep.svc, dep.ruta, dep.secundario
+    nuevo.unidades, nuevo.reinicios, nuevo.pruebas = dep.unidades, dep.reinicios, dep.pruebas
+    nuevo.origen = origen
+    try:
+        return nuevo.desplegar(a["aplicar"], a["desatendido"])
+    finally:
+        if nuevo.lock_tomado:
+            nuevo.soltar_lock()
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    programa = os.environ.get("BOVEDA_PROGRAMA", "python -m boveda.motor.desplegador")
+    dep = None
+    try:
+        a = _argumentos(argv)
+        if not a["ct"]:
+            out(f"Uso: {programa} <CT> [--aplicar] [--rollback <ts>] [--desatendido]")
+            return 1
+        # Las tablas salen del registro y fallan CERRADO: una tabla a medias
+        # desplegaría a medias.
+        try:
+            tablas = registro.tablas_deployer()
+        except (registro.ErrorRegistro, _datos.ErrorDatos, OSError):
+            err("ERROR: no se pudo leer el registro de despliegues (ops/vault-mapa.yaml, sección despliegues).")
+            err("       No se despliega nada.")
+            return 1
+        ct = a["ct"]
+        svc = tablas["CT_SVC"].get(ct, "")
+        if not svc:
+            out(f"No hay entrada para CT {ct}")
+            return 1
+        dep = Desplegador(ct, programa)
+        try:
+            dep.nodo = dep.d.topologia.nodo_de(ct)
+        except _datos.ErrorDatos:
+            out(f"No se pudo determinar el nodo del CT {ct}")
+            return 1
+        if not dep.nodo:
+            out(f"Nodo vacio para el CT {ct}")
+            return 1
+        dep.svc, dep.ruta = svc, tablas["CT_RUTA"][ct]
+        dep.secundario = (tablas["CT_SVC2"][ct], tablas["CT_RUTA2"][ct]) if ct in tablas["CT_SVC2"] else None
+        dep.unidades = tablas["UNIDAD"]
+        # Campos opcionales por servicio (ausentes = lo de siempre). La misma lectura
+        # del registro: si falla, ya se ha cortado arriba.
+        for nombre, e in registro.despliegues().items():
+            dep.reinicios[nombre] = e["reinicio"]
+            if e["prueba"]:
+                dep.pruebas[nombre] = e["prueba"]
+        if a["ct_destino"]:
+            return _con_destino(a, dep, ct, programa)
+        if a["rollback"]:
+            return dep.rollback(a["rollback"], a["aplicar"])
+        if a["reiniciar"]:
+            return dep.reiniciar(a["servicio"], a["aplicar"])
+        return dep.desplegar(a["aplicar"], a["desatendido"])
+    except Salir as s:
+        return s.codigo
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        # Pase lo que pase, el cerrojo se suelta (el trap EXIT del .sh).
+        if dep is not None and dep.lock_tomado:
+            dep.soltar_lock()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

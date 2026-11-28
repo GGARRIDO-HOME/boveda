@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titulo %}Propuestas de agentes{% endblock %}
+{% block contenido %}
+<h1>Propuestas de agentes{{ ayuda("propuestas.que_es") }}</h1>
+<div class="tabla"><table><caption class="solo-lector">Propuestas de los agentes</caption>
+<thead><tr><th scope="col">Propuesta</th><th scope="col">Tipo</th><th scope="col">Agente</th><th scope="col">Creada</th><th scope="col">Estado</th></tr></thead>
+<tbody>
+{% for p in propuestas %}
+<tr>
+  <td><a href="{{ url_for('agentes_web.propuesta_ver', pid=p.id) }}"><code>{{ p.id }}</code></a></td>
+  <td>{{ etiquetas.get(p.tipo, p.tipo) }}</td>
+  <td><code>{{ p.testigo.nombre }}</code></td>
+  <td>{{ p.creada|fecha }}</td>
+  <td><span class="etiqueta {{ 'mal' if p.retenida or p.estado == 'rechazada' else ('ojo' if p.estado == 'pendiente' else 'ok') }}">{{ 'retenida' if p.retenida else p.estado }}</span></td>
+</tr>
+{% else %}
+<tr><td colspan="5" class="suave">No hay propuestas.</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% endblock %}

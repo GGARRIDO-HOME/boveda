@@ -1,0 +1,560 @@
+# Textos de los modales «ⓘ» de la web (boveda/ayudas.py). Una entrada por opción: titulo, que (qué es),
+# dudas (qué elegir si dudas) y cuidado (qué pasa si te equivocas). Español llano, sin valores ni HTML.
+
+glosario.ct:
+  titulo: "El contenedor (CT)"
+  que: "Una máquina ligera dentro de Proxmox, con su propio número. La bóveda escribe la configuración de los programas dentro de ella."
+
+glosario.vm:
+  titulo: "La máquina virtual (VM)"
+  que: "Una máquina completa dentro de Proxmox, con su propio sistema operativo. Está más aislada que el contenedor (CT)."
+
+glosario.nodo:
+  titulo: "El nodo de Proxmox"
+  que: "El servidor físico donde corren tus contenedores (CT) y máquinas virtuales (VM). La bóveda se conecta a cada nodo una vez."
+
+glosario.programa:
+  titulo: "El programa"
+  que: "Un servicio que corre en una máquina y usa secretos, por ejemplo una web o una base de datos. Tiene un fichero de configuración."
+
+glosario.secreto:
+  titulo: "El secreto"
+  que: "Un valor que no debe verse: una contraseña, una clave o un certificado. La bóveda lo guarda cifrado."
+
+glosario.variable:
+  titulo: "La variable"
+  que: "Una línea del fichero de configuración, con la forma NOMBRE=valor. Por ejemplo, API_TOKEN."
+
+glosario.plantilla:
+  titulo: "La plantilla"
+  que: "El modelo del fichero de configuración del programa. Dice qué variables lleva y de dónde sale cada una."
+
+glosario.destino:
+  titulo: "El destino"
+  que: "Un sitio donde se escribe un secreto: una variable de un fichero, un fichero entero o una base de datos."
+
+glosario.ensayo:
+  titulo: "El ensayo"
+  que: "Una simulación. La bóveda lee lo que hay en la máquina y dice qué cambiaría, sin escribir nada."
+
+glosario.entregar:
+  titulo: "Entregar"
+  que: "Escribir la configuración real en la máquina y, si hace falta, reiniciar el programa. Es el paso que cambia la máquina."
+
+glosario.rotar:
+  titulo: "Rotar"
+  que: "Cambiar un valor por uno nuevo y escribirlo en todos sus sitios."
+  cuidado: "No desactiva el valor viejo en el proveedor. Eso hay que hacerlo allí."
+
+glosario.cambiar_valor:
+  titulo: "Cambiar valor"
+  que: "Poner un valor nuevo a mano, sin cambiarlo en el proveedor. La bóveda lo escribe en los programas que lo usan."
+
+glosario.revelar:
+  titulo: "Revelar"
+  que: "Mostrar el valor en pantalla una sola vez, después de pedir tu frase. Queda anotado, pero el valor no se guarda."
+
+glosario.retirar:
+  titulo: "Retirar"
+  que: "Quitar un secreto de la bóveda. No lo desactiva en el proveedor: eso hay que hacerlo allí."
+
+glosario.huella:
+  titulo: "La huella"
+  que: "Un resumen corto de un valor. Sirve para reconocer un valor sin mostrarlo."
+
+glosario.vault:
+  titulo: "La bóveda (vault)"
+  que: "El lugar cifrado donde viven tus secretos. Solo se abre con tu frase."
+
+glosario.registro:
+  titulo: "El mapa (registro)"
+  que: "La lista donde la bóveda anota cada secreto, sus destinos y su modo. No guarda valores."
+
+glosario.orden_forzada:
+  titulo: "Orden forzada"
+  que: "Una orden restringida que el nodo acepta de la bóveda. Solo puede pedirle lo que esa orden permite, y nada más."
+
+glosario.deriva:
+  titulo: "Deriva"
+  que: "Diferencia entre lo que tiene una máquina y lo que tiene la bóveda: variables que solo están en uno de los dos lados."
+
+glosario.coherencia:
+  titulo: "Coherencia"
+  que: "Que la lista de secretos, la bóveda y las plantillas digan lo mismo. Si no cuadran, hay que corregirlo antes de entregar."
+
+glosario.motor_anclado:
+  titulo: "Versión aprobada"
+  que: "Una versión concreta del motor y de la configuración que tú aceptaste. A partir de ahí, la bóveda solo usa esa versión."
+
+glosario.cerrojo:
+  titulo: "El cerrojo"
+  que: "Un bloqueo que impide que dos cambios se pisen. Solo una operación escribe a la vez."
+
+glosario.testigo:
+  titulo: "El testigo (de agente)"
+  que: "La clave que da a un agente permiso para leer o proponer. No desbloquea la bóveda."
+
+glosario.propuesta:
+  titulo: "La propuesta"
+  que: "Un cambio que un agente sugiere. Nunca se aplica sin que tú lo apruebes."
+
+glosario.adoptar:
+  titulo: "Adoptar"
+  que: "Traer a la bóveda un valor que solo existía en una máquina, sin mostrarlo."
+
+glosario.mundo:
+  titulo: "Producción o desarrollo"
+  que: "Producción es un programa real. Desarrollo es de prueba y un agente puede tocarlo: solo debe tener valores de prueba."
+
+glosario.interna:
+  titulo: "Modo interna"
+  que: "La bóveda genera el valor nuevo y lo escribe en todos sus sitios."
+
+glosario.externa:
+  titulo: "Modo externa"
+  que: "Tú generas el valor nuevo en el proveedor, lo pegas en la bóveda y después borras el viejo allí."
+
+glosario.derivada:
+  titulo: "Modo derivada"
+  que: "La bóveda crea una contraseña con una herramienta y la deja en un fichero temporal. Solo cambia el servidor cuando confirmas que la guardaste."
+
+glosario.no_rotar:
+  titulo: "Modo no_rotar"
+  que: "Esta web no cambia este valor, porque cambiarlo rompería algo. Tiene un procedimiento propio."
+
+glosario.services:
+  titulo: "Tipo servicio"
+  que: "Un valor de una sola línea que va a un fichero de configuración. Esta web sí lo puede cambiar."
+
+glosario.infrastructure:
+  titulo: "Tipo infraestructura"
+  que: "Varias líneas, como certificados o ficheros enteros. Esta web no los cambia: hazlo desde la consola."
+
+glosario.guardar:
+  titulo: "Guardar cambios"
+  que: "Registra en el historial local lo que has cambiado en la configuración. Todavía no lo envía fuera de tu equipo."
+
+glosario.subir:
+  titulo: "Subir cambios"
+  que: "Envía el historial a la copia remota del repositorio, fuera de tu equipo. Hazlo cuando estés seguro de lo guardado."
+
+glosario.firmante:
+  titulo: "El firmante"
+  que: "Quien firma las versiones de la bóveda que se aceptan. Solo se cambia desde la consola de la máquina."
+
+glosario.bloquear:
+  titulo: "Bloquear"
+  que: "Borra tu frase de la memoria del servidor. Hasta que vuelvas a ponerla, no se puede ver ni cambiar nada sensible."
+
+glosario.frase:
+  titulo: "Tu frase"
+  que: "La contraseña que abre la bóveda. No se guarda en ningún sitio: si la olvidas, usa la clave de rescate."
+
+glosario.veredicto:
+  titulo: "El veredicto"
+  que: "El resultado del ensayo para un fichero: si cambia algo, qué cambia o si no se puede leer. Mira la lista de resultados."
+
+glosario.base_de_datos:
+  titulo: "Contraseña de base de datos"
+  que: "Algunas contraseñas son de bases de datos. La bóveda puede cambiarlas, pero las copias que están dentro de la base hay que cambiarlas a mano."
+
+glosario.passkey:
+  titulo: "Llave de acceso (passkey)"
+  que: "Una forma de entrar con la huella o el PIN de tu dispositivo, sin contraseña. Solo funciona si la añadiste antes."
+
+inicio.estado:
+  titulo: "Estado de la bóveda"
+  que: "Te dice si todo está en orden o si hay cosas que revisar. Mírala si algo te parece raro."
+
+nodos.que_es:
+  titulo: "Qué son los nodos de Proxmox"
+  que: "Un nodo es el servidor físico donde corren tus máquinas. La bóveda no te pide la contraseña del nodo: tú pegas una orden en su consola y, desde entonces, solo puede hacer lo que esa orden permite."
+
+nodos.listos:
+  titulo: "Servidores listos para conectar"
+  que: "Son nodos que ya tienen pegada la orden. Comprueba que el nombre y la dirección son los tuyos y pulsa «Conectar»."
+
+nodos.conectados:
+  titulo: "Servidores conectados"
+  que: "Nodos que ya están conectados. La bóveda puede enviarles configuración."
+
+nodos.preparar:
+  titulo: "Preparar un nodo nuevo"
+  que: "Genera la orden, cópiala y pégala en la consola del nodo, no en la de una máquina. Después pulsa Intro."
+
+nodos.bloque:
+  titulo: "Orden para el nodo"
+  que: "Es el bloque de texto que pegas en la consola del nodo. Cópialo entero."
+
+nodos.a_mano:
+  titulo: "Conectar un nodo a mano"
+  que: "Úsalo solo si el nodo no apareció en la lista. Necesitas su nombre y su dirección (IP)."
+  dudas: "Si no tienes la huella del nodo, la pantalla muestra el comando para sacarla en la consola del nodo."
+
+nodos.comprobar:
+  titulo: "Comprobar el nodo"
+  que: "Pregunta al nodo si la orden y la clave siguen bien. No cambia nada."
+
+nodos.enviar_configuracion:
+  titulo: "Enviar configuración al nodo"
+  que: "Manda al nodo la configuración firmada por la bóveda. Úsalo después de cambiar algo que afecte a ese nodo."
+
+nodos.quitar:
+  titulo: "Quitar un nodo"
+  que: "La bóveda deja de escribir en las máquinas de ese nodo. No borra nada en el nodo."
+
+programa.fichero:
+  titulo: "Fichero de configuración"
+  que: "Es el fichero donde el programa lee sus variables, dentro de su máquina (CT). La bóveda escribe ahí al entregar."
+  cuidado: "Si cambias la ruta, la próxima entrega escribe en la nueva."
+
+programa.unidad:
+  titulo: "Nombre del servicio a reiniciar"
+  que: "Es el nombre con el que la máquina conoce el servicio. Solo hace falta si no se llama igual que el programa."
+  dudas: "Si no sabes el nombre, déjalo vacío: la bóveda usa el del programa."
+
+programa.reinicio:
+  titulo: "Qué reiniciar después de escribir el .env"
+  que: "Después de escribir los secretos, el programa tiene que volver a arrancar para leerlos."
+  dudas: "Si lo instalaste con Docker, elige «docker compose». Si no lo sabes, pregunta antes o elige «Nada» y reinícialo tú."
+  cuidado: "Con «Nada», el programa sigue con los valores viejos hasta que lo reinicies."
+
+programa.prueba_funcional:
+  titulo: "Comprobación tras reiniciar"
+  que: "Después de reiniciar, la bóveda mira una dirección de la propia máquina para ver si el programa responde. Solo acepta direcciones locales, como 127.0.0.1."
+  dudas: "Si el programa no tiene una dirección así, déjalo vacío."
+  cuidado: "Sin comprobación no hay forma de saber si el programa funciona tras el cambio."
+
+programa.mundo:
+  titulo: "Entorno del programa"
+  que: "Producción es el programa real. Desarrollo es de prueba y un agente puede tocarlo con permisos de administrador."
+  dudas: "Si no estás seguro, pregunta antes de elegir desarrollo."
+  cuidado: "Un programa de desarrollo solo debe tener valores de prueba."
+
+programa.variables:
+  titulo: "Variables del programa"
+  que: "Cada fila es una variable del fichero de configuración y el secreto que la rellena. «Configuración» significa un valor normal, no un secreto."
+
+programa.asignar:
+  titulo: "Cambiar el secreto de una variable"
+  que: "Elige qué secreto rellena esta variable."
+  cuidado: "Cambiarlo aquí no toca la máquina todavía: después hay que entregar."
+
+programa.nueva_variable:
+  titulo: "Añadir una variable con un secreto nuevo"
+  que: "Crea una variable nueva en el programa y, a la vez, el secreto que la rellena."
+  dudas: "Si dejas vacío el nombre del secreto, la bóveda le pone uno con el programa y la variable en minúsculas. Si la variable ya empieza por el nombre del programa, no lo repite: en «prueba», PRUEBA_TOKEN da prueba_token."
+
+programa.valores_configuracion:
+  titulo: "Valores de configuración"
+  que: "Son datos que no son secretos, como un puerto o un nombre. Si un valor sale como «•••», coincide con un secreto y no se muestra."
+  cuidado: "La bóveda no acepta un valor que parezca un secreto."
+
+programa.otros_formatos:
+  titulo: "Secretos que van en otro formato"
+  que: "Algunos secretos no van como una línea del fichero: van a un fichero entero, a un certificado o a una base de datos."
+
+programa.entrega:
+  titulo: "Cómo se lleva un cambio a la máquina"
+  que: "Primero se ensaya, que no escribe nada. Después se entrega, que sí escribe la configuración en la máquina."
+
+programa.mover:
+  titulo: "Mover el programa a otra máquina"
+  que: "Cambia la máquina (CT) donde vive el programa y sus secretos. No copia el fichero: después hay que entregarlo allí."
+
+programa.retirar:
+  titulo: "Quitar el programa de la bóveda"
+  que: "Lo saca de las entregas y de los destinos. No borra su fichero de la máquina ni sus secretos."
+
+programa.ensayar_entrega:
+  titulo: "Ver qué cambiaría la entrega"
+  que: "Revisa qué se escribiría en la máquina, sin tocarla. Si el resultado es correcto, puedes entregar."
+
+nuevo_programa.nombre:
+  titulo: "Nombre del programa"
+  que: "Un nombre corto en minúsculas, con cifras o guiones. Por ejemplo, mi-app."
+
+nuevo_programa.ct:
+  titulo: "Máquina donde corre"
+  que: "El número del contenedor (CT) en Proxmox donde corre el programa. Por ejemplo, 199."
+
+nuevo_programa.ruta:
+  titulo: "Fichero de configuración"
+  que: "La ruta del fichero de variables dentro de la máquina. Si la dejas vacía, la bóveda usa /opt/NOMBRE/.env."
+
+nuevo_programa.reinicio:
+  titulo: "Qué hacer tras cambiar la configuración"
+  que: "Decide si el programa se reinicia solo al cambiar sus secretos. Elige una de las tres opciones: ninguna viene marcada."
+  dudas: "Si el programa va con Docker, elige «docker compose». Si no lo sabes, pregunta antes o elige «Nada» y reinícialo tú."
+  cuidado: "Con «Nada», el programa sigue con los valores viejos hasta que lo reinicies."
+
+nuevo_programa.unidad:
+  titulo: "Nombre del servicio a reiniciar"
+  que: "Solo si el servicio de la máquina tiene otro nombre que el programa. Si lo dejas vacío, se usa el del programa."
+
+nuevo_programa.variables:
+  titulo: "Variables secretas"
+  que: "Cada fila es una variable del fichero que guarda un secreto. Las filas vacías no cuentan."
+  dudas: "Si necesitas más variables, las añades después desde la ficha del programa. Cada secreto nuevo se llama como el programa y la variable en minúsculas, sin repetir el programa si la variable ya empieza por él (en «prueba», PRUEBA_TOKEN da prueba_token)."
+
+nuevo_programa.origen:
+  titulo: "De dónde sale el valor"
+  que: "Generar: la bóveda crea uno nuevo. Pegar: escribes tú el tuyo. Usar uno que ya existe: reutilizas un secreto que ya está en la bóveda."
+  cuidado: "Un valor pegado no se vuelve a mostrar."
+
+nuevo_programa.mundo:
+  titulo: "Entorno: producción o desarrollo"
+  que: "Producción es el programa real. Desarrollo permite que un agente lo toque, así que solo debe tener valores de prueba."
+
+nuevo_programa.env_example:
+  titulo: "Importar nombres de un ejemplo"
+  que: "Pega el fichero de ejemplo (.env.example) y la bóveda toma solo los nombres de sus variables. Los valores se descartan."
+
+secretos.buscar:
+  titulo: "Buscar en los secretos"
+  que: "Busca en el nombre, los programas, las máquinas donde se usa (número o nombre), las variables, la nota y el panel. No distingue mayúsculas ni tildes. Si escribes varias palabras, tienen que estar todas."
+  dudas: "Nunca busca en los valores. Desde cualquier sitio de la página, Alt+B lleva al buscador."
+
+secreto.modo:
+  titulo: "Cómo se cambia el valor"
+  que: "Dice quién genera el valor nuevo cuando toca cambiarlo. La bóveda (interna), tú en el proveedor (externa), una herramienta (derivada), nadie (no_rotar) o una base de datos (postgres, mysql)."
+
+secreto.seccion:
+  titulo: "Tipo de secreto"
+  que: "Servicio: un valor de una línea que va a un fichero de configuración. Infraestructura: varias líneas, como certificados. Esta web no cambia los de infraestructura."
+
+secreto.destinos:
+  titulo: "Dónde se usa"
+  que: "Lista cada máquina (CT), programa y variable que recibe este valor. «Estado» dice si coincide con la bóveda la última vez que se comprobó."
+
+secreto.rotar:
+  titulo: "Cambiar el valor y propagarlo"
+  que: "Genera o pega un valor nuevo y lo escribe en todos sus sitios. Antes pasa por un ensayo, que no escribe nada."
+  cuidado: "No desactiva el valor viejo en el proveedor. Eso hay que hacerlo allí."
+
+secreto.cambiar_valor:
+  titulo: "Poner un valor nuevo a mano"
+  que: "Cambia el valor por uno que pegas tú o que la bóveda genera, y lo escribe en los programas que lo usan. No lo cambia en el proveedor."
+  cuidado: "Los programas que lo usan se reinician."
+
+secreto.revelar:
+  titulo: "Ver el valor"
+  que: "Te enseña el valor una sola vez, después de pedir tu frase. Queda anotado, pero el valor no se guarda. «Copiar» lo lleva al portapapeles; a los 30 s el valor sale de la página."
+  cuidado: "Cierra la pantalla al terminar. El historial del portapapeles (en Windows, Win+V) y su sincronización pueden guardar una copia aunque la bóveda intente vaciarlo."
+
+secreto.retirar:
+  titulo: "Quitar el secreto"
+  que: "Lo quita de la bóveda y de la lista de secretos. Borrarlo no lo desactiva: el valor sigue activo en el proveedor."
+  cuidado: "No se puede quitar mientras lo usen programas. Primero hay que quitarlo de ellos."
+
+secreto.panel:
+  titulo: "Dónde se gestiona"
+  que: "Enlace a la página del proveedor donde se crea o se borra este valor. Abrirlo no cambia nada."
+
+secreto.revocar:
+  titulo: "Cómo se da de baja el valor viejo"
+  que: "Describe cómo desactivar el valor antiguo en el proveedor. Borrarlo en la bóveda no lo desactiva."
+
+secreto.prueba:
+  titulo: "Comprobación de uso"
+  que: "Una prueba que demuestra que el programa funciona con este secreto."
+  cuidado: "Si no hay ninguna, la bóveda no puede comprobar que el programa sigue bien tras un cambio."
+
+nuevo_secreto.nombre:
+  titulo: "Nombre del secreto"
+  que: "Un nombre corto y sin espacios, con minúsculas, cifras o guion bajo. Así aparece en la lista y en los programas."
+
+nuevo_secreto.seccion:
+  titulo: "Tipo: una línea o varias"
+  que: "Una línea es un valor normal, como una contraseña. Varias líneas son certificados o ficheros enteros."
+  cuidado: "Esta web solo cambia los de una línea."
+
+nuevo_secreto.modo:
+  titulo: "Quién genera el valor nuevo"
+  que: "Decide cómo se cambiará este secreto más adelante. Mira el glosario de modos para elegir el que corresponde."
+  dudas: "Si no sabes cuál, pregunta antes de guardar."
+
+nuevo_secreto.guardar:
+  titulo: "Guardar secreto"
+  que: "Guarda el secreto cifrado en la bóveda."
+  cuidado: "No cambia ningún programa todavía: después hay que asignarlo a uno y entregar."
+
+valor.origen:
+  titulo: "Pegarlo o generarlo"
+  que: "Pegar: escribes tú el valor. Generar: la bóveda crea uno al azar. Si lo generas, no tienes que recordarlo."
+
+valor.longitud:
+  titulo: "Largo del valor generado"
+  que: "Cuántos caracteres tendrá el valor generado, entre 16 y 256. Más largo es más seguro, pero algunos servicios no aceptan valores muy largos."
+  dudas: "Si no sabes, deja el valor por defecto, 32."
+
+valor.alfabeto:
+  titulo: "Caracteres permitidos"
+  que: "Qué letras, cifras y signos puede tener el valor generado. «Letras y números» sirve para casi todo. «Hexadecimal» usa solo 0 a 9 y de la a a la f. «Con símbolos» añade signos, pero nunca comillas ni espacios. «Seguro para URL» solo usa letras, números, - y _."
+
+rotar.copias:
+  titulo: "Buscar copias antes de cambiar"
+  que: "Antes de cambiar un valor, la bóveda busca su valor actual en las máquinas (CT) de la lista. Así encuentra copias no anotadas, que seguirían con el valor viejo."
+  cuidado: "Hoy sale incompleta con nodos por orden forzada, y no deja rotar. «Cambiar valor» no busca copias: las no anotadas seguirían con el valor viejo."
+
+rotar.ensayar:
+  titulo: "Revisar antes de cambiar"
+  que: "Calcula qué cambiaría y en qué sitios, sin escribir nada. Nada cambia hasta que confirmes en la siguiente pantalla."
+
+ensayo.que_es:
+  titulo: "Qué es un ensayo"
+  que: "Una simulación: la bóveda lee lo que hay en la máquina y dice qué cambiaría, sin escribir nada. Solo después puedes confirmar el cambio."
+
+ensayo.veredictos:
+  titulo: "Resultados del ensayo"
+  que: "Sin cambios (IDENTICO). Solo cambia el orden o el formato, no los valores (EQUIVALENTE). Algunas variables cambian (PARCIAL). El fichero no existe y se creará (NUEVO). Cambian variables (DIFF). No se puede leer o escribir (ERROR)."
+  cuidado: "Con ERROR no se puede entregar."
+
+salud.motor:
+  titulo: "Versión aprobada"
+  que: "La bóveda solo usa la versión del programa que tú aceptaste. Si cambia sin que lo sepas, queda en solo lectura hasta que la revises."
+  cuidado: "En solo lectura, la bóveda no cambia ningún secreto."
+
+salud.cerrojo:
+  titulo: "Escritura en curso"
+  que: "Solo una operación puede escribir a la vez, para que dos cambios no se pisen. Si aparece «ocupado», espera."
+
+salud.huellas:
+  titulo: "Comprobación de huellas"
+  que: "Una huella es un resumen corto que sirve para reconocer un valor sin mostrarlo. Esta comprobación mira que coincidan con los secretos."
+  dudas: "Si dice que no están al día, hay que regenerarlas."
+
+salud.coherencia:
+  titulo: "Comprobación de coherencia"
+  que: "Revisa que la lista de secretos, la bóveda y las plantillas digan lo mismo. Si falla, hay que corregirlo antes de entregar."
+
+salud.verificar:
+  titulo: "Comprobar que todo coincide"
+  que: "Mira en cada máquina (CT) si el valor que usa el programa es el que tiene la bóveda. No cambia nada. Es la forma de saber si un cambio llegó a todas partes."
+
+salud.deriva:
+  titulo: "Diferencias por máquina"
+  que: "Compara lo que tiene cada máquina (CT) con lo que tiene la bóveda, en el último ensayo. «Solo en el CT» son variables que la bóveda no conoce."
+
+salud.reanudar:
+  titulo: "Terminar un cambio que se cortó"
+  que: "Retoma los cambios que quedaron a medias y los termina con un valor nuevo en todas las máquinas. Cambia cosas de verdad."
+  cuidado: "Solo sirve para cambios de secretos. Otros tipos de operación no se reanudan solos."
+
+salud.marcar_resuelta:
+  titulo: "Dar por terminada a mano"
+  que: "Cierra la operación sin tocar nada más. Úsalo solo si ya completaste o deshiciste el cambio a mano."
+  cuidado: "La bóveda no vuelve a comprobarlo."
+
+salud.aceptar_motor:
+  titulo: "Aceptar esta versión"
+  que: "Confirmas que el código y la configuración que se ven son los que quieres. A partir de ahí, la bóveda los usa con tu identidad abierta."
+  cuidado: "Si no los reconoces, no aceptes."
+
+guardar.que_es:
+  titulo: "Guardar y subir cambios"
+  que: "Guardar registra en el historial local lo que has cambiado. Subir lo envía fuera de tu equipo."
+
+guardar.commit:
+  titulo: "Guardar en el historial"
+  que: "Registra los cambios en el historial local. Escribe una frase corta de qué cambiaste."
+  cuidado: "Si el mensaje lleva un valor secreto, la bóveda lo rechaza."
+
+guardar.subir:
+  titulo: "Subir al remoto"
+  que: "Envía el historial a la copia remota del repositorio, fuera de tu equipo."
+  cuidado: "Hazlo cuando estés seguro de lo que has guardado."
+
+versiones.que_es:
+  titulo: "Versiones de la bóveda"
+  que: "Muestra qué versión está activa y permite instalar otra o volver a una ya instalada. Al cambiar, la web se corta unos segundos."
+
+versiones.firmante:
+  titulo: "Quién firma las versiones"
+  que: "Las versiones solo se aceptan si las firma quien aparece aquí. Este dato solo se cambia desde la consola de la máquina."
+  cuidado: "Sin firmante fijado, no se puede instalar ninguna versión."
+
+versiones.actualizar:
+  titulo: "Buscar versiones nuevas"
+  que: "Descarga la lista de versiones disponibles. No instala nada."
+
+agentes.testigos:
+  titulo: "Permisos para agentes"
+  que: "Un testigo es la clave con la que entra un agente. Con él, el agente puede leer o proponer cambios, pero nunca aplicarlos ni abrir la bóveda."
+
+agentes.alcance:
+  titulo: "Qué puede hacer el agente"
+  que: "«Solo leer» le deja mirar. «Leer y proponer» le deja sugerir cambios, que tú revisas y apruebas. Nunca aplica nada."
+  cuidado: "Si intenta enviar valores secretos, queda en cuarentena y sus propuestas se retienen."
+
+propuestas.que_es:
+  titulo: "Propuestas de agentes"
+  que: "Un agente puede sugerir un cambio, pero nunca lo aplica. Tú revisas cada propuesta y decides si la apruebas."
+
+adoptar.que_es:
+  titulo: "Traer valores de una máquina"
+  que: "Hay valores que existen en una máquina (CT) pero nunca entraron en la bóveda. Adoptarlos los trae a la bóveda sin mostrarlos."
+  cuidado: "Las variables de configuración no se adoptan: añádelas a mano a la plantilla."
+
+actividad.que_es:
+  titulo: "Historial de la bóveda"
+  que: "Lista todo lo que se ha hecho con la bóveda, con fecha y quién lo hizo. Solo se puede leer y nunca muestra valores."
+
+actividad.origen:
+  titulo: "Operaciones y uso de la web"
+  que: "Operaciones son los cambios que hace el motor en los secretos y las máquinas (entregar, rotar, cambiar un valor), con sus pasos. Uso de la web es lo que hizo cada persona en esta página: entrar, abrir la bóveda, ensayar, guardar."
+  dudas: "Para saber qué pasó con un secreto, escribe su nombre en Buscar y deja «Todo»."
+
+# 0.4.15: la portada en árbol y las páginas de nodo y de máquina.
+infra.que_es:
+  titulo: "Tu infraestructura"
+  que: "Todo lo que la bóveda cuida, ordenado como está de verdad: cada nodo de Proxmox, las máquinas que tiene dentro (CT o VM) y los programas de cada máquina. Pulsa un nombre para ver su página."
+  dudas: "Si falta una máquina, es que aún no tiene ningún programa: añade uno y aparecerá."
+
+infra.otras:
+  titulo: "Otras máquinas"
+  que: "Máquinas que no son de Proxmox, declaradas en boveda.yaml: un servidor al que se llega por ssh o la propia máquina de la bóveda."
+
+infra.sin_nodo:
+  titulo: "Máquinas sin nodo"
+  que: "CT o VM cuyo nodo la bóveda no sabe. Pasa cuando no hay ningún nodo conectado o hay varios y boveda.yaml no dice dónde vive cada uno."
+  dudas: "Conecta el nodo en «Nodos». Si tienes varios, apunta en boveda.yaml qué CT vive en cuál."
+  cuidado: "Hasta que se sepa el nodo, entregar a estas máquinas falla."
+
+maquina.estado:
+  titulo: "Estado de la máquina"
+  que: "Lo que dijo el último ensayo: «Al día» si la máquina ya tiene lo que guarda la bóveda; «Cambios sin entregar» si hay diferencias; «Sin ensayar» si nunca se miró; «Sin programas» si la bóveda aún no lleva nada en ella."
+  dudas: "Pulsa «Ver qué se entregaría» para saber cómo está ahora."
+
+maquina.entregar:
+  titulo: "Entregar a esta máquina"
+  que: "Mira qué se escribiría en los ficheros de todos los programas de esta máquina, sin tocar nada. Después decides si entregas."
+
+maquina.anadir:
+  titulo: "Añadir un programa aquí"
+  que: "Da de alta un programa nuevo que corre en esta máquina, con sus secretos."
+
+# 0.5: buscar, adoptar un fichero y las VM por el agente de QEMU.
+maquina.buscar:
+  titulo: "Buscar ficheros con secretos"
+  que: "Pide al nodo la lista de ficheros que suelen tener secretos (.env, compose, claves) en las carpetas que la bóveda puede mirar. Solo trae nombres, tamaño y fecha: ningún valor."
+  dudas: "Si no sale el que buscas, puede estar fuera de las carpetas permitidas (/opt, /srv, /etc/postfix, /etc/ssl/private)."
+
+maquina.adoptar_fichero:
+  titulo: "Llevar un fichero que ya existe"
+  que: "Crea un programa cuyo fichero es ese. No añadas variables: después, «Ver qué se entregaría» enseña las que ya hay en la máquina y «Adoptar» las mete en la bóveda sin cambiar su valor."
+  cuidado: "No entregues antes de adoptar: el fichero se escribiría solo con lo que tenga la bóveda."
+
+maquina.agente:
+  titulo: "El agente de QEMU"
+  que: "Un pequeño programa dentro de la VM que deja al nodo escribir ficheros en ella sin contraseña ni red. Es lo que usa la bóveda para llegar a una VM."
+  dudas: "Muchas imágenes de Debian y Ubuntu ya lo traen: entonces basta con activarlo en Proxmox y reiniciar la VM."
+
+nodo.conexion:
+  titulo: "La conexión con el nodo"
+  que: "«Conectado» quiere decir que la bóveda tiene permiso para escribir en las máquinas de este nodo. «Sin conectar» quiere decir que aún no: las entregas a sus máquinas fallarán."
+  dudas: "Para conectarlo, ve a «Nodos» y sigue los pasos."
+
+programa.como_se_entrega:
+  titulo: "Cómo se entrega"
+  que: "En qué fichero de la máquina se escriben los secretos, qué se reinicia después y cómo se comprueba que el programa sigue funcionando."

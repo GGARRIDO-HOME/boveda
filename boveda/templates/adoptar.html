@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Adoptar CT {{ ct }}{% endblock %}
+{% block contenido %}
+<h1>Adoptar en el CT {{ ct }}</h1>
+{% if not variables %}<p class="suave">Ninguna variable solo en el CT en el último ensayo.</p>
+{% else %}
+<p>Marca cada variable. Se captura el valor del CT sin enseñarlo, se da de alta en el registro con la huella que
+  ves (calculada con la pimienta: el registro no guarda un hash del valor que se pueda probar fuera) y se referencia en la plantilla.</p>
+<form method="post" action="{{ url_for('adoptar_post', ct=ct) }}" data-confirmar="¿Adoptar las marcadas como secreto?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="tabla"><table><caption class="solo-lector">Variables que solo están en el CT</caption><tr><th scope="col">Variable</th><th scope="col">Programa</th><th scope="col">Qué es</th><th scope="col">Nombre del secreto</th><th scope="col">Modo</th><th scope="col">Huella (con pimienta)</th></tr>
+  {% for v in variables %}<tr><td><code>{{ v.var }}</code></td><td>{{ v.servicio }}</td>
+    <td><select name="accion_{{ v.var }}"><option value="ignorar">dejar</option><option value="secreto">secreto</option><option value="configuracion">configuración</option></select></td>
+    <td><input type="text" name="nombre_{{ v.var }}" value="{{ v.var|lower }}" pattern="[a-z0-9_]+"></td>
+    <td><select name="modo_{{ v.var }}">{% for m in modos %}<option {{ 'selected' if m == 'externa' }}>{{ m }}</option>{% endfor %}</select></td>
+    <td>{% if v.huella %}<code>{{ v.huella }}</code><input type="hidden" name="huella_{{ v.var }}" value="{{ v.huella }}">{% else %}<span class="mal">{{ v.huella_motivo }}</span>{% endif %}</td></tr>{% endfor %}
+  </table></div>
+  <button type="submit">Adoptar</button>
+</form>
+<p class="suave">«Configuración» no se toca en la v1: añade su línea a la plantilla a mano (parche propuesto).</p>
+{% endif %}
+{% endblock %}

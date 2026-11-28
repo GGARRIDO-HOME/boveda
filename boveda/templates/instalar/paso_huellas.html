@@ -1,0 +1,20 @@
+{% if not ver.propio %}
+  <p>El repo de datos es conectado (no lo creó la bóveda): aquí no escribo nada en él. Sus huellas son de otra
+    pimienta, así que las comparaciones (propuestas de agentes y diffs) seguirán apagadas hasta que la bóveda tenga
+    su repo propio.</p>
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit">Entendido: continuar sin tocar el repo</button>
+  </form>
+{% elif ver.hecho %}
+  <p>Las huellas del repo de datos están al día con la pimienta de esta bóveda.</p>
+{% else %}
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <p>Se regenera <code>vault/huellas.json</code> con la pimienta nueva y se confirma en el repo de datos. Hace
+      falta la frase de la identidad para descifrar; <strong>no se guarda</strong>.</p>
+    <label for="frase">Frase de la identidad</label>
+    <input id="frase" type="password" name="frase" autocomplete="off" required>
+    <button type="submit">Regenerar las huellas</button>
+  </form>
+{% endif %}

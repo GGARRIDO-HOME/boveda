@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}Agentes{% endblock %}
+{% block contenido %}
+<h1>Testigos de agente{{ ayuda("agentes.testigos") }}</h1>
+<h2>Testigos</h2>
+<div class="tabla"><table><caption class="solo-lector">Testigos de agentes</caption>
+<thead><tr><th scope="col">Nombre</th><th scope="col">Alcance</th><th scope="col">Creado</th><th scope="col">Estado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for t in testigos %}
+<tr>
+  <td><code>{{ t.nombre }}</code></td>
+  <td>{{ 'leer y proponer' if t.alcance == 'proponer' else 'solo leer' }}</td>
+  <td>{{ t.creado|fecha }}</td>
+  <td>{% if t.revocado %}<span class="etiqueta mal">revocado {{ t.revocado|fecha_texto }}</span>{% elif t.cuarentena %}<span class="etiqueta mal">en cuarentena: {{ t.aciertos }} propuesta(s) con valores del vault</span><div class="aviso grave">Sus propuestas quedan retenidas y no se aprueban. Revócalo si no te fías.</div>{% else %}<span class="etiqueta ok">activo</span>{% endif %}</td>
+  <td>{% if not t.revocado %}
+    <form method="post" action="{{ url_for('agentes_web.testigo_revocar', tid=t.id) }}" class="enlinea" data-confirmar="¿Revocar a {{ t.nombre }}? Deja de poder entrar.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Revocar</button>
+    </form>{% endif %}</td>
+</tr>
+{% else %}
+<tr><td colspan="5" class="suave">Ningún testigo todavía.</td></tr>
+{% endfor %}
+</tbody></table></div>
+<h2>Crear un testigo</h2>
+<form method="post" action="{{ url_for('agentes_web.testigo_crear') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="nombre">Nombre (minúsculas, cifras, _ y -)</label><input id="nombre" type="text" name="nombre" required pattern="[a-z0-9][a-z0-9_-]{0,39}" placeholder="agente-motor">
+  <label for="alcance">Alcance</label>
+  <select id="alcance" name="alcance"><option value="leer">solo leer</option><option value="proponer">leer y proponer</option></select>
+  <p class="suave">El valor del testigo se enseña UNA vez, en la pantalla siguiente. Después solo queda su huella en la bóveda.</p>
+  <button type="submit">Crear testigo</button>
+</form>
+{% endblock %}

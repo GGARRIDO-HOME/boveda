@@ -1,0 +1,52 @@
+[Unit]
+Description=Ayudante con root de la bóveda (solo los verbos de ayudante_protocolo)
+Documentation=https://github.com/GGARRIDO-HOME/boveda/blob/main/docs/INSTALADOR-WEB.md
+Requires=boveda-ayudante.socket
+After=boveda-ayudante.socket
+
+[Service]
+Type=simple
+# Sale del venv verificado (el enlace actual). -I: sin PYTHONPATH ni site de usuario. Sin --prueba: las rutas de
+# root son las de producción, y las variables BOVEDA_AYUDANTE_* se ignoran.
+ExecStart=/opt/boveda/actual/venv/bin/python -I -B -m boveda.ayudante
+Environment=PIP_NO_CACHE_DIR=1
+UMask=0077
+
+# Endurecido (docs/INSTALADOR-WEB.md §2). Sin red: lo que se descarga lo baja la web, no el ayudante.
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+ProtectSystem=strict
+# Solo lo que escriben sus verbos: la configuración, las versiones, el estado, la unidad de la web (instalar.sh
+# la reescribe si cambia) y el registro de auditoría (que instalar.sh crea antes).
+ReadWritePaths=/etc/boveda /opt/boveda /var/lib/boveda /etc/systemd/system -/var/log/boveda-ayudante.jsonl
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+LimitCORE=0
+TimeoutStopSec=20
+# Capacidades: solo las que usan sus verbos. CAP_CHOWN (chown -R de VERIFICADO y fuente/), CAP_DAC_OVERRIDE (mover y
+# borrar en árboles de root) y CAP_FOWNER (chmod sobre lo que es de root). Sin CAP_SYS_ADMIN, CAP_NET_*, CAP_SETUID,
+# CAP_SYS_PTRACE ni CAP_SYS_MODULE. Qué NO contiene, y por qué:
+#  - SystemCallFilter: no se pone. instalar.sh llama a git, pip, tailscale y systemctl; un filtro sin probar en un
+#    systemd real rompería los verbos. Lo que sí se fija es la arquitectura (SystemCallArchitectures=native).
+#  - MemoryDenyWriteExecute: no se pone; CPython y las bibliotecas de cifrado pueden necesitar páginas W+X.
+#  - Escritura en /etc/systemd/system (ReadWritePaths): hace falta para que instalar.sh cambie la unidad de la web.
+#    Quien escape del ayudante puede instalar una unidad que corra como root. El endurecimiento limita la superficie,
+#    no la confianza: el ayudante es root, y por eso sus verbos son una lista cerrada (docs/INSTALADOR-WEB.md §2).
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

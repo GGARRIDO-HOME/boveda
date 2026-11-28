@@ -1,0 +1,217 @@
+# API de agentes (`/api/agente/v1/`)
+
+Para el MCP del orquestador de agentes. El agente **lee** y **propone**; el dueño
+**aprueba**, **ensaya** y **confirma**. Un agente nunca aplica nada.
+
+## Autenticación
+
+- Un **testigo** por agente, en la cabecera `Authorization: Bearer bvda_…`. Solo esa cabecera.
+- La API **no lee cookies**, no usa CSRF ni sesiones. Una petición con la cookie de una persona
+  desbloqueada y sin testigo recibe `401`. Un testigo en la query (`?testigo=`) o en otra cabecera
+  tampoco vale.
+- Un testigo **no desbloquea nada** y no llega nunca a la identidad age: la API no toca la frase, ni
+  la identidad, ni el descifrado.
+- Por el listener de personas (loopback, tras `tailscale serve`) sigue el login de Tailscale
+  (`BOVEDA_LOGINS`), igual que en la web: sin él, `403`.
+- Por el **canal de agentes** (abajo) no hay login de persona: el nodo se identifica por su etiqueta.
+- Los testigos se crean y revocan **desde la web** (`/agentes`), con la sesión desbloqueada y CSRF.
+  El valor se enseña **una vez**. En disco solo queda su SHA-256 (`estado/agentes.json`, 0600).
+- Límite: **60 peticiones por minuto y por testigo** (`429` al pasarse). Es en memoria, por proceso.
+
+## Alcances
+
+| Alcance | Puede |
+|---|---|
+| `leer` | todos los `GET` |
+| `proponer` | lo anterior y `POST /propuestas` |
+
+Un `POST` con un testigo `leer` recibe `403`. Un testigo revocado, `401`.
+
+## Identificadores
+
+Las respuestas usan **refs opacas**: `s_<16 hex>` para secretos y `p_<16 hex>` para programas. Son un
+HMAC-SHA256 del nombre con una clave de la bóveda (`estado/agentes-clave`, fuera del repo de datos).
+No se derivan del valor. Las respuestas traen también el **nombre** del secreto o del programa, que
+la web ya enseña a cualquiera de la tailnet; el valor, la huella y la longitud **nunca**.
+
+Ninguna respuesta lleva un valor, una huella (`sha256`, HMAC o pimienta), una longitud de valor ni
+nada derivado del valor. La prueba `tests/test_api_agentes.py` recorre todas las rutas registradas
+con valores trampa y lo comprueba.
+
+## Lectura (`leer`)
+
+| Método y ruta | Devuelve |
+|---|---|
+| `GET /salud` | contrato, modo, si el motor está anclado, contadores, última verificación (`cuando`, `ok`) |
+| `GET /secretos` | lista: `ref`, `nombre`, `seccion`, `modo`, refs de sus programas |
+| `GET /secretos/<ref>` | detalle: lo anterior, `creado`, `rotado`, `usos` |
+| `GET /secretos/<ref>/donde` | dónde se usa: programa (ref), CT, variable o destino, formato, fichero |
+| `GET /programas` | lista: `ref`, `servicio`, `ct`, `ruta` del .env, `mundo`, `reinicio` |
+| `GET /programas/<ref>` | detalle, con `asignaciones` (variable → ref de secreto) y `configuracion` (solo nombres) |
+| `GET /propuestas` | las propuestas **de este testigo**: id, tipo, estado, `hash` |
+| `GET /propuestas/<id>` | una propuesta de este testigo: `{id, tipo, estado, creada, hash}`. Sin `datos` ni `motivo`: el agente sabe lo que envió, y así una retenida no se distingue de una normal |
+
+## Propuesta (`proponer`)
+
+`POST /propuestas` con `{"tipo": …, "datos": {…}, "motivo": "una línea, hasta 300"}`. Responde `201`
+con `{id, tipo, estado: "pendiente", hash}`. El detalle y la lista no devuelven `datos` ni `motivo`; `estado` sale `pendiente` también para las retenidas. Cuerpo, `datos` y `motivo` solo admiten los campos
+listados; cualquier otro campo, `400`.
+
+| `tipo` | `datos` | Notas |
+|---|---|---|
+| `programa` | `servicio`, `ct`, `ruta`, `unidad`?, `mundo`?, `variables` (nombres) | un programa nuevo |
+| `asignacion` | `programa` (ref), `variable`, y **`secreto` (ref) o `nuevo: {nombre, modo}`** | `nuevo` no lleva valor: el dueño lo pone o lo genera al aprobar |
+| `destino` | `programa` (ref), `secreto` (ref), `formato`, `fichero`, `clave`?, `seccion`?, `dentro`?, `modo`?, `dueno`? | las mismas reglas que el formulario de destinos |
+| `rotacion` | `secreto` (ref) | solo para secretos con modo `interna` o `externa`; la rotación se hace en su pantalla |
+
+Una propuesta **no puede llevar un valor del vault**, pero el agente no lo sabe por la respuesta. Una propuesta
+bien formada da **siempre el mismo `201`** (mismo código, cabeceras y forma del cuerpo), lleve o no un valor. Si lo
+lleva, cada cadena que es un valor se sustituye por un marcador de **igual número de bytes** (un carácter de
+control que la API no admite en la entrada, así que nunca es texto del agente), **antes de guardar nada**. La
+propuesta queda con `retenida: 1` y el mismo estado `pendiente`: la API no la distingue. Quien la ve (el dueño)
+la ve marcada como sospechosa, con los campos que llevan marcador, y no puede aprobarla.
+
+El camino con valor y el sin valor hacen **lo mismo en disco**: una línea de auditoría (`propuesta-con-valor` o
+`propuesta-sin-valor`, de la misma longitud) y una sola escritura del almacén, con los contadores del testigo. Eso
+lo prueba `tests/test_ronda2_agentes.py` midiendo escrituras.
+
+El hash de la propuesta es un HMAC con la clave de la bóveda **y el identificador de la propuesta**: no se puede
+recalcular fuera, y dos propuestas iguales no tienen el mismo hash.
+
+Cada intento cuenta. Al llegar a `BOVEDA_AGENTES_ACIERTOS` (3 por defecto) el testigo entra en **cuarentena
+silenciosa**: **no se revoca** y **ninguna respuesta cambia**. A partir de ahí, todo lo que proponga queda
+retenido sin que la API lo distinga; sus propuestas no se aprueban, y el dueño ve el testigo marcado en `/agentes`
+(«en cuarentena: N propuestas con valores del vault») y decide si lo revoca. Así la secuencia de respuestas de un
+agente que acierta tres veces es la de uno que no acierta (`tests/test_confirmacion_api.py`).
+
+Techo diario: `BOVEDA_AGENTES_TECHO_DIA` (200 por defecto) propuestas por testigo y día (UTC), con o sin valor. Al
+llegar, `429` con el mismo cuerpo para todos, sin mirar los datos. El día siguiente vuelve a contar desde cero.
+
+El tope de pendientes (100) es **por testigo**; un intento cuenta aunque el tope lo rechace. Sin pimienta de
+huellas no se puede comprobar, y entonces `503`. La respuesta de forma (`400`) no depende del valor.
+
+## Máquinas prohibidas
+
+La lista **no está en el código**: sale de la configuración de la bóveda, `BOVEDA_AGENTES_PROHIBIDOS`
+(guests numéricos o nombres de nodo, separados por coma; ver `empaquetado/boveda.env.ejemplo`).
+Cada instalación pone las suyas. Se suman, siempre, los CT de los programas con `mundo: desarrollo` del
+registro.
+
+| Situación | Efecto |
+|---|---|
+| Sin `BOVEDA_AGENTES_PROHIBIDOS` | **Falla cerrado**: propuestas de programa, asignación y destino dan `503` con el motivo. Las rotaciones no usan máquina y siguen |
+| Definida y vacía | Ninguna máquina fija. Las de `mundo: desarrollo` siguen prohibidas |
+| Con valores (p. ej. `210,250`) | Esas, más las de desarrollo |
+
+Un token que no sea guest numérico (1 a 6 cifras) ni nombre de nodo (minúsculas, cifras y guion)
+impide arrancar la bóveda.
+
+Un nodo de la lista se resuelve con la `topologia` de `boveda.yaml` (qué guest vive en qué nodo), no con el
+registro. Si la lista tiene nodos y no se sabe en qué nodo vive un guest, o no se puede leer `boveda.yaml`,
+`503`: falla cerrado.
+
+Una propuesta que apunte a una máquina prohibida da `403` al proponer. Lo prohibido se mira otra vez al
+ensayar y al aplicar: si el registro cambia después de aprobar, la propuesta no pasa.
+
+**Decisión:** lo prohibido aplica a lo que viene de una propuesta. Los destinos y programas que el dueño
+crea directamente en la web siguen su flujo normal.
+
+## Ciclo de una propuesta (el dueño, en la web)
+
+```
+pendiente --aprobar (el hash que ve)--> aprobada --ensayar--> ensayo mostrado --confirmar--> aplicada
+    |                                      |
+    +--rechazar--> rechazada               +-- si cambia el hash o la huella del estado: pendiente otra vez
+```
+
+- **Aprobar** exige el `hash` exacto de la pantalla. Fija el hash y la huella del estado de la bóveda
+  (mapa, plantillas, vault, HEAD del motor).
+- **Ensayar** vuelve a comprobar la aprobación y la máquina de destino. Un destino de formato se
+  ensaya contra el fichero real, en solo lectura.
+- **Aplicar** usa el pendiente de ese ensayo, con la sesión del dueño. Si el estado cambió desde el
+  ensayo, `409`. Un pendiente de otra propuesta, `409`.
+- Una **rotación** no tiene ensayo aquí: el dueño la hace en la pantalla del secreto y **la marca como hecha**
+  (`/propuestas/<id>/cerrar`). Es un cierre a mano, no una aplicación de la bóveda: la rotación queda
+  registrada en la auditoría, pero no en el diario de operaciones.
+
+## Errores
+
+| Código | Cuándo | Cuerpo |
+|---|---|---|
+| 400 | campos de más o malos, valor en la propuesta, motivo largo | `{"error": …}` sin eco de la entrada |
+| 401 | sin testigo, testigo inventado o revocado, cookie sin testigo | con `WWW-Authenticate: Bearer` |
+| 403 | alcance insuficiente, máquina prohibida | |
+| 404 | ref o propuesta inexistente (o de otro testigo) | |
+| 405 | método no permitido | JSON |
+| 409 | bóveda en solo lectura | |
+| 429 | más de 60 peticiones por minuto | |
+| 503 | sin pimienta de huellas, o sin `BOVEDA_AGENTES_PROHIBIDOS` (propuestas de máquina) | motivo en el mensaje |
+
+## Auditoría
+
+Cada petición de la API queda en `auditoria.jsonl` con `accion: api-agente`, `quien: agente:<nombre>`
+(o `sin-testigo`), método, **ruta de la plantilla** (no los valores de la URL), código y el id del
+testigo. Las altas, revocaciones, aprobaciones, ensayos y aplicaciones quedan con su acción propia
+(`testigo-crear`, `propuesta-aprobar`, `propuesta-aplicar`…).
+
+## Ejemplo
+
+```bash
+curl -s -H "Authorization: Bearer $BOVEDA_TESTIGO" https://<bóveda>/api/agente/v1/salud
+curl -s -H "Authorization: Bearer $BOVEDA_TESTIGO" -H 'Content-Type: application/json' \
+  -d '{"tipo":"rotacion","motivo":"caduca en mayo","datos":{"secreto":"s_0123456789abcdef"}}' \
+  https://<bóveda>/api/agente/v1/propuestas
+```
+
+(`$BOVEDA_TESTIGO` lo pone el agente desde su entorno; el token nunca va en la URL ni en un log.)
+
+## Lo que no hace
+
+- No aplica, no rota, no lee valores, no revela huellas.
+- No tiene `DELETE`, ni `PUT`, ni edición de propuestas: si cambia, se propone otra.
+- No ve las propuestas de otros testigos.
+
+## Canal de agentes: cómo entra el orquestador
+
+El orquestador es un **nodo etiquetado** de la tailnet (`tag:agentes`), no una persona. Por eso no entra por la web
+de personas, que exige el login de Tailscale. Entra por un **segundo listener**, que solo sirve esta API.
+
+**Decisión (paso 8, arreglo 4). Por qué así y no de otra forma:**
+
+- `tailscale serve` le da a la web la IP del cliente igual a `127.0.0.1`, y de un nodo etiquetado solo
+  quedan cabeceras, sin login. Identificarlo por cabecera sería confiar en algo que el cliente puede
+  mandar. Por eso el canal escucha **directamente en una IP de la tailnet** (sin `serve`): la IP que
+  llega es la del nodo, y `tailscale whois` la resuelve con las claves de la tailnet.
+- Un listener aparte, con **su propio puerto**, que solo acepta `/api/agente/`: cualquier otra ruta
+  responde `404` antes de llegar a la aplicación. Un nodo de agente no ve ninguna ruta de personas.
+- Un nodo sin etiqueta de agente (incluido el portátil de una persona) recibe `403` aunque lleve testigo.
+  Y sin testigo, `401`. Dos llaves: el nodo y el testigo.
+- Una cabecera **no** puede abrir el canal: la marca de canal la pone el envoltorio WSGI en el entorno
+  de la petición, y una cabecera HTTP no puede crear esa clave.
+
+**Configuración** (apagada por defecto; falla cerrado):
+
+| Variable | Qué | Ejemplo |
+|---|---|---|
+| `BOVEDA_AGENTES_NODOS` | etiquetas de Tailscale de los nodos de agente, separadas por coma (p. ej. `tag:agentes`) | — |
+| `BOVEDA_AGENTES_ESCUCHA` | IP de la **tailnet** y puerto del canal | `100.64.1.2:8472` |
+
+- Sin `BOVEDA_AGENTES_NODOS`, el canal no se abre. Una de las dos sin la otra es error de arranque.
+- La IP tiene que ser de la tailnet (`100.64.0.0/10` o `fd7a:115c:a1e0::/48`). Loopback o de la LAN, no arranca.
+- Solo producción. El puerto no puede ser el de la web (`BOVEDA_PUERTO`).
+- Sin `tailscale whois` que funcione para el usuario de la web, el canal rechaza **todo** (`403`):
+  falla cerrado. Es un requisito del despliegue, no de la app.
+
+**Cómo se reconoce un nodo:** `tailscale whois --json <IP del que llama>`, y su `Node.Tags` tiene que
+contener una de las etiquetas de `BOVEDA_AGENTES_NODOS`. El acierto se guarda un minuto; un fallo, no.
+
+**Lo que tiene que hacer la ACL de Tailscale** (la aplica el dueño, no la app): dar `tag:agentes` acceso
+**solo** al puerto `8472` de la bóveda, y no dar a las personas ese puerto. La ACL de Tailscale no filtra
+por ruta HTTP: por eso el filtrado por ruta lo hace la app, y la ACL solo limita el puerto.
+
+**Transporte:** HTTP plano, pero dentro del túnel de Tailscale (WireGuard, cifrado y con las claves de
+cada nodo). El listener de personas sigue en HTTPS, detrás de `tailscale serve`.
+
+**Pruebas:** `tests/test_canal_agentes.py`. Un nodo de agente no llega a ninguna ruta de personas;
+una persona sin testigo no llega a la API; una cabecera falsificada no abre el canal.
+

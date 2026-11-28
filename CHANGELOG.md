@@ -1,0 +1,760 @@
+# Cambios
+
+## 0.5.3
+Seguridad: no
+
+Menos pasos y sin jerga (petición del dueño del 2026-11-27: «lo que queremos es fluidez»). No cambia la orden del
+nodo: no hace falta volver a pegar el bloque.
+
+- **La versión elegida en «Versiones» queda aceptada.** Elegir la etiqueta firmada y escribirla para confirmar ya es la
+  aceptación: tras el reinicio no se pide la frase otra vez. Solo se acepta ese commit exacto, verificado, y solo la
+  versión: la configuración de los datos sigue con lo que aceptaste.
+- **Lo que hay que revisar, al desbloquear y con la misma frase.** Una versión instalada desde la consola, o la
+  configuración del repo de datos (`.sops.yaml`, `ops/`, hooks) cambiada fuera de la web, se enseña en la página de
+  desbloqueo, en palabras normales, con una casilla «Lo he revisado». Sin marcarla, se abre en solo lectura, como
+  antes. Ya no hay que ir a Salud y escribir la frase dos veces.
+- **Aviso de versión nueva** en la página de desbloqueo, y búsqueda de etiquetas en segundo plano al desbloquear (como
+  mucho cada 6 h; mientras el repo sea privado, no encuentra nada).
+- **El bloque del nodo sale del código instalado** (`/opt/boveda/actual/fuente`), no de un clon en `/root/boveda`:
+  coincide siempre con la versión de la bóveda y no hace falta traer etiquetas a mano en la consola.
+- Sin «motor», «anclar» ni «HEAD» en la web: «versión aceptada», «datos aceptados», «solo lectura hasta que lo revises».
+- **Repo público** (decisión del dueño del 2026-11-27): el código se publica en un repo nuevo, con un primer commit
+  limpio. Las guías descargan con `git clone` sin cuenta; `gh` solo hace falta para conectar un repo de datos
+  privado. La CI corre en los runners de GitHub, no en una máquina propia. Los ejemplos usan nombres genéricos de
+  nodos (`nodo1`, `nodo2`, `nodo5`).
+
+## 0.5.2
+Seguridad: no
+
+Arreglos de la prueba real de la 0.5 en nodo5 (2026-11-26). **Cambia la orden del nodo: tras actualizar, pega el bloque
+del nodo una vez más en cada nodo.**
+
+- **Escribir en una VM no funcionaba.** El guion de escribir (unos 5.000 caracteres) iba como argumento de `qm guest
+  exec`, y el agente de QEMU falla con un argumento así («QEMU guest agent is not running») y se queda colgado un
+  rato. Ahora, en una VM, el guion va por stdin delante del valor, con un arranque corto que lee exactamente sus bytes
+  y no ejecuta nada si llegan cortados. Leer y buscar ya funcionaban (sus guiones son cortos), y también van así.
+- **El motivo del fallo, no solo el código.** Un error de la orden del nodo dice qué pasó («qm guest exec falló
+  (¿agente parado?)», «rechazada: ruta no permitida») en vez de solo «código 4».
+- «Buscar ficheros con secretos» ya no ofrece para adoptar las copias que deja la propia bóveda al entregar
+  (`RUTA.bak-AAAAMMDD-HHMMSS`).
+
+## 0.5.1
+Seguridad: no
+
+La lista de Secretos y Revelar, con lo que se toma del «Baúl de Claves» (plan § 11, decisión D12 del dueño del
+2026-11-26: I1 a I5 en esta versión). No toca el motor ni la orden forzada: no hace falta volver a pegar el bloque
+del nodo.
+
+- **Buscar en todo (I1).** «Buscar» mira el nombre, los programas, las máquinas de los destinos (número, nombre o el
+  nombre del inventario del nodo), las variables, la nota y el panel, sin distinguir mayúsculas ni tildes; con varias
+  palabras, tienen que estar todas. Nunca mira los valores. Con JS, la tabla se filtra mientras escribes y
+  `Alt+B` lleva al buscador; sin JS, «Filtrar» hace lo mismo.
+- **Accesos rápidos con contador (I2)**, encima de la tabla: Todos, De programas, De infraestructura, Falta en la
+  bóveda, Sin destinos y Sin cambiar hace más de un año (o sin fecha). Son enlaces: funcionan sin JS. «Más filtros»
+  queda para «Cómo se cambia» y «Programa».
+- **«Copiar» en Revelar (I3).** Copia el valor al portapapeles. A los 30 s el valor sale de la página y la bóveda
+  intenta vaciar el portapapeles; la página avisa de que el historial del portapapeles (Win+V) puede guardar una
+  copia. El valor no va en ningún atributo. Sin JS, la página es como antes.
+- **Una lista que se lee sin abrir cada ficha (I4):** «Cómo se cambia» con su nombre, la nota bajo el nombre, la
+  columna «Último cambio» («sin fecha» si no la hay) y las cabeceras Nombre, Último cambio y En la bóveda ordenan la
+  tabla.
+- **Revelar, accesible.** «30 s más» alarga el tiempo; el valor se puede enfocar con el teclado (queda seleccionado
+  para Ctrl+C); se anuncia «Quedan 10 segundos» y «El valor ya no se enseña»; si el navegador repone la página al
+  volver con «Atrás», el valor se quita. El título dice «Valor de …».
+- **Nombre propuesto sin el prefijo repetido (I5).** En el programa `prueba`, la variable `PRUEBA_TOKEN` propone
+  `prueba_token`, no `prueba_prueba_token`. Si ese nombre ya existe o choca con otra variable del mismo formulario,
+  se queda el largo. Los nombres que ya existen no cambian. Un nombre que ya está en el vault sin estar en el mapa
+  (propuesto o escrito a mano) se rechaza en vez de pisar su valor, y Nuevo programa rechaza dos variables que darían
+  el mismo secreto antes de escribir nada.
+- «Sin cambiar hace más de un año» no cuenta los que no se cambian nunca (`no_rotar`), y cada fila dice por qué está
+  ahí («hace más de un año», «sin fecha» o «fecha no válida»). En tablet, la columna «Tipo» se oculta para que quepa
+  la tabla.
+
+## 0.5.0
+Seguridad: sí
+
+Cambia lo que la bóveda puede pedir a un nodo: tras actualizar, pega el bloque del nodo una vez más en cada nodo.
+
+La bóveda llega a todo un nodo de Proxmox, VM incluidas, y puede llevar lo que ya tienes. Decisiones del dueño
+(2026-11-26): todos los CT y VM menos los excluidos, carpetas `/opt`, `/srv`, `/etc/postfix` y `/etc/ssl/private`,
+VM por el agente de QEMU y adoptar cualquier fichero de esas carpetas.
+
+- **Todos los CT y VM del nodo menos los excluidos.** Antes, la orden del nodo tenía una lista fija de CT y un CT
+  nuevo obligaba a volver a pegar el bloque. Ahora vale cualquiera de ese nodo menos la propia bóveda (y los que
+  excluyas con `--excluir`). El nodo comprueba en cada operación que el guest es suyo.
+- **VM por el agente de QEMU** (`qm guest exec`), probado en nodo5: el nodo decide si un guest es CT o VM, con
+  `timeout` dentro de la VM (el `--timeout` de qm deja el proceso vivo). La página de una VM sin agente dice cómo
+  ponerlo.
+- **La portada enseña todos los CT y VM** de cada nodo conectado, también los que aún no tienen programas, con su
+  nombre, si están apagados y si a una VM le falta el agente (verbo `inventario`; se actualiza al conectar y con
+  «Comprobar»).
+- **Buscar y llevar lo que ya hay**: en una máquina, «Buscar ficheros con secretos» (solo nombres, tamaño y fecha) →
+  «Crear un programa con este fichero» → «Adoptar». Adoptar funciona con un nodo conectado (antes el nodo rechazaba
+  `pct exec … sh -s`) y también en VM.
+- **«Rotar» ya no queda bloqueado con un nodo conectado**: la búsqueda de copias va por el nodo (`huellas_copias`).
+  Ningún contenido sale del nodo: la bóveda manda huellas y el nodo contesta dónde casan. Ahora busca valores enteros
+  (no subcadenas) y mira las carpetas permitidas más `/var/www`.
+- **Arreglado:** con un nodo conectado, un programa en una máquina con nombre de `boveda.yaml` no se podía entregar.
+  Ahora va por ssh o en local, como sin nodos.
+- **Instalación en el nodo:** `--ct todos --excluir N,M` y las cuatro carpetas por defecto. Tras actualizar a la 0.5,
+  pega el bloque del nodo una vez más (página «Nodos»).
+
+Lo que falta: los k3s (0.6); la captura `docker_json`/`docker_php` (dentro de un contenedor) aún solo por ssh.
+
+## 0.4.16
+Seguridad: no
+
+Tercera y última parte de la web más limpia: el móvil, la Actividad y lo que quedaba de jerga. No se ha quitado
+ninguna función.
+
+- **Actividad, por días**: una sola lista con el diario de operaciones y lo hecho en la web, agrupada en «Hoy»,
+  «Ayer» y fechas, con el nombre de cada acción para las personas («Abrió la bóveda», «Entregó a una máquina») y su
+  código al lado. Se filtra por texto y por tipo (Todo, Operaciones, Uso de la web). Las páginas vistas ya no lo
+  tapan todo: salen solo si se piden. Los pasos de una operación llevan el nombre de la que se abrió. «Ver más
+  antiguas» lee más.
+- **Fechas legibles** («25 nov 2026, 22:28») en Actividad, Salud, la historia de un secreto, Agentes, Propuestas,
+  passkeys y la página de cada máquina. El navegador las pasa a la hora de quien mira.
+- **Tablas en el móvil como tarjetas**: cada fila es una tarjeta con el nombre de cada dato. Sin JavaScript, la
+  tabla se desplaza de lado como antes.
+- **Accesibilidad**: todas las tablas tienen título para lectores de pantalla y cabeceras con su ámbito; los avisos
+  que salen tras una acción se anuncian (error o hecho); el buscador y las casillas tienen 44 px en pantallas táctiles.
+- **Sin jerga de git**: en Guardar ya no sale «commit» («Guardar los cambios», «Subir a la copia remota»); en Salud,
+  «Comprobar los destinos ahora».
+- **Secretos**: solo «Buscar» a la vista; el resto de filtros, en «Más filtros» (abierto si hay alguno puesto), y
+  «Quitar filtros».
+
+## 0.4.15
+Seguridad: no
+
+Segunda parte de la web más limpia: se navega como está montado de verdad, nodo → máquina → programas → secretos. No
+se ha quitado ninguna función.
+
+- **La portada es «Infraestructura»**: cada nodo de Proxmox, sus máquinas (CT o VM) y los programas de cada una, con
+  el estado del último ensayo («Al día», «Cambios sin entregar», «Sin ensayar»). Arriba, una línea dice si hay algo
+  que revisar (el detalle sigue en Salud). Entrar y desbloquear llevan aquí.
+- **Página de cada nodo** (`/nodos/<nodo>`): su conexión, «Comprobar», «Enviar configuración» y sus máquinas.
+- **Página de cada máquina** (`/maquinas/<destino>`): sus programas y secretos, «Ver qué se entregaría» (todo lo de la
+  máquina de una vez), «Añadir programa aquí» y, en un CT, «Adoptar lo que ya hay».
+- **Menú de cuatro entradas y «Más»**: Infraestructura, Secretos, Salud y Actividad; Programas, Nodos, Propuestas,
+  Agentes, Adoptar, Versiones y Guardar, en «Más». En el móvil el menú va en su propia línea.
+- **Migas de pan** en programa, máquina, nodo y secreto (Infraestructura › nodo › máquina › programa).
+- **La página de un programa** empieza por dónde está y el último ensayo; «Cómo se entrega» (fichero, reinicio,
+  prueba) queda plegado.
+- **Arreglado:** un programa en una máquina con nombre de `boveda.yaml` (`ct: web1`, docs/MAQUINAS.md) no salía en
+  ninguna lista y el motor no cargaba el registro. Ahora vale y sigue la regla de un programa principal por destino.
+
+- **Arreglado:** justo después de «Entregar», la máquina seguía saliendo con «cambios sin entregar» (en Salud
+  también). Ahora sale «Entregado» hasta el siguiente ensayo, y «Volver» lleva a la máquina.
+
+Lo que falta: un CT sin programas no sale (la bóveda no sabe que existe hasta la 0.5, con el verbo para listar los
+guest de un nodo); con un nodo conectado, entregar a una máquina con nombre aún no va (la orden forzada solo sirve
+CT: 0.5); y los k3s aún no existen.
+
+## 0.4.14
+Seguridad: no
+
+Primera parte de la web más limpia (la navegación por nodos y máquinas llega en la 0.4.15). No se ha quitado ninguna
+función.
+
+- **Botones «i» con su explicación.** Junto a cada opción que no se entiende a la primera sale un «i» que abre una
+  ventana con qué es, qué elegir si dudas y qué pasa si te equivocas. Los párrafos largos de Nodos, Nuevo programa,
+  Programa, Secreto, Rotar, Salud, Versiones, Testigos y Propuestas han pasado ahí. Todas juntas, en «Ayuda» (al pie de
+  cada página, y adonde lleva el «i» si el navegador no tiene JavaScript). Los textos están en `boveda/ayudas.yaml`.
+- **Nombres en vez de valores internos**: «docker compose» y «Nada (lo reinicio yo)» en vez de `compose` y `ninguno`;
+  «De programas» y «De infraestructura» en vez de `services` e `infrastructure`; los modos y los alfabetos con su
+  explicación. Lo que se envía al servidor no cambia.
+- **Una acción principal por página.** En un secreto, «Rotar» y «Cambiar valor» arriba; «Revelar» y «Retirar» en «Más
+  acciones». Los botones que borran o quitan (Retirar, Quitar, Marcar resuelta, Aceptar este motor) son rojos.
+- **Salud dice en una línea si todo está en orden**; el detalle se abre solo cuando algo falla.
+- **«¿Seguro?» propio** en vez del aviso del navegador, con «No, volver» elegido de entrada.
+- **Arreglado:** en la página de un programa, una variable de configuración (sin secreto) salía con el primer secreto
+  elegido en «Asignar»: un clic lo asignaba. Ahora sale «— elige un secreto —».
+- **Arreglado:** «Cambiar valor» limitaba la longitud a 128 y ofrecía dos alfabetos; el servidor acepta 16 a 256 y
+  cuatro. Ahora usa el mismo bloque que el alta.
+- **«Nuevo programa» obliga a elegir qué reiniciar**: antes salía «Nada» marcado y un programa podía quedarse con el
+  `.env` viejo sin que nadie lo decidiera.
+- Accesibilidad: enlace «Saltar al contenido», menú con nombre y la página actual marcada, foco visible, bordes de los
+  campos con contraste suficiente, tablas con encabezados para lectores de pantalla y botones más grandes en el móvil.
+- Capturas de la guía (10 a 16) rehechas.
+
+## 0.4.13
+Seguridad: no
+
+- **Arreglado:** retirar el último programa daba 400 «El registro no quedaría válido: el mapa no tiene sección
+  `despliegues`». Retirarlo deja `despliegues: {}`, que es un registro sin programas, no uno roto
+  (`boveda/despliegues.py`). Lo mismo valía para la configuración del nodo, que ahora sale sin CT en ese caso. Una
+  sección que falta o que no es un diccionario sigue fallando.
+- **Arreglado:** «Nuevo programa» en un CT que ya tiene programa dejaba dos principales en el mismo CT, y el registro
+  dejaba de cargar (el ensayo fallaba sin explicar por qué). Ahora se comprueba antes de escribir nada y la web dice
+  qué hacer: retirar el otro programa o usar otro CT. También se niega un programa nuevo que escribiría el mismo
+  fichero que otro.
+- En la página del programa, «Añadir una variable con un secreto nuevo» ya no exige el nombre del secreto: vacío, se
+  usa `programa_variable` en minúsculas, como en «Nuevo programa».
+
+## 0.4.12
+Seguridad: sí
+
+- **Arreglado:** el primer ensayo de un programa recién creado fallaba («No se puede leer o escribir el fichero en el
+  CT», con «? ?»). El nodo solo deja tocar las rutas de su configuración firmada, y esa configuración se le mandaba al
+  conectar o al «Entregar», nunca en un ensayo. Ahora el ensayo se la manda **solo si el registro cambió** desde la
+  última enviada (`conectores/elegir.py`, modo `si-cambia`; lo último enviado, sin serie, en
+  `nodos-config-enviada.json` del estado). Es la misma configuración que mandaría «Entregar», firmada y anotada en la
+  auditoría: el ensayo no abre nada que el registro no diga ya. Por eso «Seguridad: sí».
+- Un ensayo sin resultado enseña el motivo que da el motor (su última línea, sin valores) en vez de un texto genérico.
+
+## 0.4.11
+Seguridad: no
+
+- **«Nuevo programa» en un solo formulario**: dónde (nombre, CT y fichero, con `/opt/NOMBRE/.env` por defecto), qué
+  reiniciar (nada, docker compose o systemd, explicados) y sus variables secretas, una fila cada una: generar un valor,
+  pegar el que tienes o usar un secreto que ya está en la bóveda. «Crear» guarda todo y enseña directamente qué se
+  entregaría; lo siguiente es «Entregar». Antes eran cuatro idas y vueltas de ensayar y aplicar.
+- **La página del programa, por uso**: arriba «Ensayar entrega» y las variables; lo demás (datos, valores de
+  configuración, otros formatos, mover y retirar) plegado en «Más opciones». No se ha quitado nada.
+- El ensayo de la entrega dice en palabras qué pasará («El fichero aún no existe en el CT: se creará»…).
+- Guía de Proxmox: el primer secreto son tres pasos, con capturas nuevas.
+
+## 0.4.10
+Seguridad: no
+
+- **Arreglado:** «Conectar» en «Nodos» fallaba en una bóveda recién creada con «el mapa no tiene sección
+  `despliegues`» (y una traza en la web). Un repo nuevo no tiene esa sección hasta el primer programa: ahora la
+  configuración del nodo sale sin CT (`conectores/operaciones.py`, `construir`). Una sección que está pero no vale
+  sigue fallando, ahora con un mensaje en vez de una traza (`conectores/elegir.py`).
+
+## 0.4.9
+Seguridad: sí
+
+- **Conectar un nodo es un botón.** Al pegar el bloque en la Shell del nodo, el nodo deja en el CT de la bóveda su
+  nombre, la IP con la que la ve y su clave de servidor, leída por él mismo como root (`arranque-proxmox.sh`,
+  `ct_oferta`). En «Nodos» sale en «Listos para conectar»: «Conectar» lo guarda, comprueba que contesta y le manda su
+  configuración firmada. Ya no hay que escribir nombre e IP ni copiar la huella (sigue estando «Conéctalo a mano»).
+- El bloque del nodo ya no pregunta la huella del firmante (`--si`): la clave del autor va escrita en el propio
+  bloque. Sin el aviso largo de git («detached HEAD») al clonar.
+- Guía de Proxmox: el nodo son dos pasos (pegar el bloque y «Conectar»), con capturas nuevas
+  (`docs/instalar/capturas_uso.py`).
+
+## 0.4.8
+Seguridad: sí
+
+- **Página «Nodos»** (`boveda/nodos_web.py`): conecta la bóveda con un nodo de Proxmox desde la web, con la bóveda
+  desbloqueada. Enseña el bloque para la Shell del nodo, pide nombre e IP, trae la clave de servidor del nodo
+  (`ssh-keyscan`) y solo la guarda si la persona confirma que su huella es la que imprimió el nodo. Después,
+  «Comprobar» (solo lectura) y «Enviar configuración» (firmada). La web nunca pide la contraseña de root del nodo.
+- **Las entregas a los CT van por la orden forzada del nodo** cuando hay nodos conectados
+  (`boveda/conectores/elegir.py`). Hasta ahora el motor usaba siempre `ssh nodo pct exec`, que un nodo preparado con
+  `arranque-proxmox.sh --solo-nodo` rechaza. Sin nodos conectados, sigue el transporte de antes.
+- **La configuración firmada llega sola**: antes de la primera operación en cada nodo, si la bóveda está
+  desbloqueada, el motor firma y manda la configuración que sale del registro de ese momento. Un programa declarado
+  en la web llega al nodo sin un paso a mano.
+- Con un solo nodo conectado y sin `topologia` en `boveda.yaml`, los CT viven en ese nodo (`motor/datos.py`).
+- Guía de Proxmox: los pasos 10 a 12 son ahora la página «Nodos».
+- Revisión de seguridad antes de la versión:
+  - El bloque del nodo lleva escrita la clave del autor y ya no la lee del código copiado del CT. Antes, un bundle
+    con su propio firmante habría pasado `verify-tag`.
+  - Para conectar, la persona pega la huella que imprimió el nodo y la bóveda la compara; al reconectar un nodo,
+    avisa de que cambia su clave.
+  - La configuración firmada solo se manda al **aplicar** (o con «Enviar configuración»), nunca en un ensayo, y
+    queda en la auditoría con su huella.
+
+## 0.4.7
+Seguridad: no
+
+- **El paso del nodo, en un solo bloque** (`docs/instalar/proxmox.md`, paso 11): copia el código del CT a una carpeta
+  temporal, comprueba la firma en el nodo, prepara el nodo y borra la carpeta. Ya no queda un clon del repo en el
+  nodo ni hace falta copiar a mano la clave de firma.
+- `arranque-proxmox.sh`: sin `--firmante-nodos`, lee del CT la clave pública de firma de la bóveda
+  (`/var/lib/boveda/firma-nodos.pub`) si el asistente ya la creó, y enseña su huella. Es la misma confianza que la
+  copia a mano con `pct exec … cat`; `instalar_nodo.py` la fija la primera vez y no la cambia después.
+
+## 0.4.6
+Seguridad: no
+
+- **Arreglado el 502 al terminar la instalación.** Al pulsar «Lo he guardado: terminar la instalación», la web pedía
+  el reinicio al ayudante y, antes de contestar, le volvía a preguntar el estado de los pasos. El ayudante atiende de
+  uno en uno y estaba esperando para reiniciarla: la web se quedaba esperando a su propio reinicio y moría sin
+  contestar (Tailscale daba 502). La instalación sí quedaba hecha. Ahora la página final se pinta con lo ya sabido,
+  sin volver a preguntar (`boveda/instalacion_etapas.py`; prueba en `tests/test_045_etapas.py`).
+
+## 0.4.5
+Seguridad: no
+
+- **El asistente, en cuatro partes** en vez de diez pasos (`boveda/instalacion_etapas.py`): **Tu identidad** (las
+  comprobaciones y «quién entra» se hacen solas y solo se ven si fallan), **Tus datos**, **Preparar** (la frase una
+  vez y «¿usarás nodos de Proxmox?»: pimienta, clave de firma y huellas, seguidos) y **Tu kit** (al confirmar que está
+  guardado, ancla y termina sola). Por dentro siguen los diez pasos, cada uno repetible: si uno falla, la parte para
+  ahí, lo dice y al volver a pulsar sigue desde el que falta. Lo que va bien se marca con ✔; solo se explica lo que
+  falla. La frase no se guarda entre partes. Los diez pasos internos siguen en «Ver los diez pasos internos».
+- Tras el código, la web lleva a la parte que toca. La página del código dice de dónde sale y cómo pedir otro.
+- Capturas y guías con el recorrido nuevo. `tests/test_045_etapas.py`.
+
+## 0.4.4 (en curso)
+Seguridad: no
+
+- **`empaquetado/conectar-datos.sh TU_CUENTA/TU_REPO`:** conecta la bóveda con su repo de datos en una orden. Entra
+  en GitHub con `gh` si hace falta, crea una clave SSH del usuario `boveda` que **solo** sirve para ese repo, la
+  registra como clave de despliegue con escritura, deja a `ssh` de `boveda` usándola para github.com (con la clave de
+  servidor de GitHub fijada, sin salto de fe), clona el repo en la carpeta de datos y cierra **siempre** la sesión de
+  `gh`. La guía deja esa sesión abierta desde la descarga del repo hasta «Datos», para entrar en GitHub una sola vez. Así la bóveda puede traer cambios y «Subir». Idempotente. «Datos» (opción 2) y las guías la usan.
+  `tests/test_044_conectar_datos.py`.
+
+## 0.4.3 (en curso)
+Seguridad: no
+
+- **El instalador crea tu usuario de la web:** al final pregunta el nombre (o `--usuario-web NOMBRE`) y da solo su
+  enlace y el código del asistente, en ese orden. Si ya hay un usuario con contraseña, solo el asistente y el código.
+- **Al poner la contraseña, la web lleva sola al asistente** (`/instalar/`) mientras se instala.
+- **Sin el ruido de Tailscale** al aprobar el equipo («Success.», avisos de rutas de otros equipos): solo su enlace,
+  que sale en cuanto Tailscale lo da.
+
+## 0.4.2 (en curso)
+Seguridad: no
+
+Lo que enseñó la primera instalación real en Proxmox (24-11).
+
+- **Guía en tres pestañas** ([`docs/INSTALAR.md`](docs/INSTALAR.md)): [tu ordenador](docs/instalar/ordenador.md),
+  [un servidor Linux](docs/instalar/servidor.md) y [Proxmox](docs/instalar/proxmox.md), cada una una lista seguida
+  de pasos con su orden, y [si algo falla](docs/instalar/problemas.md). Mientras el repo sea privado, se descarga con
+  `gh` y se cierra la sesión al acabar. En Proxmox, el nodo copia el código del CT y comprueba la firma él mismo.
+- **El asistente, en modo tutorial:** «Paso N de M», un recuadro con qué hace cada paso y por qué
+  (`boveda/templates/instalar/ayuda/`), una línea de para qué es cada uno en la lista y el enlace al siguiente.
+- **«Datos» con tres opciones:** empezar de cero, un repo de datos que ya tienes (con las órdenes para clonarlo con
+  una clave de despliegue) o importar un vault sops de antes (`boveda importar`, ya con tus claves públicas). Si tu
+  identidad no abre el repo, enseña también la clave de rescate y cómo traer el cambio.
+- **Salida del instalador:** en producción, desde la consola, solo los pasos (`→ …`) y un resumen final con lo hecho,
+  el usuario que crear y la dirección y el código del asistente juntos. El detalle técnico sale con `--detalle`
+  (siempre en taller, con `--prefijo` y desde el ayudante). `systemctl enable` ya no llena la pantalla.
+- **Guion del nodo:** la huella se compara con la del README, y `--solo-nodo` acaba con un resumen de lo que queda
+  permitido.
+- **Capturas del asistente en las guías** del servidor y de Proxmox, con qué pulsar en cada paso y por qué. Se
+  regeneran con `docs/instalar/capturas.py` (la web con el ayudante de prueba y Chromium sin pantalla).
+- **Instalando, la web ya no dice «Modo solo lectura: créala en Arranque»** (en producción no hay Arranque): dice que
+  se sigue en el asistente. Y las etiquetas de estado («pendiente») ya no se parten en dos líneas.
+- `tests/test_042_tutorial.py`.
+
+## 0.4.1 (en curso)
+Seguridad: no
+
+Fase 0 del plan de la 0.5: instalar en un servidor o un CT sin órdenes a mano, y preparar el nodo aparte.
+
+- **`instalar.sh --tailscale [--hostname NOMBRE]`:** instala Tailscale desde su repositorio oficial (Debian o
+  Ubuntu; en un CT sin `/dev/net/tun`, en espacio de usuario), pide aprobar el equipo con su enlace (10 minutos),
+  pone `tailscale serve` hacia la web, comprueba que no hay funnel con el criterio del ayudante y escribe
+  `BOVEDA_URL` si no la había. Idempotente. Solo en producción y desde la consola (no con `--origen`).
+- **El instalador genera la clave SSH de nodos** (`/var/lib/boveda/.ssh/id_ed25519_nodos`, como `boveda`) si falta.
+  No desde el ayudante ni si ya existe.
+- **`arranque-proxmox.sh --solo-nodo --ct-existente N`:** con la bóveda ya instalada dentro del CT, solo prepara el
+  nodo (exclusiones de copia y orden forzada). No toca el CT.
+- **Raíces por defecto de la orden forzada: `/opt,/srv`.** `/etc/postfix` y `/etc/ssl/private` se añaden con
+  `--raices`. Las instalaciones existentes no cambian: sus límites ya están escritos en el nodo.
+- **Guía** ([`docs/INSTALAR.md`](docs/INSTALAR.md)): rutas A y B, y Proxmox como la ruta B dentro de un CT más una
+  orden en el nodo. El guion que crea el CT queda como atajo.
+- `tests/test_041_instalar_tailscale.py`, pruebas nuevas de `--solo-nodo` en `tests/test_arranque_proxmox.py` y
+  15 mutantes (`tests/mutantes.d/046-ruta-b.py`).
+
+## 0.4.0 (en curso)
+Seguridad: sí
+
+Primera fase de la 0.4 genérica: **entrar sin Tailscale**. `Seguridad: sí` porque cambia la puerta de la web.
+
+- **`BOVEDA_ACCESO=clave`** (por defecto sin `BOVEDA_LOGINS`): usuario y contraseña (bcrypt, con sha256 delante para
+  que cuenten más de 72 bytes) y **passkeys** (WebAuthn, py_webauthn). Sesiones de 30 días sin uso, revocables,
+  guardadas como sha256 en `BOVEDA_ESTADO/acceso.json` (0600). Límite de intentos por usuario y por origen.
+  `boveda/acceso.py`, `boveda/acceso_web.py`, `boveda/passkeys.py`; pruebas en `tests/test_040_acceso.py`.
+- **Primer acceso y recuperación por consola:** `boveda acceso enlace NOMBRE` (enlace de un solo uso, 15 min),
+  `usuario`, `lista`, `cerrar-sesiones` y `borrar` (`boveda/acceso_cli.py`).
+- **Tailscale opcional:** con `clave` y `BOVEDA_LOGINS`, se exige la cabecera además de la contraseña. Con
+  `BOVEDA_ACCESO=tailscale` (lo que eligen solas las instalaciones con `BOVEDA_LOGINS`), todo sigue como antes.
+- **La frase sigue siendo el segundo candado.** La sesión de la frase se ata a la sesión de acceso: al salir no la hereda
+  nadie. Dar de alta una passkey vuelve a pedir la contraseña.
+- **Modo instalación:** con `clave`, también se entra con usuario antes del código de un solo uso; el paso «Quién entra»
+  se da por hecho.
+- **Fase 2, `BOVEDA_MODO=personal`** ([`docs/PERSONAL.md`](docs/PERSONAL.md)): la bóveda en tu máquina, sin root, sin
+  ayudante y sin `/instalar`. El motor es el paquete instalado; la identidad y los datos van por defecto a
+  `BOVEDA_ESTADO`. No admite `BOVEDA_MOTOR`, `BOVEDA_SIN_TAILSCALE` ni el canal de agentes. Pruebas en
+  `tests/test_040_personal.py`, del directorio vacío a la bóveda anclada.
+- **Fase 3, máquinas** ([`docs/MAQUINAS.md`](docs/MAQUINAS.md)): `topologia.maquinas` en `boveda.yaml` declara
+  máquinas por ssh (`usuario@máquina`, puerto) o `local`. Un destino `ct: <máquina>` escribe allí; la web acepta
+  CT o máquina declarada en «Programa nuevo» y «Mover». La API de agentes sigue solo con CTs.
+  Pruebas en `tests/test_040_maquinas.py` (con escritura real en local).
+- **Fase 4, «Cambiar valor»** (`/secretos/<nombre>/valor`): cualquier secreto de services, pegado o generado.
+  Ensayo, confirmación, vault, huellas, despliegue en cada programa y verificación (lo mismo que la rotación
+  externa, ahora en `aplicar_valor_nuevo`). Avisa cuando el valor vive también en una base de datos.
+  Pruebas en `tests/test_040_valor.py`.
+- **Fase 5, `boveda servicio instalar|quitar|estado`** (`boveda/servicio.py`): la bóveda personal como servicio
+  del usuario, con systemd `--user` (Linux y WSL con systemd) o launchd (macOS); sin ninguno, dice cómo arrancarla.
+  Configuración en `~/.config/boveda/boveda.env`, que también lee `boveda acceso` si no hay `BOVEDA_MODO`.
+  Instalación con `pipx install git+https://…` o `uv tool install`. Pruebas en `tests/test_040_servicio.py`.
+- **Fase 6, nada de una instalación concreta en el paquete:**
+  - `BOVEDA_PIMIENTA` (antes `HOMELAB_PIMIENTA`, que sigue valiendo); por defecto `~/.config/boveda/pimienta-huellas`.
+  - La tabla de roles de base de datos que rota «Rotar» sale del código: `bases_de_datos` en `boveda.yaml`
+    (`docs/ESQUEMA.md`). **Un repo de datos de la 0.3 tiene que añadirla** antes de rotar bases con la 0.4.
+  - `boveda.yaml` pasa a ser vigilado, como `ops/` y `.sops.yaml`: decide a qué máquinas van los valores y qué
+    bases se rotan, así que un cambio desancla hasta que se acepta en Salud.
+  - La verificación en vivo ya no lleva una lista fija de nodos: una máquina es todo destino que no es un número, y
+    se llega a ella con las mismas reglas que el conector (`topologia.maquinas` incluidas).
+  - `boveda-demo` no necesita nada de fuera: arma el repo de juguete con las herramientas del paquete
+    (`--motor` queda para las pruebas de contrato). Pruebas en `tests/test_040_demo.py`.
+  - Comentarios, ejemplos, pruebas y documentos sin nombres de una instalación concreta. Los documentos de diseño
+    de la v1 (`PLAN`, `ANALISIS`, `COMPETENCIA`, encargos e informes) salen del repo.
+  - Se mantienen por compatibilidad: el cerrojo de los nodos `/run/lock/homelab-secrets.lock` y la disposición del
+    repo de datos (`ops/vault-mapa.yaml`, `vault/sops/…`).
+- **Arreglo:** con `clave` y sin bóveda creada, `/entrar` y `/arranque` se mandaban el uno al otro sin fin.
+- **Arreglo:** `boveda acceso` ya no crea `BOVEDA_ESTADO` en producción (lanzada como root lo dejaba de root).
+- **Una sola guía de instalación para cualquier sistema** ([`docs/INSTALAR.md`](docs/INSTALAR.md)): clonar, elegir la
+  última versión, comprobar su firma y, según dónde, ruta A (tu ordenador: Linux, WSL o macOS), B (servidor Linux
+  como root) o C (Proxmox, con el guion). La clave pública de firma se publica en
+  [`empaquetado/allowed_signers`](empaquetado/allowed_signers), con su huella en el README; `tests/test_firmantes.py`
+  vigila que coincidan. Ensayadas A y B, con la `v0.4.0` firmada de verdad, en contenedores limpios.
+- **Guía de producción orden por orden** (hoy [`docs/INSTALAR.md`](docs/INSTALAR.md), rutas B y C), ensayada el 24-11 en un
+  contenedor Debian 13 con systemd: instalación, primer usuario, asistente completo, desbloqueo y primer secreto. El
+  ensayo encontró cuatro fallos, arreglados con sus pruebas (`tests/test_040_produccion.py`):
+  - **«Terminar» exigía `BOVEDA_LOGINS`** aunque el acceso fuera por contraseña: el asistente de una 0.4 sin Tailscale
+    en la lista no podía acabar. Ahora el ayudante pide quién pueda entrar según `BOVEDA_ACCESO`: logins con
+    `tailscale`, al menos un usuario en `acceso.json` con `clave` (lo lee sin seguir enlaces y con tope de tamaño).
+  - **No había forma de crear el primer usuario en producción**: `boveda` no lee `/etc/boveda/boveda.env` y el usuario
+    `boveda` no puede leerlo. Nueva orden de consola de root `boveda-ayudante acceso …`, que lanza `boveda acceso …`
+    como `boveda` con solo las variables `BOVEDA_*` de ese fichero.
+  - **«Datos» acababa en `Read-only file system`**: nadie creaba `BOVEDA_DATOS` ni lo ponía en `ReadWritePaths`.
+    `instalar.sh` crea la carpeta (vacía, de `boveda`, solo si no existe) y la añade a la unidad; solo admite rutas
+    bajo `/srv` o `/var/lib`.
+  - **El primer secreto de un repo nuevo no se podía dar de alta** (también en modo personal): el mapa nuevo trae
+    `services: {}` y el editor de texto solo reconocía `services:`. Quitar la última entrada deja otra vez `{}`.
+  - `arranque-proxmox.sh` escribe `BOVEDA_URL` con el nombre de Tailscale del CT (enlaces de acceso y passkeys) e
+    imprime la orden del primer usuario. Sin `hint: master` al clonar ni el título del código repetido.
+- Nueva dependencia: `webauthn` (y las suyas: `cryptography`, `cbor2`, `asn1crypto`, `pyopenssl`), fijadas en
+  `requirements.lock`.
+
+## 0.3.2 (pendiente de la firma del dueño)
+Seguridad: sí
+
+Bajas de la cuarta revisión (cuarta revisión, §2) que quedaron para esta versión, y lo que
+enseñó el ensayo real del guion de arranque el 18-11 en nodo2 (con un CT desechable y Tailscale real). Cada línea cita su
+prueba o su mutante: `tests/test_032_bajas.py` y `tests/test_032_guion.py`, con los mutantes de
+`tests/mutantes.d/032-bajas.py` y `tests/mutantes.d/032-guion.py`. `Seguridad: sí` porque B1 y B3 cierran puertas de seguridad (rotación de la clave de firma y raíces del nodo).
+
+### Lo que arregla (bajas de la cuarta ronda)
+- **B1, `rotar-firma` valida a quién cifra.** Los destinatarios tienen que ser claves de la instalación (las de los vaults
+  de servicios e infra, leídas del repo de datos con `--datos` o `BOVEDA_DATOS`); una clave ajena se rechaza sin tocar nada.
+  Cada intento se audita (`rotar-firma` con la huella, o `rotar-firma-rechazada`). `firmas-retiradas/` se crea con permisos
+  explícitos, no con el umask, y la `.pub` se escribe antes del cambio de la clave. Residual: un corte entre las dos
+  escrituras deja la pública nueva con la clave vieja (documentado en `docs/ROTACION.md` §2.2).
+- **B3, raíces del nodo.** Con `--raices-nodo`, el nodo veta enteros `/proc`, `/sys`, `/dev`, `/usr` y `/run`, y sus
+  subárboles. Sigue admitido, por ser lo que pide la lista de arreglo y no un fallo: nada. Residuales sin tocar, solo con
+  `--raices-nodo`: `/var/lib/vz`, `/var/lib/lxc` y `/etc/kernel/postinst.d`.
+- **B5, ramas sin prueba.** Una prueba por rama que la pasada de mutantes dejó viva: `descargas/` como enlace,
+  `fetch.fsckObjects`, el sello repetido y el orden archivar→sustituir de `rotar-firma`, la comparación de
+  `firma-nodos.age` en el kit y un componente escribible por el grupo. `test_el_paquete_se_rehace_de_la_etiqueta_actual`
+  ya no depende del directorio desde el que corre pytest.
+- **B6, `kit --salida`.** Captura `ErrorNodos` y sale con código 1 y mensaje limpio, sin traza. Sin terminal no pide la
+  frase (antes `getpass` la leía de stdin con eco).
+- **B4, aprobación de Tailscale (solo documentación).** El enlace lo da el CT. `empaquetado/README.md` pide comprobar el
+  nombre del equipo en la página de Tailscale antes de aprobar. No hay cambio de código: es un procedimiento del operador.
+
+### Lo que arregla (ensayo del guion, 18-11)
+- **`ct_sops` escribía en `/root/boveda-arranque/sops.tmp`**, carpeta que `ct_preparar` creaba después (`curl: (23)`).
+  Ahora usa un temporal propio (`mktemp`).
+- **`PATH` sin `/usr/local/bin` dentro del CT.** `sops` (`instalar.sh`) y `boveda-ayudante` (el último paso) no se
+  encontraban. `en_ct` fija el `PATH` completo.
+- **Locale del nodo sin generar en el CT** (`LANG=en_US.UTF-8`): avisos de perl y apt. `en_ct` fija `C.UTF-8`; los errores
+  reales siguen saliendo por el canal de error.
+- **Repetir con un bundle sin `HEAD`** paraba con `couldn't find remote ref HEAD`. `ct_actualizar` trae solo las etiquetas
+  (`+refs/tags/*:refs/tags/*`) y la verificación de la firma sigue después.
+- **`hint:` de `init.defaultBranch`** al clonar un bundle sin `HEAD`: `ct_clonar` y el clon del nodo fijan `main`.
+- **Etiqueta por defecto `v0.3.0`**, que no está firmada: ahora es la versión del paquete, y una prueba obliga a que
+  coincidan `ETIQUETA=` del guion y `pyproject.toml`.
+- **Pruebas que no veían el código del CT.** `tests/test_032_guion.py` ejecuta `ct_preparar`, `ct_sops`, `ct_clonar`,
+  `ct_actualizar`, `ct_verificar` y `ct_codigo` de verdad, fuera de `pct`, con `BOVEDA_RAIZ_CT` apuntando a un directorio
+  temporal (vacío dentro del CT), y `en_ct` con un `pct` de prueba que ejecuta localmente la orden que le manda.
+
+### Cambios de comportamiento
+- `rotar-firma` necesita el repo de datos (`--datos` o `BOVEDA_DATOS`).
+
+### Abierto (0.3.3 o posterior)
+- **Residuales de B3** (`/var/lib/vz`, `/var/lib/lxc`, `/etc/kernel/postinst.d` con `--raices-nodo`), y la ventana de corte
+  de B1.
+- **Residual de M2** (0.3.1): `cifrar-pendiente`, `nodos configurar`, `reabrir kit` y `retomar nodos` no tienen la guarda del
+  dueño.
+- **Residual de M1** (0.3.1): quien puede escribir el estado puede falsificar el diario de HEAD (límite documentado).
+
+## 0.3.1 (pendiente de la firma del dueño)
+Seguridad: sí
+
+Cierre de la cuarta revisión de seguridad, con lo que la tercera ronda pidió
+para esta versión. Cada línea cita el PR que la trajo: #53, #54 y el de este
+cierre. Con prueba y mutante en `tests/mutantes.d/031-cierre.py`.
+
+### Lo que arregla (ronda 3)
+- **N-C1, la regla de la versión mínima (#53).** Cada versión declara su mínima en `empaquetado/version-minima`, y con
+  `Seguridad: sí` esa mínima es ella misma (`docs/FIRMA.md`). La cuarta ronda encontró una errata que la saltaba: corregida
+  aquí (M3, abajo).
+- **N-C3, root trae la etiqueta de la copia, no del clon (#53).** La web deja un `git bundle` con la etiqueta verificada.
+  El ayudante lo copia con `O_NOFOLLOW` por componente, con tope de tamaño, y trae la etiqueta de esa copia.
+- **N-C6, pruebas sin hacer (#53).** Un suelo mal formado no se usa, y las ruedas con otra versión en el nombre no cuadran
+  aunque el hash sí.
+- **N-C2 y N-C4, rutas del nodo (#54).** Ningún componente de la ruta dada puede ser un enlace (`lstat`). `/run`, `/dev`,
+  `/proc`, `/sys` y `/var/lib` no son raíces, y la lista negra del nodo se amplía.
+- **N-C5, salida del guion (#54).** La salida de los hijos en el CT pasa por un filtro, y la URL de aprobación de Tailscale
+  solo se imprime con la forma exacta de un enlace de aprobación.
+- **N7, pmxcfs sin quórum (#54).** Error claro y código 2, sin traza, y se deshace lo escrito en esa ejecución.
+- **Rotación desde la consola (#53, #54).** `boveda nodos rotar-firma`, `huellas regenerar`, `kit --salida`, y en el nodo
+  `instalar_nodo.py --anadir-firmante`, `--reemplazar-firmante` y `--retirar-clave-ssh`. Ver `docs/ROTACION.md`.
+
+### Lo que arregla (cuarta ronda, este cierre)
+- **M3, la regla no se salta con una errata.** Desde la 0.3.0 en adelante, cada versión lleva su línea `Seguridad: sí` o
+  `Seguridad: no`, exacta. Cualquier línea que empiece por «Seguridad» y no sea exacta (en viñeta, en negrita, sin tilde, en
+  minúsculas o con otro valor) hace fallar la regla.
+- **M2, las órdenes de consola las lanza el dueño del estado.** `rotar-firma`, `huellas regenerar` y `kit --salida` se niegan
+  si el euid no es el del estado (el uid `boveda`), y dicen la forma `runuser -u boveda -- …`. `docs/ROTACION.md` §0.1 lleva
+  el usuario de cada orden.
+- **M1, `huellas regenerar` no confirma un HEAD ajeno.** Exige que el repo de datos lo haya creado la bóveda (diario, no la
+  marca de `boveda.yaml`) y que el HEAD sea el que la bóveda escribió (`head_aceptable`, como la web). Toma el cerrojo del
+  motor, con lo que dos escritores no se pisan. Confirma con git desarmado: `core.hooksPath=/dev/null` y sin configuración
+  global ni de sistema.
+- **B2, `instalar_nodo.py`.** `--retirar-clave-ssh` quita solo las líneas de la orden forzada de la bóveda (`command=`
+  exacto) cuya primera clave tiene esa huella; nunca una clave ajena, nunca una línea por su comentario, y no deja
+  `authorized_keys` sin claves. `--reemplazar-firmante` exige que la clave nueva ya esté en el firmante (el solape con
+  `--anadir-firmante`).
+- **`rotar-firma` imprime la huella** de la clave nueva; `docs/ROTACION.md` §2.2 la compara con `ssh-keygen -lf`.
+- **Documentación.** ROTACION cita `rotar-firma` en su tabla, manda regenerar el kit tras rotar la firma, lleva la copia
+  verificada de `instalar_nodo.py` en un incidente, y quita el párrafo que decía que no había orden para las huellas.
+  MODELO-DE-AMENAZAS: frases y celdas corregidas, la shell según las raíces, y el estado escrito por `boveda`.
+
+### Abierto (0.3.2)
+- **B1.** `rotar-firma` no valida que las claves de los destinatarios sean las de la bóveda, no anota en la auditoría, y
+  `firmas-retiradas/` se crea con el umask.
+- **B3.** `raiz_valida` admite como raíz de un nodo `/proc/sys/kernel`, `/sys/kernel`, `/run/udev`, `/var/lib/vz`,
+  `/var/lib/lxc`, `/usr/sbin`, `/usr/share/perl5` y `/etc/kernel/postinst.d` (con `--raices-nodo`). Falta vetar `/proc`,
+  `/sys`, `/dev`, `/run` y `/usr` enteros en el nodo.
+- **B4.** Un CT hostil puede ofrecer un enlace de un equipo del atacante en la aprobación de Tailscale. Falta documentar que
+  se compruebe el nombre del equipo en la página.
+- **B5.** Ramas sin prueba: `descargas/` como enlace, `fetch.fsckObjects`, el orden archivar→sustituir y el sello repetido de
+  `rotar-firma`, la comparación de `firma-nodos.age` en el kit, y un componente escribible por el grupo. Y
+  `test_el_paquete_se_rehace_de_la_etiqueta_actual` falla fuera de un repo git.
+- **B6.** `kit --salida`: `ErrorNodos` no se captura y sale una traza (sin secretos); sin terminal, `getpass` lee de stdin con
+  eco.
+- **Residual de M2.** `cifrar-pendiente`, `nodos configurar`, `reabrir kit` y `retomar nodos` no tienen la guarda del dueño.
+- **Residual de M1.** Quien puede escribir el estado puede falsificar el diario de HEAD (límite documentado).
+- **Pendiente de la 0.3.0, sin cambios:** N2 y N3 residuales; N7 sin pmxcfs real; Tailscale real; la prueba en un CT y la
+  migración desde una 0.2.x real.
+
+## 0.3.0 (pendiente de la firma del dueño)
+Seguridad: sí
+
+Instalador y operación desde la web: la bóveda se instala con un guion en el nodo Proxmox, se configura con un
+asistente en el navegador, y se actualiza o vuelve atrás desde la página Versiones, con el mismo ayudante de root que
+verifica cada etiqueta contra el firmante fijado. El contrato es `docs/INSTALADOR-WEB.md`. Cada línea de abajo cita
+el PR que la trajo (#36 a #49 y el de este cierre).
+
+### Las seis fases (contrato #36)
+- **Fase A1, ayudante con root (#40).** `boveda-ayudante`, con una lista cerrada de verbos y su auditoría sin valores.
+  Corre con su propia unidad endurecida y un socket de root:boveda 0660.
+- **Fase A2, asistente en la web (#41).** `/instalar`, con el código de un solo uso que sale por consola (30 minutos).
+  Pasos: comprobaciones, identidad, datos, pimienta, nodos, huellas, kit, anclar y terminar. Sin marca de instalada,
+  la web solo sirve el asistente.
+- **Fase B, guion de arranque en Proxmox (#38).** `empaquetado/arranque-proxmox.sh`: crea el CT, instala la etiqueta
+  verificada, deja Tailscale aprobado y la web detrás de `tailscale serve`, nunca con funnel.
+- **Fase C, pimienta, claves de nodos, huellas y kit de recuperación en el asistente (#43).**
+- **Fase D, página Versiones (#42).** Actualizar, Instalar y Volver atrás desde la web, con la etiqueta escrita para
+  confirmar. Lo que baja la web es solo para comodidad: lo que cuenta es lo que verifica el ayudante.
+- **Fase E, configuración de los nodos firmada por la bóveda (#37).**
+
+### Revisión de seguridad (tres rondas)
+- **Primera ronda (#44 lado nodo, #45 ayudante, instalador y Versiones).** De sus 16 hallazgos, 12 quedan cerrados:
+  el nodo ya no ejecuta código leído del CT; la línea previa de `authorized_keys` sin `command=` se sustituye; el
+  reenvío entre nodos queda fijado por el nombre firmado; el socket vive en `/run/boveda`; la marca y los errores de
+  permisos se tratan; el suelo de versión no baja desde la web; el funnel anidado y el nombre de la etiqueta se
+  comprueban; las capacidades de la unidad se ajustan; y el contrato y el límite de intentos de la frase se cierran.
+  Dos quedaban a medias (claves en claro en las copias, y la migración desde 0.2.x, que cerró N5 en la
+  segunda ronda) y dos cerrados con resto (raíces del nodo, copia de ficheros con enlaces).
+- **Prueba de integración real (#46).** Un CT desechable, como root, con `instalar.sh`, el asistente por HTTP y
+  Versiones. Dos fallos que la prueba dejó abiertos se arreglaron: el `fetch` del ayudante (`safe.directory` en el
+  `upload-pack`) y el reinicio que cortaba la respuesta a la web (pausa antes de reiniciar). También se corrigió la
+  unidad del ayudante (`Documentation=` no era una URL) y el ayudante sale tras cambiar de versión.
+- **Segunda ronda (#47 lado nodo, #48 web, ayudante e instalador).** Cerrados: la IP de `from=` se valida como IP y no
+  admite `%` ni caracteres de control (N1); la web no descarga un `requirements.lock` sin verificar su etiqueta, y solo
+  acepta líneas `nombre==versión --hash=sha256:…` (N2, en parte: ver lo abierto); la migración desde 0.2.x para si no
+  puede poner la marca (N5); la copia de ruedas no se cuelga con una tubería (N6, `O_NONBLOCK`); el DNS y el código
+  del CT se filtran antes de imprimirse (N9); la lista negra del nodo se amplía (N3, en parte); y el criterio de funnel
+  es uno solo (N10).
+- **Cierre (este PR).** Ver la sección siguiente.
+
+### Cierre de la 0.3.0 (este PR)
+- **Un solo criterio de funnel.** El ayudante usa `boveda/funnel.py` (`leer_estado` y `hay_funnel`), el mismo que el
+  guion. Falla cerrado: una salida que no se entiende se rechaza. Se borró su copia propia.
+- **Versiones y un 500.** Un intento fallido puede dejar una carpeta de versión de root con permisos cerrados. La
+  página ya no falla: enseña esa versión como «no legible o incompleta». El ayudante quita la carpeta de un intento
+  fallido (nunca la activa ni una con su marca de instalada).
+- **Las ruedas guardadas se comprueban.** «Ya están» solo vale si cuadran con el lock de la etiqueta verificada, una
+  rueda por requisito y con su sha256. Si no cuadran, se tiran y se bajan otra vez. El motivo de pip (`DO NOT MATCH THE
+  HASHES`) llega al mensaje del ayudante.
+- **Suelo de versión.** Cada versión declara su mínima en `empaquetado/version-minima`. Instalar deja el máximo entre
+  el suelo y la mínima declarada, y nunca baja desde la web. «Volver» vale para cualquier versión instalada y
+  verificada igual o superior al suelo. La 0.3.0 declara `v0.3.0`. La página enseña el suelo.
+- **Actualizar desde 0.2.x, solo por consola.** La 0.2.x no tiene ayudante, y `instalar_version` usa el instalador de la
+  versión instalada: la migración a la 0.3.0 se hace con `instalar.sh --version v0.3.0` en la consola. Desde la 0.3.0 en
+  adelante, la actualización es desde la web.
+- **Motor en modo taller.** El hijo del motor es `python -I -B -m boveda.motor.X` con el intérprete de la web. En
+  producción ese intérprete es el venv verificado, que lleva `boveda` por su `.pth`; la web arranca con ese mismo
+  intérprete y con `-IB`, así que el hijo encuentra el paquete. No cambia. Lo que sí depende de cómo se creó el venv
+  son los entornos con `PYTHONPATH` (pruebas con un venv de `uv`).
+
+### Lo que queda abierto
+- **N4 (comprobación de la raíz en cada escritura del nodo).** No lo he confirmado en el código de esta versión: queda
+  para la tercera ronda.
+- **N7.** La escritura en `/etc/pve/priv/authorized_keys` no tiene prueba sobre pmxcfs. Sin quórum, el guion sale con
+  una traza. Probarla en un nodo real.
+- **N2, residual.** La descarga de ruedas corre con el mismo usuario de la web (`boveda`). La garantía es el hash del
+  lock en el ayudante. Una unidad transitoria sin acceso al estado queda como mejora.
+- **N3, residual.** La lista negra del nodo es incompleta por diseño. Una lista blanca de raíces queda para una 0.3.1.
+- **Tailscale real.** En las pruebas, `tailscale` es falso. La aprobación del dueño y el `tailscale serve` real no se han probado.
+- **Prueba en CT.** La de #46 es anterior a estos arreglos. El cierre de «instalar desde la web» se ha reproducido en
+  local, como root con `umask 0077` (como la unidad), con PyPI real y sin systemd.
+- **La migración desde una 0.2.x real** no se ha probado en un CT.
+
+## 0.2.1 (sin firmar, pendiente de revisión)
+
+Arreglos de la confirmación final de 0.2.0 («pendiente para después de 0.2.0»), más dos cambios de uso. Cada punto
+tiene su prueba y su mutante en `tests/mutantes.py`.
+
+### Cambios del motor firmado (para la paridad con el repo de datos)
+- **`marcar-bd` exige la huella** (decisión 6 del dueño, opción b, `plans/boveda-council-pendientes-2026-11-16.md`
+  en el repo de datos). La orden `boveda_cli.py marcar-bd OP BD` sin `--huella` ya no marca nada: sale con 2.
+  - Sin huella solo con `--sin-huella "<motivo>"`: 8 a 200 caracteres, en una línea. Se anota en el diario (campo
+    `motivo` del paso) y en la auditoría (`marcar-bd-sin-huella`, con operación, copia y motivo).
+  - La auditoría de la CLI va junto al diario; la web le pasa la ruta exacta en `BOVEDA_AUDITORIA`.
+  - Dar `--huella` y `--sin-huella` a la vez, o un `--huella` sin valor, es un error de uso (2).
+  - La web no cambia: siempre manda la huella del valor nuevo.
+  - Homelab-ops tiene que llevar el mismo cambio en su `ops/boveda.py`, o la paridad de `marcar-bd` diferirá.
+- **`--ct-destino N` en el desplegador** (lo pidió el ensayo de restauración del 16-11). Despliega el programa del CT
+  de origen en el CT N.
+  - Solo con `--aplicar`; no vale con `--rollback` ni `--reiniciar`.
+  - N tiene que ser un guest de 1 a 6 cifras, sin ceros delante, distinto del de origen, y no estar en
+    `BOVEDA_AGENTES_PROHIBIDOS` si esa variable está definida. Un nodo de esa lista también lo excluye.
+  - El diario anota un evento `redespliegue` con el origen, el destino y el programa, al aplicar.
+  - Un destino no tiene `--rollback`: la copia previa se restaura a mano, y el mensaje final dice cuál es.
+  - Sin la opción, nada cambia.
+- **`diff_motor` dice cuando los datos retroceden.** Si el HEAD de los datos es un commit propio anterior al ancla,
+  la salida empieza por «Los datos han RETROCEDIDO…». Si ningún fichero vigilado cambia, dice «ningún fichero
+  vigilado cambia entre el ancla y el HEAD», en vez de salir vacía.
+  - Diferencia de comportamiento: antes, ese caso daba una salida vacía o solo el parche.
+
+### Orden forzada (N-B y N-C)
+- **N-B, `GUION_POSTGRES`:** el temporal se crea con `set -C` y se escribe por el descriptor 3. Se ajusta con
+  `chown` y `chmod` sobre `/proc/$$/fd/3`, como `GUION_ESCRIBIR`. La limpieza (`trap`) se arma solo tras crearlo: un
+  enlace plantado en el nombre no se borra ni recibe el valor.
+- **N-C, `GUION_LEER`, `GUION_CERROJO_LEER` y `GUION_CERROJO_SOLTAR`:** abren el nombre una vez con `exec N<`, sin
+  seguir enlaces. Comprueban que el inodo del nombre es el del descriptor y leen del descriptor. Si el nombre cambia
+  entre medias, fallan cerrado.
+  - Diferencia de comportamiento: `GUION_CERROJO_SOLTAR` sin fichero sigue saliendo con 0. Un nombre que no es
+    fichero regular (directorio, por ejemplo) sale con 6; antes, `rm -f` intentaba borrarlo.
+  - Un `exec N> fichero` que falla es fatal para `sh`, así que sale con 2 y no con 6. Sigue siendo un fallo.
+  - `GUION_CERROJO_TOMAR` no cambia: sigue con `set -C` sobre el nombre, sin descriptor. Queda pendiente.
+
+### Agentes
+- **Techo diario de propuestas, atómico.** `Almacen.crear_propuesta` recibe `techo` y lo comprueba dentro de su
+  cerrojo, en el mismo paso que cuenta la propuesta. El rechazo por techo no cuenta como intento. La comprobación de
+  antes de los datos se conserva como atajo, con el mismo 429; la que decide es la de dentro.
+  - La auditoría de la propuesta se escribe antes del techo, así que una petición que pierde la carrera deja su
+    línea y responde 429.
+
+### Instalador (modo taller)
+- `python3 -I -B` en todas las llamadas a Python del modo taller, y `PIP_CONFIG_FILE=/dev/null` en su `pip`, que ahora
+  corre como `python -I -B -m pip`. Antes, el `pip` del venv iba sin `-I` ni `PIP_CONFIG_FILE`.
+
+## 0.2.0 (pendiente de la firma del dueño)
+
+Es la primera versión para producción. El motor de secretos deja de vivir en el repo de datos y pasa a este paquete.
+La web lo ejecuta siempre como proceso hijo, desde una instalación firmada. Cada línea de abajo cita el PR que la trajo (#1 a #33).
+
+### Motor en el paquete (pasos 2 y 3)
+- Núcleo, escritores por formato, conectores, desplegador, verificación, adopción, búsqueda de copias y rotación,
+  trasladados desde el repo de datos con paridad IGUALES frente al motor viejo (#1-#6, #10).
+- Fallos heredados arreglados en los dos motores a la vez (#7, #8, #11-#13):
+  - la verificación ya no da «Todo coincide» con un guest caído;
+  - el vault no queda en claro si falla `sops -e`;
+  - la vuelta atrás de rotar deshace también los destinos con formato;
+  - el esquema 1 rechaza comillas y `$` en los campos que llegan a órdenes remotas.
+- Modos nuevos de rotación: `derivada` con su herramienta, destinos de cualquier formato y copias en bases (#15).
+- `requirements.lock` con hashes y las instrucciones de firma (#14).
+
+### Web v2 (pasos 5 a 7)
+- La web ejecuta el motor del paquete como hijo (`python -I -B -m boveda.motor.X`) (#17):
+  - en producción, solo una instalación verificada, de solo lectura y anclada por el dueño;
+  - el modo taller va sin firma y avisa en cada página.
+- Ensayo de destino de solo lectura: el valor no sale del guest (#17).
+- Ficha completa del programa: valores de configuración, cómo se reinicia, prueba funcional dentro del CT, editar, mover
+  de CT y retirar (#16).
+- Destinos de cualquier formato desde la ficha, con ensayo y entrega. «Adoptar» declara la huella con pimienta (#18).
+- Rotar cualquier modo desde la ficha, con búsqueda de copias, verificación en vivo y copias en bases que hay que
+  marcar (#20).
+- API de agentes en `/api/agente/v1/` (#19, #22, #24):
+  - testigos con alcance;
+  - identificadores opacos;
+  - propuestas atadas a su hash;
+  - máquinas prohibidas desde la configuración;
+  - límite de peticiones;
+  - canal propio para un nodo etiquetado de Tailscale.
+- Asistente de arranque, importador a un repo de datos propio y rechazo de un HEAD que la bóveda no escribió (#21).
+
+### Orden forzada (paso 10.9, adelantado)
+- El desplegador y los escritores trabajan por operaciones (leer, escribir con huella previa, recrear, estado),
+  definidas una vez y ejecutadas por tres transportes: la orden forzada, ssh+pct y local (#23).
+- **Escritura por renombrado**: un temporal con `mktemp` y luego `mv -T`, también para la copia previa. Un enlace
+  simbólico plantado en el directorio se sustituye, no se sigue. El inodo cambia: un fichero montado suelto en un
+  contenedor no ve el cambio hasta recrearlo (#23).
+- Diferencias declaradas con los guiones viejos, en `tests/test_paridad_escritores.py`:
+  - `yaml` entrecomilla cuando hace falta y conserva el comentario de la línea;
+  - `php` entiende `\'`;
+  - `postfix_sasl` ignora las líneas comentadas;
+  - `yaml` y `php` ambiguos se rechazan;
+  - `postgres_fila` no actualiza nunca más de una fila (#23).
+
+### Revisión de seguridad (paso 8)
+Tres rondas con **Claude Fable**. El dueño la aceptó como revisión externa el 2026-11-16, porque la de Codex o
+Gemini no se podía lanzar desde la máquina de los agentes sin sus claves. Cada hallazgo se arregló con su prueba
+y su mutante.
+- **Primera ronda** (#22, #23, #24):
+  - la etiqueta firmada se ata a su nombre;
+  - el instalador solo usa lo verificado;
+  - el motor de producción ancla de verdad (`fuente/` con `.git` y `safe.directory`);
+  - `venv/` y el árbol del motor se comprueban;
+  - las entregas no siguen enlaces;
+  - el límite de intentos de la frase no se rebasa en paralelo;
+  - el canal de agentes tiene doble barrera;
+  - los nombres de nodo prohibidos se resuelven con la topología;
+  - el importador no hereda la identidad vieja en git.
+- **Revisión final** (#26 a #29):
+  - la escritura en directorios ajenos va **por descriptor**: el temporal se crea en exclusiva y se retiene como
+    `/proc/$$/fd/N`, y el inodo se comprueba después del `mv -T`;
+  - el `hash` de las propuestas lleva su id aleatorio, y los dos caminos hacen el mismo trabajo en disco (sin
+    oráculo por hash ni por tiempos);
+  - el importador se reejecuta sin la identidad en su entorno inicial y lee solo blobs de `HEAD`;
+  - los lanzadores de producción arrancan (`-IB`);
+  - el instalador verifica con git desarmado, sin `gpg.program` del checkout ni de la configuración global;
+  - solo se acepta el último HEAD propio de los datos;
+  - el 403 de login no expone el estado del motor.
+- El ejecutor de mutantes ya no cuenta como muerto un mutante cuya prueba no existe (#24). Las pruebas de
+  carrera y de firma PGP tienen además una versión determinista (#27, #28).
+- **Confirmación por lectura** (#30 a #33):
+  - la ruta de destino también se trabaja por descriptor y no queda ningún `shred`;
+  - un destino que es un enlace simbólico se rechaza, cambio declarado: ninguno de los 33 destinos reales lo es;
+  - un reset al ancla ya no devuelve un vault anterior: solo vale el último HEAD propio;
+  - el importador no descarga objetos de forma perezosa, lee la identidad antes que git y se reejecuta aislado;
+  - cuarentena silenciosa para el testigo que acierta valores, con un techo diario de propuestas;
+  - el instalador y el importador analizan la configuración de git (texto y `git config --list`) antes de la
+    primera orden;
+  - los cuatro lanzadores van con `-IB`, y el modo taller es igual de estricto que producción.
+- Dictamen final del revisor: nada impide firmar 0.2.0.
+- Al cerrar: 1347 pruebas, contrato 29/29 y 440 mutantes, todos muertos.
+
+### Pendiente para después de 0.2.0
+- Para la 0.2.1, de la confirmación final (bajos):
+  - `GUION_POSTGRES`, `GUION_LEER` y el cerrojo, también por descriptor;
+  - el techo diario de propuestas, comprobado dentro del cerrojo;
+  - `-I` en las llamadas a Python del instalador en modo taller;
+  - un texto propio en `diff_motor` cuando el HEAD de los datos retrocede.
+- La paridad de contenido sobre los CT de la demo con postgres y postfix de juguete.
+- La entrega de un destino con formato no recrea el servicio (la web sí lo hace al entregar el programa).
+- Tailscale: comprobar en el CT si `tailscale serve` admite un destino `unix:`. Mientras tanto, es un riesgo
+  aceptado y está escrito en `empaquetado/README.md`.

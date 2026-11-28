@@ -1,0 +1,92 @@
+# Mutantes del lado NODO de la 0.3.0 (revisión de seguridad, ronda 1): guion de arranque, límites de la orden
+# forzada, instalador del nodo. Misma forma que tests/mutantes.py: (nombre, fichero, viejo, nuevo, pruebas).
+# Cada control nuevo tiene aquí su mutante y la prueba que lo vigila.
+A = "tests/test_arranque_nodo.py::"
+P = "tests/test_arranque_proxmox.py::"
+C = "tests/test_configuracion_firmada.py::"
+G = "empaquetado/arranque-proxmox.sh"
+OF = "boveda/conectores/orden_forzada.py"
+IN = "boveda/conectores/instalar_nodo.py"
+
+MUTANTES = [
+    ("N1: el nodo no verifica la etiqueta (ni firma ni nombre)", G,
+     '  if ! grep -qx "tag $ETIQUETA" <<<"$salida" || ! grep -q \'^Good "git" signature\' <<<"$salida"; then',
+     "  if false; then",
+     f"{A}test_etiqueta_que_no_firma_el_firmante_del_nodo_no_toca_el_nodo {A}test_etiqueta_movida_con_firma_de_otro_nombre_no_se_instala_en_el_nodo"),
+    ("N2: el nodo acepta una etiqueta firmada con otro nombre (solo la firma)", G,
+     '  if ! grep -qx "tag $ETIQUETA" <<<"$salida" || ! grep -q \'^Good "git" signature\' <<<"$salida"; then',
+     "  if ! grep -q '^Good \"git\" signature' <<<\"$salida\"; then",
+     f"{A}test_etiqueta_movida_con_firma_de_otro_nombre_no_se_instala_en_el_nodo"),
+    ("N3: la copia del nodo no lleva orden_forzada.py (ModuleNotFoundError)", G,
+     "boveda/conectores/instalar_nodo.py boveda/conectores/orden_forzada.py boveda/funnel.py | tar",
+     "boveda/conectores/instalar_nodo.py boveda/funnel.py | tar",
+     f"{A}test_la_copia_que_instala_el_guion_importa_de_verdad"),
+    ("N4: el instalador del nodo se toma del CT (poison) en vez de la etiqueta", G,
+     'python3 -I "$TRABAJO/nodo/boveda/conectores/instalar_nodo.py" "${ARGS_NODO[@]}"',
+     'en_ct ct_pub /var/lib/boveda/.ssh/id_ed25519_nodos.pub > "$TRABAJO/nodo/boveda/conectores/instalar_nodo.py"\n'
+     'python3 -I "$TRABAJO/nodo/boveda/conectores/instalar_nodo.py" "${ARGS_NODO[@]}"',
+     f"{A}test_la_copia_que_instala_el_guion_importa_de_verdad"),
+    ("N5: la clave .ssh de los nodos no se excluye de las copias", G,
+     'EXCLUSIONES=("$PIMIENTA" /var/lib/boveda/.ssh)', 'EXCLUSIONES=("$PIMIENTA")',
+     f"{P}test_exclusiones_de_copia_se_conservan_todas"),
+    ("N6: la lista negra del nodo pierde cron (/etc/cron*)", OF,
+     '    "/etc/cron*", "/var/spool/cron", "/etc/systemd", "/lib/systemd", "/usr/lib/systemd",\n'
+     '    "/etc/ssh", "/etc/sudoers*", "/etc/profile*", "/etc/ld.so*", "/etc/pam.d",\n'
+     '    "/etc/passwd", "/etc/shadow", "/etc/group", "/boot",',
+     '    "/var/spool/cron", "/etc/systemd", "/lib/systemd", "/usr/lib/systemd",\n'
+     '    "/etc/ssh", "/etc/sudoers*", "/etc/profile*", "/etc/ld.so*", "/etc/pam.d",\n'
+     '    "/etc/passwd", "/etc/shadow", "/etc/group", "/boot",',
+     f"{C}test_ningun_limite_abre_las_rutas_del_nodo_de_la_lista_negra"),
+    ("N7: la lista negra de los CT pierde ssh", OF,
+     '    "/etc/ssh", "/root/.ssh", "/etc/sudoers*", "/etc/profile*", "/etc/ld.so*", "/etc/pam.d",\n',
+     '    "/root/.ssh", "/etc/sudoers*", "/etc/profile*", "/etc/ld.so*", "/etc/pam.d",\n',
+     f"{C}test_ruta_de_ct_en_la_lista_negra_se_rechaza"),
+    ("N8: una raíz de límites en la lista negra se admite", OF,
+     '    if not ruta_ok(valor) or valor == "/" or bloqueada(valor, nodo) or _raiz_del_sistema(valor):',
+     "    if not ruta_ok(valor) or valor == \"/\" or _raiz_del_sistema(valor):",
+     f"{C}test_raices_de_limites_en_la_lista_negra_se_niegan"),
+    ("N9: la raíz del nodo no se resuelve (un enlace sale del límite sin verse)", OF,
+     "        real = os.path.realpath(ruta)\n        if not any(real.startswith(os.path.realpath(r) + \"/\") for r in raices_nodo):",
+     "        real = ruta\n        if not any(real.startswith(os.path.realpath(r) + \"/\") for r in raices_nodo):",
+     f"{C}test_enlace_del_nodo_que_sale_de_la_raiz_se_rechaza_aunque_no_sea_zona_bloqueada"),
+    ("N11: un envoltorio firmado para otro nodo se acepta", OF,
+     '    if nueva.get("nodo") != limites["nodo"]:',
+     "    if False:",
+     f"{C}test_envoltorio_firmado_para_otro_nodo_se_rechaza {C}test_configuracion_firmada_sin_nodo_se_rechaza"),
+    ("N12: las raíces del nodo no van vacías por defecto", IN,
+     '        raices_nodo = _lista(a.raices_nodo, "--raices-nodo", lambda r: of.raiz_valida(r, True), vacia_ok=True)',
+     '        raices_nodo = _lista(a.raices_nodo or a.raices, "--raices-nodo", lambda r: of.raiz_valida(r, True), vacia_ok=True)',
+     f"{C}test_raices_del_nodo_van_vacias_por_defecto"),
+    ("N13: una línea previa con la misma clave y sin command= sobrevive", IN,
+     "        if not linea.lstrip().startswith(\"#\") and usa.search(linea):",
+     "        if linea.startswith(\"command=\") and usa.search(linea):",
+     f"{C}test_linea_previa_con_la_misma_clave_se_sustituye_y_no_queda_sin_command"),
+    ("N14: authorized_keys se escribe a través del enlace (sin resolver el destino)", IN,
+     "    if not os.path.islink(ruta):\n        return ruta\n    destino = os.readlink(ruta)",
+     "    if True:\n        return ruta\n    destino = os.readlink(ruta)",
+     f"{C}test_enlace_de_root_a_pve_se_resuelve_y_escribe_el_destino"),
+    ("N15: el enlace a un destino desconocido se sigue", IN,
+     "    if destino not in DESTINOS_AK:\n        raise ErrorInstalacion(f\"{ruta} es un enlace a {destino!r}, que no es un destino conocido: no se sigue\")",
+     "    if False:\n        raise ErrorInstalacion(f\"{ruta} es un enlace a {destino!r}, que no es un destino conocido: no se sigue\")",
+     f"{C}test_enlace_a_destino_desconocido_se_niega"),
+    ("N16: el firmante es obligatorio en el instalador (rompe el nodo sin firmante)", IN,
+     "    if firmante_pub is not None:\n        tipo_firma",
+     "    if True:\n        tipo_firma",
+     f"{A}test_el_guion_sin_firmante_deja_el_nodo_sin_configuraciones_firmadas {C}test_instalar_sin_firmante_no_habilita_configuraciones_firmadas"),
+    ("N17: el funnel solo se busca en el primer nivel", "boveda/funnel.py",
+     "            if hay_funnel(valor):\n                return True",
+     "            if False:\n                return True",
+     f"{A}test_funnel_anidado_en_el_estado_de_serve_se_niega"),
+    ("N18: un estado de serve ilegible se toma como «sin funnel» (|| echo '{}')", G,
+     '  salida=$(en_ct ct_serve_json) || fallo "no se pudo leer el estado de tailscale serve"',
+     "  salida=$(en_ct ct_serve_json || echo '{}')",
+     f"{A}test_estado_de_serve_ilegible_se_corta_sin_asumir_nada"),
+    ("N19: ct_verificar no exige «tag <nombre pedido>»", G,
+     '  grep -qx "tag $1" <<<"$salida" || return 1',
+     "  true || return 1",
+     f"{A}test_ct_verificar_exige_el_nombre_pedido_en_el_objeto"),
+    ("N20: el registro del nodo se admite sin límites (escritura como root)", OF,
+     '    for clave in ("postfix_mapa", "registro", "cerrojo"):\n        if clave in c:\n            dentro_del_nodo(c[clave], clave)',
+     '    for clave in ("postfix_mapa", "cerrojo"):\n        if clave in c:\n            dentro_del_nodo(c[clave], clave)',
+     f"{C}test_la_propia_orden_no_admite_registro_en_zona_bloqueada"),
+]

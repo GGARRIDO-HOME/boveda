@@ -1,0 +1,5 @@
+<ul class="por-hacer">
+  <li>✔ Pimienta de las huellas creada (no se muestra: va en el kit)</li>
+  <li>✔ {{ 'Sin nodos por ahora (se puede añadir después)' if vistas.claves_nodos.pospuesto and not vistas.claves_nodos.cifrada else 'Clave de firma de los nodos creada, cifrada para tu identidad y tu rescate' }}</li>
+  <li>✔ {{ 'Huellas de tus secretos al día' if vistas.huellas.propio else 'Repo conectado: sus huellas no se tocan' }}</li>
+</ul>

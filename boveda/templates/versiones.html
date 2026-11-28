@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block titulo %}Versiones{% endblock %}
+{% block contenido %}
+<h1>Versiones{{ ayuda("versiones.que_es") }}</h1>
+
+{% if mensaje %}<div class="aviso exito" role="status">{{ mensaje }}</div>{% endif %}
+{% if error %}<div class="aviso grave" role="alert">{{ error }}</div>{% endif %}
+
+<section class="caja" id="estado">
+  <h2>Instalada ahora</h2>
+  {% if actual %}
+    <p>Versión <code>{{ actual.etiqueta }}</code>{% if actual.commit %} · commit <code>{{ actual.commit[:12] }}</code>{% endif %}</p>
+  {% elif hay_base %}
+    <p class="mal">No se puede leer qué versión está activa (falta <code>VERIFICADO</code>).</p>
+  {% else %}
+    <p class="ojo">Modo taller: no hay instalación del motor que cambiar.</p>
+  {% endif %}
+  <p class="suave">Origen de las etiquetas: <code>{{ origen }}</code></p>
+  {% if minima %}
+    <p>Versión mínima: <code>{{ minima }}</code></p>
+    <p class="suave">La mínima sube al instalar una versión que la declare, y nunca baja desde esta web. «Volver» desde aquí
+    solo llega a las versiones instaladas y verificadas que son iguales o superiores a la mínima. Por debajo, solo desde
+    la consola de root (<code>boveda-ayudante</code>).</p>
+  {% else %}
+    <p class="suave">Sin versión mínima fijada todavía: la fija la primera instalación.</p>
+  {% endif %}
+</section>
+
+<section class="caja" id="firmante">
+  <h2>Firmante fijado{{ ayuda("versiones.firmante") }}</h2>
+  {% if firmantes %}
+    <ul>{% for h in firmantes %}<li><code>{{ h }}</code></li>{% endfor %}</ul>
+  {% else %}
+    <p class="mal">No hay firmante fijado legible: ninguna versión se puede instalar hasta fijarlo desde la consola.</p>
+  {% endif %}
+</section>
+
+<section class="caja">
+  <h2>Etiquetas{{ ayuda("versiones.actualizar") }}</h2>
+  <form method="post" action="{{ url_for('versiones_web.actualizar') }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" class="secundario">Actualizar desde el origen</button>
+  </form>
+  {% if aviso_lista %}<p class="mal">{{ aviso_lista }}</p>{% endif %}
+  {% if not hay_clon %}<p class="suave">Todavía no hay etiquetas descargadas: pulsa «Actualizar».</p>{% endif %}
+  <div class="tabla"><table><caption class="solo-lector">Versiones en el clon</caption>
+    <thead><tr><th scope="col">Etiqueta</th><th scope="col">Firma (informativa)</th><th scope="col">Estado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+    <tbody>
+    {% for t in etiquetas %}
+    <tr>
+      <td><code>{{ t.nombre }}</code></td>
+      <td>{% if t.firma == 'valida' %}<span class="etiqueta ok">válida</span>{% elif t.firma == 'no valida' %}<span class="etiqueta mal">no válida</span>{% else %}<span class="etiqueta ojo">sin firma</span>{% endif %}</td>
+      <td>{% if t.actual %}<span class="etiqueta ok">actual</span>{% elif t.instalada %}instalada{% else %}no instalada{% endif %}{% if t.bajo_suelo %} <span class="etiqueta ojo">bajo la mínima</span>{% endif %}</td>
+      <td>
+        {% if t.actual %}
+          <span class="suave">—</span>
+        {% elif t.instalada and t.bajo_suelo %}
+          <span class="suave">Por debajo de la versión mínima ({{ minima }}): solo desde la consola de root.</span>
+        {% elif t.instalada %}
+          <form method="post" action="{{ url_for('versiones_web.volver') }}" class="enlinea">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <input type="hidden" name="etiqueta" value="{{ t.nombre }}">
+            <input type="text" name="confirmar" placeholder="{{ t.nombre }}" autocomplete="off" aria-label="Escribe {{ t.nombre }} para confirmar" required>
+            <button type="submit" class="secundario">Volver a esta</button>
+          </form>
+        {% else %}
+          <form method="post" action="{{ url_for('versiones_web.instalar') }}" class="enlinea">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <input type="hidden" name="etiqueta" value="{{ t.nombre }}">
+            <input type="text" name="confirmar" placeholder="{{ t.nombre }}" autocomplete="off" aria-label="Escribe {{ t.nombre }} para confirmar" required>
+            <button type="submit">Instalar</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="suave">Ninguna etiqueta vX.Y.Z en el clon.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if malas %}
+    <h3>En disco, sin usar</h3>
+    <p class="suave">Estas carpetas de <code>versiones/</code> no son una instalación utilizable (no legible o incompleta). El
+    ayudante limpia las de un intento fallido; si una sigue, bórrala desde la consola.</p>
+    <ul>{% for nombre, motivo in malas %}<li><code>{{ nombre }}</code>: {{ motivo }}</li>{% endfor %}</ul>
+  {% endif %}
+  <p class="suave">Para confirmar, escribe la etiqueta exacta. Al confirmar, el ayudante cambia la versión activa y reinicia <code>boveda.service</code>: la web se corta unos segundos.</p>
+</section>
+{% endblock %}

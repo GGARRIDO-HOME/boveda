@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Confirmar rotación{% endblock %}
+{% block contenido %}
+<h1>Confirmar: rotar {{ s.nombre }} <span class="suave">({{ s.modo }})</span></h1>
+<h2>Plan</h2>
+<div class="tabla"><table><caption class="solo-lector">Dónde se escribirá el valor nuevo</caption><tr><th scope="col">CT</th><th scope="col">Programa / fichero</th><th scope="col">Variable</th><th scope="col">Formato</th></tr>
+{% for p in plan %}<tr><td>{{ p.ct }}</td><td>{{ p.servicio }}</td><td>{{ p.var }}</td><td><code>{{ p.formato or "env" }}</code></td></tr>{% endfor %}
+</table></div>
+{% if reinicios %}<p>Reinicios: {{ reinicios }}</p>{% endif %}
+{% for b in bloques %}<div class="caja">Ensayo CT {{ b.ct }} · {{ b.servicio }}: <strong>{{ b.veredicto }}</strong>
+  {% if b.solo_ct %}<span class="ojo"> · solo en el CT: {{ b.solo_ct|join(", ") }}</span>{% endif %}
+  {% if b.error %}<span class="mal"> · {{ b.error }}</span>{% endif %}</div>{% endfor %}
+{% if texto %}<pre>{{ texto }}</pre>{% endif %}
+{% if info %}<p>Se generaría una contraseña nueva (<code>{{ info.herramienta }}</code>, usuario <code>{{ info.usuario }}</code>) y se cambiaría en {{ info.cts|length }} CT.</p>{% endif %}
+{% if bd %}<div class="aviso">Copias en bases de datos: {% for c in bd %}<code>{{ c.bd }}</code>{% if c.pasos %} ({{ c.pasos }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.
+  La rotación quedará ABIERTA hasta que las marques.</div>{% endif %}
+{% if s.modo == "externa" %}<div class="aviso grave">Rotar NO revoca: al terminar, borra el valor viejo en el panel.</div>{% endif %}
+{% if s.modo == "derivada" and not ruta %}
+  <form method="post" action="{{ url_for('rotar_entregar', nombre=s.nombre) }}" data-confirmar="¿Generar la contraseña nueva? Todavía no cambia nada en el servidor.">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+    <button type="submit">Generar y entregar la contraseña</button>
+  </form>
+{% elif s.modo == "derivada" %}
+  <div class="aviso">Contraseña entregada en <code>{{ ruta }}</code> (fichero de /dev/shm, no se muestra aquí).
+    Cópiala ahora. Cuando la tengas guardada, aplica: el servidor cambia y el fichero se destruye.</div>
+  <form method="post" action="{{ url_for('rotar_aplicar', nombre=s.nombre) }}" data-confirmar="¿Confirmas que tienes la contraseña guardada? Se cambia el servidor.">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+    <button type="submit" class="peligro">Ya la tengo guardada: cambiar el servidor</button>
+  </form>
+{% else %}
+  <form method="post" action="{{ url_for('rotar_aplicar', nombre=s.nombre) }}" data-confirmar="¿Rotar {{ s.nombre }} en {{ plan|length }} destino(s)?">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+    <button type="submit" class="peligro">Rotar de verdad</button>
+  </form>
+{% endif %}
+{% if s.modo == "derivada" %}
+  <form method="post" action="{{ url_for('rotar_cancelar', nombre=s.nombre) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+    <button type="submit" class="secundario">Cancelar (no cambia nada)</button>
+  </form>
+{% endif %}
+{% endblock %}

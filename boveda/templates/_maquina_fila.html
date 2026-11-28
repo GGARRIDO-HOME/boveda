@@ -1,0 +1,17 @@
+{# Una máquina en una lista (portada y página del nodo): nombre, estado del último ensayo y sus programas. #}
+{% set est = ESTADOS[m.estado] %}
+<li class="maquina">
+  <div class="maquina-cab">
+    <a href="{{ url_for('maquina', destino=m.clave) }}"><strong>{{ m.texto }}</strong></a>{% if m.nombre %} <span class="suave">{{ m.nombre }}</span>{% endif %}
+    <span class="etiqueta {{ est[1] }}">{{ est[0] }}</span>
+    {% if m.encendida is false %}<span class="etiqueta">apagada</span>{% endif %}
+    {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}<span class="etiqueta ojo">falta el agente</span>{% endif %}
+  </div>
+  {% if m.programas %}<ul class="programas">
+  {% for p in m.programas %}
+    <li><a href="{{ url_for('ver_programa', svc=p.svc) }}">{{ p.svc }}</a>
+      <span class="suave">· {{ p.secretos|length }} secreto{{ "" if p.secretos|length == 1 else "s" }}</span>
+      {% if p.mundo == "desarrollo" %}<span class="etiqueta ojo">desarrollo</span>{% endif %}</li>
+  {% endfor %}
+  </ul>{% endif %}
+</li>

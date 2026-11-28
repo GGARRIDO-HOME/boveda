@@ -1,0 +1,20 @@
+{% extends "instalar_base.html" %}
+{% block titulo %}Pasos{% endblock %}
+{% block contenido %}
+<h1>Pasos de la instalación</h1>
+<p>Se hacen en orden: cada paso explica qué hace y por qué antes de pedirte nada. Cada uno comprueba lo que ya está hecho y solo hace lo que falta, así que puedes salir y volver.</p>
+<table class="tabla"><caption class="solo-lector">Pasos de la instalación</caption>
+  <tr><th scope="col">Paso</th><th scope="col">Para qué</th><th scope="col">Estado</th></tr>
+  {% for f in filas %}
+  <tr>
+    <td>{{ loop.index }}. <a href="{{ url_for('instalar.paso', nombre=f.paso.nombre) }}">{{ f.paso.titulo }}</a></td>
+    <td>{{ resumen.get(f.paso.nombre, "") }}</td>
+    <td>
+      {% if f.hecho %}<span class="etiqueta ok">hecho</span>
+      {% elif f.bloqueado %}<span class="etiqueta">pendiente</span>
+      {% else %}<span class="etiqueta ojo">por hacer</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{% block titulo %}Bóveda{% endblock %} · Bóveda</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+<script src="{{ url_for('static', filename='confirmar.js') }}" defer></script>
+{% if acceso_clave %}<script src="{{ url_for('static', filename='passkeys.js') }}" defer></script>{% endif %}
+</head>
+<body>
+<a class="saltar" href="#principal">Saltar al contenido</a>
+<header class="cabecera">
+  <a class="marca" href="{{ url_for('inicio') }}">Bóveda</a>
+  {% if not acceso_clave or con_acceso %}
+  {# 0.4.15: cuatro entradas y «Más»; lo demás cuelga de la infraestructura (nodo → máquina → programa). #}
+  {% macro enlace(endpoint, texto) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ texto }}</a>{% endmacro %}
+  {% set en_mas = request.endpoint in ("lista_programas", "agentes_web.propuestas_lista", "agentes_web.agentes_lista",
+                                        "adoptar_lista", "nodos_web.pagina", "versiones_web.pagina", "guardar") %}
+  <nav aria-label="Principal">
+    {{ enlace("inicio", "Infraestructura") }}
+    {{ enlace("lista_secretos", "Secretos") }}
+    {{ enlace("salud", "Salud") }}
+    {{ enlace("actividad", "Actividad") }}
+    <details class="menu-mas">
+      <summary{% if en_mas %} class="actual"{% endif %}>Más{% if en_mas %}<span class="solo-lector"> (aquí está la página actual)</span>{% endif %}</summary>
+      <div class="menu-lista">
+        {{ enlace("lista_programas", "Programas") }}
+        {% if desbloqueada %}{{ enlace("nodos_web.pagina", "Nodos") }}{% endif %}
+        {{ enlace("agentes_web.propuestas_lista", "Propuestas") }}
+        {{ enlace("agentes_web.agentes_lista", "Agentes") }}
+        {% if desbloqueada %}
+        {{ enlace("adoptar_lista", "Adoptar") }}
+        {{ enlace("versiones_web.pagina", "Versiones") }}
+        {{ enlace("guardar", "Guardar") }}
+        {% endif %}
+      </div>
+    </details>
+  </nav>
+  <div class="sesion">
+    {% if desbloqueada %}
+      <span class="etiqueta ok">abierta · {{ minutos }} min</span>
+      <form method="post" action="{{ url_for('bloquear') }}" class="enlinea">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit">Bloquear</button>
+      </form>
+    {% else %}
+      <a class="boton" href="{{ url_for('desbloquear') }}">Desbloquear</a>
+    {% endif %}
+    {% if con_acceso %}
+      <a href="{{ url_for('acceso.cuenta') }}"{% if request.endpoint == 'acceso.cuenta' %} aria-current="page"{% endif %}>Mi acceso</a>
+      <form method="post" action="{{ url_for('acceso.salir') }}" class="enlinea">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit">Salir</button>
+      </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</header>
+{% if instalando %}
+<div class="aviso">Instalación en curso. Cuando hayas entrado, sigue en el <a href="/instalar/">asistente de instalación</a>.</div>
+{% endif %}
+{% if solo_lectura %}
+<div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('salud') }}#motor">Revisar la versión y los datos</a></div>
+{% endif %}
+{% if modo_taller %}
+<div class="aviso ojo">MODO TALLER: el programa es código SIN firmar de este checkout y los datos son de juguete.</div>
+{% endif %}
+<main id="principal" tabindex="-1">
+{% if migas %}<nav class="migas" aria-label="Estás en"><ol>
+  {% for texto, url in migas %}<li><a href="{{ url }}">{{ texto }}</a></li>{% endfor %}
+  <li><span aria-current="page">{{ self.titulo() }}</span></li>
+</ol></nav>{% endif %}
+{% block contenido %}{% endblock %}
+</main>
+<footer>Usuario: {{ quien or "sin entrar" }} · ningún valor sale de la bóveda salvo en «Revelar».{% if not instalando %} · <a href="{{ url_for('ayuda') }}">Ayuda</a>{% endif %}</footer>
+{# 0.4.14: los modales de las ayudas que ha usado esta página (boveda/ayudas.py) y la confirmación propia. #}
+{% for ancla, a in ayudas_usadas() %}
+<dialog class="ayuda" id="{{ ancla }}" aria-labelledby="{{ ancla }}-t">
+  <h2 id="{{ ancla }}-t">{{ a.titulo }}</h2>
+  <p>{{ a.que }}</p>
+  {% if a.dudas %}<p><strong>Si dudas:</strong> {{ a.dudas }}</p>{% endif %}
+  {% if a.cuidado %}<p class="cuidado"><strong>Cuidado:</strong> {{ a.cuidado }}</p>{% endif %}
+  <form method="dialog"><button type="submit" autofocus>Entendido</button></form>
+</dialog>
+{% endfor %}
+<dialog class="confirmar" id="confirmar-global" aria-labelledby="confirmar-t">
+  <h2 id="confirmar-t">¿Seguro?</h2>
+  <p id="confirmar-texto"></p>
+  <form method="dialog" class="acciones">
+    <button type="submit" value="no" class="secundario" autofocus>No, volver</button>
+    <button type="submit" value="si">Sí, seguir</button>
+  </form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,2505 @@
+"""La web de la bóveda (v1). Flask + Jinja2, CSS propio y un JS suelto para confirmar.
+
+Ciclo de lo que escribe en producción (rotar, retirar, entregar): ensayo ->
+confirmación -> aplicar -> resultado. El plan confirmado vive en la sesión del
+servidor (`Pendiente`), con el valor, si lo hay, en un bytearray que se borra al
+aplicar, al bloquear o al caducar. Un valor NUNCA vuelve al navegador, salvo en
+Revelar.
+"""
+import datetime
+import difflib
+import functools
+import json
+import logging
+import re
+import secrets
+import time
+import unicodedata
+
+import yaml
+from flask import Flask, Response, abort, current_app, g, jsonify, redirect, render_template, request, url_for
+
+from . import acceso as AC
+from . import arranque as ARR
+from . import ayudas as AY
+from . import infra as INF
+from . import instalacion as INS
+from . import despliegues as DESP
+from . import mapa_texto as MT
+from . import passkeys as PK
+from . import presentacion as PRE
+from . import seguridad as S
+from .config import Config
+from .motor import CONTRATO, CambiadoPorOtro, ErrorMotor, Motor, MotorDesanclado, Ocupado
+from .registros import Auditoria, CacheEnsayos, Diario, ValorEnRegistro
+
+COOKIE = "boveda_sid"
+CSP = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
+VIDA_PENDIENTE = 600
+URL_PANEL = re.compile(r"https?://[^\s'\"<>]+")
+DOMINIO_PANEL = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}(/[^\s'\"<>]*)?$")
+VIDA_COPIAS = 3600                       # una búsqueda de copias vale una hora para autorizar una rotación
+HUELLA_BD = re.compile(r"^[0-9a-f]{10}$")
+log = logging.getLogger("boveda.acceso")
+
+
+class Conflicto(Exception):
+    """409 con un mensaje para la persona."""
+
+
+# ── Arranque ──────────────────────────────────────────────────────────────────
+def create_app(config: Config | None = None, motor: Motor | None = None, reloj=None) -> Flask:
+    from . import agentes as AG   # aquí y no arriba: agentes.py importa de este fichero
+    config = config or Config.desde_entorno()
+    app = Flask(__name__)
+    app.config["BOVEDA"] = config
+    app.config["MAX_CONTENT_LENGTH"] = 128 * 1024
+    reloj = reloj or S.ahora
+    sin_bóveda = ARR.pendiente(config)           # sin identidad ni datos: solo el asistente de arranque
+    instalando = config.instalacion              # producción sin la marca: solo /instalar (docs §3)
+    if instalando:
+        motor = ARR.MotorVacio(config)           # nada del motor corre en el modo instalación
+    elif motor is None:
+        if sin_bóveda:
+            motor = ARR.MotorVacio(config)
+        else:
+            from .motor.paquete import MotorPaquete
+            motor = MotorPaquete(config)
+    AY.registrar(app)
+    PRE.registrar(app)
+    app.context_processor(lambda: {"modo_taller": config.modo == "taller", "modo_personal": config.modo == "personal"})
+    app.extensions["boveda"] = {
+        "motor": motor, "reloj": reloj, "sesiones": S.Sesiones(reloj),
+        "limitador": S.Limitador(reloj, config.intentos, config.ventana_min * 60),
+        "auditoria": Auditoria(config.auditoria), "diario": Diario(config.diario),
+        "ensayos": CacheEnsayos(config.estado / "ensayos.json"), "verificacion": {},
+        "copias": {}, "barrido": {"ultimo": -1e9},
+        "agentes": AG.Almacen(config.estado, reloj), "cubo": AG.Cubo(reloj),
+        "instalacion": INS.Almacen(reloj, config.sesion_min),
+        # 0.4: la puerta de usuario y contraseña (o passkey). Solo se usa con BOVEDA_ACCESO=clave.
+        "acceso": AC.Almacen(config.estado, reloj, config.acceso_dias), "retos": PK.Retos(reloj),
+        # Las sesiones de quien aún no ha entrado van aparte: un aluvión anónimo no expulsa las de nadie dentro.
+        "sesiones_anon": S.Sesiones(reloj, maximo=1000, horas_anonima=1),
+        "limitador_acceso": S.Limitador(reloj, config.intentos, config.ventana_min * 60),
+        # Se decide al crear la app y no cambia: escribir la marca (último paso) no pasa a modo normal a mitad.
+        "instalando": instalando,
+    }
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)   # su log lleva la URL con la query
+    _registrar(app)
+    if not sin_bóveda and not instalando:
+        with app.app_context():                            # lo que quedó de una caída, fuera al arrancar
+            _barrido_seguro(todas=False)
+    # La API de agentes y sus pantallas van en módulos aparte (paso 6): dependen de los
+    # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
+    from . import agentes_web, nodos_web, versiones_web
+    from .api_agentes import bp as bp_api
+    if config.acceso == "clave":
+        from .acceso_web import bp as bp_acceso
+        app.register_blueprint(bp_acceso)        # también en modo instalación: allí también hay que entrar
+    if instalando:
+        INS.cargar_pasos()
+        app.register_blueprint(INS.bp)           # con la marca, /instalar no existe
+        return app
+    app.register_blueprint(bp_api)
+    app.register_blueprint(agentes_web.bp)
+    app.register_blueprint(nodos_web.bp)
+    app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
+    return app
+
+
+def ext(nombre):
+    return current_app.extensions["boveda"][nombre]
+
+
+def cfg() -> Config:
+    return current_app.config["BOVEDA"]
+
+
+def motor() -> Motor:
+    return ext("motor")
+
+
+def ahora() -> float:
+    return ext("reloj")()
+
+
+def por() -> str:
+    return f"{g.quien}@web"
+
+
+def auditar(accion: str, **campos) -> None:
+    valores = list(g.sesion.valores) if g.get("sesion") else []
+    try:
+        ext("auditoria").anotar(accion, g.quien, valores=valores, **campos)
+    except ValorEnRegistro:
+        ext("auditoria").anotar(accion, g.quien, aviso="línea descartada: llevaba un valor")
+
+
+def error(mensaje: str, codigo: int = 400):
+    return render_template("error.html", mensaje=mensaje, codigo=codigo), codigo
+
+
+def desbloqueada() -> bool:
+    return bool(g.get("sesion")) and g.sesion.desbloqueada(ahora())
+
+
+def requiere_desbloqueo(f):
+    @functools.wraps(f)
+    def envoltura(*a, **kw):
+        if not desbloqueada():
+            if request.method == "GET":
+                return redirect(url_for("desbloquear", siguiente=request.path))
+            return error("Esta acción necesita la sesión desbloqueada.", 403)
+        return f(*a, **kw)
+    return envoltura
+
+
+def solo_lectura_motivo() -> str | None:
+    if getattr(motor(), "contrato", None) != CONTRATO:
+        return f"el motor cumple el contrato {getattr(motor(), 'contrato', '?')} y la web necesita el {CONTRATO}"
+    e = motor().estado_motor()
+    return None if e.anclado else (e.motivo or "motor desanclado")
+
+
+def escritura(libre: bool = True):
+    """Seguridad 7 y 11: con el motor desanclado, 409; con el cerrojo ocupado o
+    una operación abierta en el diario, 409 y no se empieza otra."""
+    def deco(f):
+        @functools.wraps(f)
+        def envoltura(*a, **kw):
+            motivo = solo_lectura_motivo()
+            if motivo:
+                return error(f"Solo lectura: {motivo}. Se revisa al desbloquear (o en Salud).", 409)
+            if libre:
+                ocupado = motor().ocupado()
+                if ocupado:
+                    return error(f"La bóveda está ocupada ({ocupado}). Espera a que termine.", 409)
+                if any(o.get("tipo") != TIPO_ENTREGA for o in ext("diario").abiertas().values()):
+                    return error("Hay una operación a medias en el diario. Resuélvela en Salud antes de empezar otra.",
+                                 409)
+            return f(*a, **kw)
+        return envoltura
+    return deco
+
+
+def origen_peticion() -> str:
+    """Para el límite de intentos. Detrás de `tailscale serve` todo llega desde
+    127.0.0.1: con la IP sola, el límite sería global. Con el login de Tailscale
+    (ya filtrado por BOVEDA_LOGINS) cuenta por persona."""
+    # Solo cuenta un login que la lista de BOVEDA_LOGINS admite: la cabecera la manda el cliente, y sin esa lista
+    # (taller) cualquiera cambiaría de «persona» con cada petición y el límite no pararía nada.
+    if cfg().acceso == "clave":
+        acceso = g.get("acceso")
+        return f"usuario:{acceso['usuario']}" if acceso else (request.remote_addr or "?")
+    login = request.headers.get("Tailscale-User-Login", "").strip()
+    if login and login in cfg().logins:
+        return f"login:{login}"
+    return request.remote_addr or "?"
+
+
+def comprobar_frase():
+    """-> (identidad | None, respuesta de error | None). El intento se RESERVA antes de descifrar (cuenta para
+    el límite aunque la frase sea buena o el proceso se caiga a mitad); una contraseña mala se queda contada."""
+    origen = origen_peticion()
+    espera = ext("limitador").reservar(origen)
+    if espera:
+        auditar("desbloqueo-limitado", origen=origen)
+        return None, error(f"Demasiados intentos. Vuelve a probar en {espera // 60 + 1} min.", 429)
+    ruta = cfg().identidad
+    if not ruta or not ruta.exists():
+        ext("limitador").anular(origen)
+        return None, error("No hay fichero de identidad configurado (BOVEDA_IDENTIDAD).", 500)
+    try:
+        ident = S.abrir_identidad(ruta.read_bytes(), request.form.get("frase", ""))
+    except S.ContrasenaIncorrecta:
+        return None, None
+    except BaseException:
+        ext("limitador").anular(origen)
+        raise
+    ext("limitador").exito(origen)
+    return ident, None
+
+
+def maquinas() -> frozenset:
+    """Las máquinas con nombre de `topologia` (boveda.yaml): los destinos que no son un CT."""
+    from . import agentes as AG
+    return AG.maquinas_de(cfg().datos)
+
+
+def nuevo_pendiente(tipo: str, datos: dict, valor: bytearray | None = None) -> S.Pendiente:
+    for p in g.sesion.pendientes.values():
+        S.borrar(p.valor)
+        _cancelar_entrega(p.datos)              # una contraseña entregada que nadie aplicará: fuera
+    g.sesion.pendientes.clear()
+    # Lo ensayado queda atado al estado que lo produjo (mapa, plantillas, vault, HEAD):
+    # si cambia antes de aplicar, `exigir_mismo_estado` lo para.
+    datos = {**datos, "estado": motor().huella_estado()}
+    p = S.Pendiente(id=secrets.token_urlsafe(16), tipo=tipo, datos=datos, valor=valor, creada=ahora())
+    g.sesion.pendientes[p.id] = p
+    return p
+
+
+def tomar_pendiente(tipo: str) -> S.Pendiente:
+    p = g.sesion.pendientes.pop(request.form.get("pendiente", ""), None)
+    if p is None or p.tipo != tipo or ahora() - p.creada > VIDA_PENDIENTE:
+        if p:
+            S.borrar(p.valor)
+        raise Conflicto("No hay un ensayo confirmable (caducó o ya se usó). Vuelve a ensayar.")
+    return p
+
+
+def exigir_mismo_estado(p: S.Pendiente) -> None:
+    """Dentro del escritor, antes de aplicar: lo que se aplica es lo que se ensayó."""
+    if motor().huella_estado() != p.datos.get("estado"):
+        S.borrar(p.valor)
+        raise Conflicto("El mapa, una plantilla, el vault o el motor cambiaron desde el ensayo. Vuelve a ensayar.")
+
+
+def panel_de(texto):
+    texto = str(texto or "")
+    m = URL_PANEL.search(texto)
+    if m:
+        return m.group(0)
+    primero = texto.split()[0] if texto.split() else ""
+    return "https://" + primero if DOMINIO_PANEL.match(primero) else None
+
+
+def despliegues(mapa=None) -> dict:
+    mapa = mapa if mapa is not None else motor().mapa()
+    # 0.4.15: también los programas en una máquina con nombre (antes se perdían de todas las listas).
+    return {str(k): v for k, v in (mapa.get("despliegues") or {}).items()
+            if isinstance(v, dict) and DESP.destino_ok(v.get("ct"))}
+
+
+def arbol() -> dict:
+    """0.4.15: la infraestructura como árbol (boveda/infra.py): nodo → máquina → programas → secretos."""
+    from . import nodos_conexion as NC
+    try:
+        conectados = NC.cargar(cfg().estado)
+    except NC.ErrorNodos:
+        conectados = {}                         # la página «Nodos» dice por qué; el árbol sale sin ellos
+    return INF.construir(despliegues(), INF.leer_topologia(cfg().datos), conectados, secretos(),
+                         ext("ensayos").leer(), NC.ofrecidos(cfg().estado), NC.cargar_inventario(cfg().estado))
+
+
+def migas_de(destino, *resto) -> list:
+    """Las migas de pan hasta una máquina (Infraestructura › nodo › máquina), más lo que se añada: [(texto, url)]."""
+    a = arbol()
+    m = a["maquinas"].get(str(destino))
+    salida = [("Infraestructura", url_for("inicio"))]
+    if m and m["nodo"]:
+        salida.append((INF.buscar_nodo(a, m["nodo"])["nombre"], url_for("nodos_web.nodo", nodo=m["nodo"])))
+    tipo, texto = (m["tipo"], m["texto"]) if m else INF.etiqueta(destino, INF.leer_topologia(cfg().datos))
+    salida.append((texto, url_for("maquina", destino=str(destino))))
+    return salida + list(resto)
+
+
+def avisos_rapidos(a: dict) -> list:
+    """Lo que hay que revisar sin preguntar a nadie (la portada no hace esperar): el detalle está en Salud."""
+    m = motor()
+    avisos = []
+    if not m.estado_motor().anclado:
+        avisos.append("La bóveda está en solo lectura: revisa la versión o los datos al desbloquear")
+    abiertas = ext("diario").abiertas()
+    if abiertas:
+        avisos.append(f"{len(abiertas)} operación(es) sin terminar")
+    v = ext("verificacion").get("todo")
+    if v and not v.get("ok"):
+        avisos.append("La última verificación encontró diferencias")
+    cambios = sum(1 for x in a["maquinas"].values() if x["estado"] in ("cambios", "error"))
+    if cambios:
+        avisos.append(f"{cambios} máquina(s) con cambios sin entregar o errores")
+    if m.ocupado():
+        avisos.append("Hay una operación en curso")
+    return avisos
+
+
+def ficha(nombre: str, seccion: str, e, vault: dict) -> dict:
+    e = e if isinstance(e, dict) else {}
+    destinos = [d for d in (e.get("destinos") or []) if isinstance(d, dict)]
+    pf = e.get("prueba_funcional")
+    clave = nombre.upper() if seccion == "services" else nombre.lower()
+    return {
+        "nombre": nombre, "seccion": seccion, "modo": str(e.get("rotacion") or "—"), "destinos": destinos,
+        "servicios": sorted({str(d.get("servicio")) for d in destinos if d.get("servicio")}),
+        "rotado": str(e.get("rotado") or ""), "panel": panel_de(e.get("panel") or e.get("revocar")),
+        "panel_texto": str(e.get("panel") or ""), "revocar": str(e.get("revocar") or ""),
+        "nota": str(e.get("nota") or ""), "en_vault": clave in vault.get(seccion, set()),
+        "rol": str(e.get("rol") or ""), "herramienta": str(e.get("herramienta") or ""),
+        "usuario": str(e.get("usuario") or ""), "procedimiento": str(e.get("procedimiento") or ""),
+        "aviso_rotacion": str(e.get("aviso_rotacion") or ""),
+        "prueba": pf if isinstance(pf, dict) else ({"tipo": "ninguna (declarado)"} if pf == "none" else None),
+    }
+
+
+MAX_ACTIVIDAD = 2000
+COPIA_BOVEDA = re.compile(r"\.bak-[0-9]{8}-[0-9]{6}$")    # la copia previa que deja «Entregar»
+
+# 0.5.1 (I1, I2, I4): la lista de Secretos. Accesos rápidos (`estado`), orden de la tabla y «viejo».
+ESTADOS_SECRETO = ("falta", "sin_destinos", "viejo")
+ORDENES_SECRETO = ("nombre", "cambio", "vault")
+DIAS_VIEJO = 365
+
+
+def plano(texto) -> str:
+    """Para buscar: sin mayúsculas ni tildes («Contraseña» y «contrasena» casan)."""
+    t = unicodedata.normalize("NFKD", str(texto or "").lower())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def texto_de_busqueda(s: dict, nombres_maquina: dict) -> str:
+    """Todo lo que «Buscar» mira de un secreto: nombre, programas, máquinas de los destinos (número o nombre, y el
+    nombre del inventario), variables, nota y panel. Nunca el valor."""
+    partes = [s["nombre"], s["nota"], s["panel_texto"], *s["servicios"]]
+    for d in s["destinos"]:
+        ct = str(d.get("ct") or "")
+        partes += [ct, nombres_maquina.get(ct, ""), str(d.get("var") or "")]
+    return plano(" ".join(partes))
+
+
+def casa_busqueda(q: str, texto: str) -> bool:
+    """Cada palabra de `q` tiene que estar en el texto (en cualquier orden)."""
+    return all(p in texto for p in plano(q).split())
+
+
+def es_viejo(s: dict, hoy: datetime.date) -> bool:
+    """Sin cambiar hace más de un año, o sin fecha válida de último cambio. Los que no se cambian nunca
+    (`no_rotar`) no cuentan: son así a propósito."""
+    if s.get("modo") == "no_rotar":
+        return False
+    d = PRE.dia_de(s["rotado"])
+    return d is None or (hoy - d).days > DIAS_VIEJO
+
+
+def en_estado(s: dict, estado: str, hoy: datetime.date) -> bool:
+    if estado == "falta":
+        return not s["en_vault"]
+    if estado == "sin_destinos":
+        return not s["destinos"]
+    if estado == "viejo":
+        return es_viejo(s, hoy)
+    return True
+
+
+def ordenar_secretos(lista: list, orden: str) -> list:
+    """`nombre` (A-Z); `cambio`: los que llevan más tiempo sin cambiar primero (sin fecha, los primeros);
+    `vault`: primero los que faltan."""
+    if orden == "cambio":
+        return sorted(lista, key=lambda s: (PRE.dia_de(s["rotado"]) or datetime.date.min, s["nombre"]))
+    if orden == "vault":
+        return sorted(lista, key=lambda s: (s["en_vault"], s["nombre"]))
+    return sorted(lista, key=lambda s: s["nombre"])
+
+
+def _nombres_de_secretos(mapa: dict) -> set:
+    """Los nombres que no se proponen: los del mapa y las claves del vault aunque no estén en el mapa (una huérfana
+    se pisaría al dar de alta)."""
+    vault = motor().claves_en_vault()
+    return ({str(n) for sec in S.SECCIONES for n in (mapa.get(sec) or {})}
+            | {str(k).lower() for sec in S.SECCIONES for k in vault.get(sec, ())})
+
+
+def nombres_propuestos(svc: str, variables, existentes=()) -> dict:
+    """0.5.1 (I5): el nombre que se propone para el secreto de cada variable de un programa: `programa_variable`
+    en minúsculas, sin repetir el programa si la variable ya empieza por él (`prueba` + `PRUEBA_TOKEN` →
+    `prueba_token`). Si ese nombre corto ya existe en la bóveda, o choca con el de otra variable del mismo
+    formulario (`TOKEN` también daría `prueba_token`), se queda el largo. Solo cambia lo que se propone."""
+    base = re.sub(r"[^a-z0-9_]", "_", str(svc).lower())
+    variables = list(variables)
+
+    def largo(v):
+        return re.sub(r"[^a-z0-9_]", "_", f"{base}_{v}".lower())
+
+    def corto(v):
+        c = re.sub(r"[^a-z0-9_]", "_", str(v).lower())
+        return c if c.startswith(base + "_") and len(c) > len(base) + 1 else None
+
+    ocupados = set(existentes) | {largo(v) for v in variables if corto(v) is None}
+    return {v: (corto(v) if corto(v) and corto(v) not in ocupados else largo(v)) for v in variables}
+
+
+def secretos(mapa=None) -> list:
+    mapa = mapa if mapa is not None else motor().mapa()
+    vault = motor().claves_en_vault()
+    out = []
+    for seccion in S.SECCIONES:
+        for nombre, e in (mapa.get(seccion) or {}).items():
+            out.append(ficha(str(nombre), seccion, e, vault))
+    return sorted(out, key=lambda x: x["nombre"])
+
+
+def buscar_secreto(nombre: str):
+    if not S.NOMBRE_OK.match(nombre or ""):
+        abort(404)
+    mapa = motor().mapa()
+    s = MT.seccion_de(mapa, nombre)
+    if not s:
+        abort(404)
+    return ficha(nombre, s, mapa[s][nombre], motor().claves_en_vault()), mapa
+
+
+def programa(svc: str) -> dict:
+    d = despliegues().get(svc)
+    if d is None:
+        abort(404)
+    return d
+
+
+def ensayar(ct: int):
+    r, bloques = motor().ensayo(ct, g.sesion.clave())
+    if not bloques:
+        # El motor ya tapa los valores; de su salida solo se enseña la última línea con texto (el motivo).
+        lineas = [l.strip() for l in (r.texto or "").splitlines() if l.strip()]
+        motivo = lineas[-1][:300] if lineas else "el ensayo no devolvió resultado (¿clave, SSH o registro?)"
+        bloques = [{"ct": ct, "servicio": "(ninguno)", "ruta": "(sin leer)", "veredicto": "ERROR", "diff": [],
+                    "solo_ct": [], "solo_tpl": [], "error": motivo}]
+    ext("ensayos").guardar(ct, bloques)
+    return r, bloques
+
+
+def leer_valor(prefijo: str = "", seccion: str | None = None) -> bytearray:
+    """El valor de un formulario de alta/rotación: pegado o generado. `seccion`,
+    la de verdad cuando el secreto ya existe (no la que diga el formulario)."""
+    origen = request.form.get(prefijo + "origen", "pegado")
+    seccion = seccion or request.form.get(prefijo + "seccion", "services")
+    if origen == "generado":
+        try:
+            n = int(request.form.get(prefijo + "longitud", "32"))
+        except ValueError:
+            raise S.EntradaInvalida("La longitud tiene que ser un número.") from None
+        return S.generar_valor(n, request.form.get(prefijo + "alfabeto", "alnum"))
+    valor = request.form.get(prefijo + "valor", "")
+    S.validar_valor_pegado(valor, seccion)
+    return bytearray(valor.encode())
+
+
+# ── Ficha del programa: valores de configuración, reinicio, prueba, mover, retirar ──
+VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&~-]{1,512}$")
+REINICIOS_WEB = ("compose", "systemd", "ninguno")
+FILAS_PROGRAMA = 4          # filas de variables en «Nuevo programa» (sin JavaScript: las vacías no cuentan)
+PRUEBA_ESPERA_DEFECTO = 200
+CAMPOS_DESPLIEGUE = (("ct", "CT"), ("env", "fichero .env"), ("unidad", "unidad"), ("reinicio", "reinicio"),
+                     ("prueba_funcional", "prueba funcional"))
+
+
+def pimienta_bytes() -> bytes | None:
+    try:
+        return cfg().pimienta.read_bytes().strip() if cfg().pimienta else None
+    except OSError:
+        return None
+
+
+def comprobable() -> bool:
+    """¿Se pueden comparar valores con las huellas del vault? Sin pimienta, o si la
+    pimienta no es la de las huellas, no: y entonces no se muestra ni se guarda nada."""
+    pim = pimienta_bytes()
+    if not pim:
+        return False
+    h = motor().huellas()
+    return isinstance(h, dict) and h.get("pimienta") == S.hp("pimienta", pim)[:8]
+
+
+def coincidencias_con_vault(texto: str) -> set:
+    """Nombres de los secretos del vault que aparecen en `texto`, por huella: nunca
+    se compara ni se muestra el valor. Vacío si no hay coincidencias o no se puede
+    comprobar: usa `comprobable()` antes si eso importa."""
+    if not comprobable():
+        return set()
+    pim = pimienta_bytes()
+    h = motor().huellas()
+    nombres = set(S.secretos_por_huellas(texto, h, pim))
+    entero = (h.get("agujas") or {}).get(S.hp(texto, pim))         # el valor entero, aunque sea corto
+    if entero:
+        nombres.add(entero)
+    return nombres
+
+
+def valor_de_configuracion(valor: str) -> str:
+    """Un valor que NO es secreto (va en la plantilla tal cual). Si coincide con un
+    secreto del vault, se niega y se dice el NOMBRE del secreto, nunca el valor."""
+    if not VALOR_PLANO.match(valor or ""):
+        raise S.EntradaInvalida("Un valor de configuración admite letras, cifras y ._:/@+,=%?&~- (1 a 512). "
+                                "Un secreto no va aquí: va como secreto.")
+    if not comprobable():
+        raise S.EntradaInvalida("Sin la pimienta de las huellas no se puede comprobar que el valor no sea un "
+                                "secreto: no se guarda.")
+    hallados = coincidencias_con_vault(valor)
+    if hallados:
+        raise S.EntradaInvalida(f"Ese valor coincide con el secreto «{sorted(hallados)[0]}» del vault. "
+                                f"No es configuración: dale su variable como secreto.")
+    return valor
+
+
+def _mostrar_valor(valor) -> str:
+    if valor is None:
+        return "—"
+    if not comprobable() or coincidencias_con_vault(str(valor)):
+        return "••• (no se muestra)"
+    return str(valor)
+
+
+def _valores_visibles(tpl: str | None) -> list:
+    """Los valores de configuración de una plantilla. Los que coinciden con el
+    vault, o todos si no se puede comprobar, salen ocultos."""
+    return [{"var": v["var"], "valor": _mostrar_valor(v["valor"])} for v in MT.valores_plantilla(tpl or "")]
+
+
+# ── Destinos de cualquier formato (paso 5c, B1) ──────────────────────────────
+# La web valida la forma de cada campo; las reglas del registro (formato, clave, combinaciones) las
+# comprueba el hijo en el ensayo (`boveda.motor.localizar`), antes de que nada se guarde.
+FORMATOS_WEB = ("fichero", "pem", "env_ml", "yaml", "yaml_lista", "php", "postfix_sasl", "postgres_fila")
+FORMATOS_ENTERO = ("fichero", "pem")
+CLAVE_DESTINO = re.compile(r"^[A-Za-z0-9_.:=@+-]{1,128}$")
+TRAMO_DESTINO = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+BASE_DESTINO = re.compile(r"^[A-Za-z0-9_]{1,63}$")
+DUENO_DESTINO = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+MODO_DESTINO = re.compile(r"^0[0-7]{3}$")
+CAMPOS_ENSAYO_DESTINO = ("ct", "servicio", "formato", "fichero", "clave", "var", "seccion", "dentro", "modo", "dueno")
+
+
+def _destinos_formateados(svc: str) -> list:
+    """Destinos de cualquier formato que escriben en este programa. `indice` es la posición del destino
+    en la lista `destinos` de su secreto (la misma que usa el registro y la entrega)."""
+    out = []
+    mapa = motor().mapa()
+    for seccion in S.SECCIONES:
+        for nombre, e in (mapa.get(seccion) or {}).items():
+            for i, d in enumerate(((e or {}).get("destinos") or [])):
+                if isinstance(d, dict) and d.get("servicio") == svc and d.get("formato"):
+                    out.append({"secreto": nombre, "indice": i, "ct": d.get("ct"), "formato": d["formato"],
+                                "fichero": d.get("fichero") or "—", "clave": d.get("clave") or d.get("var") or "",
+                                "seccion": d.get("seccion") or "", "dentro": d.get("dentro") or "",
+                                "modo": d.get("modo") or "", "dueno": d.get("dueno") or ""})
+    return out
+
+
+def _destino_del_formulario(ct: int, svc: str) -> dict:
+    """El destino tal como se guardaría. Solo se pasan los campos que el formulario trae."""
+    formato = request.form.get("formato", "")
+    if formato not in FORMATOS_WEB:
+        raise S.EntradaInvalida("Formato desconocido.")
+    fichero = request.form.get("fichero", "").strip()
+    if formato == "postgres_fila":
+        if not BASE_DESTINO.match(fichero):
+            raise S.EntradaInvalida("En postgres_fila el fichero es el nombre de la base (letras, cifras y _).")
+    else:
+        fichero = S.validar_ruta(fichero)
+    destino = {"ct": ct, "servicio": svc, "formato": formato, "fichero": fichero}
+    for campo, patron, aviso in (
+            ("clave", CLAVE_DESTINO, "La clave admite letras, cifras y ._:=@+- (hasta 128)."),
+            ("seccion", TRAMO_DESTINO, "La sección admite letras, cifras y ._- (solo yaml)."),
+            ("dentro", TRAMO_DESTINO, "El contenedor admite letras, cifras y ._-.")):
+        v = request.form.get(campo, "").strip()
+        if v:
+            if not patron.match(v):
+                raise S.EntradaInvalida(aviso)
+            destino[campo] = v
+    modo = request.form.get("modo", "").strip()
+    dueno = request.form.get("dueno", "").strip()
+    if modo or dueno:
+        if formato not in FORMATOS_ENTERO:
+            raise S.EntradaInvalida("Modo y dueño solo se fijan en un fichero entero (formato fichero o pem).")
+        if modo:
+            if not MODO_DESTINO.match(modo):
+                raise S.EntradaInvalida("El modo es octal de cuatro cifras, como 0600.")
+            destino["modo"] = modo
+        if dueno:
+            if not DUENO_DESTINO.match(dueno):
+                raise S.EntradaInvalida("El dueño es un usuario de sistema (minúsculas, cifras, _ y -).")
+            destino["dueno"] = dueno
+    return destino
+
+
+def _nombres_secretos() -> list:
+    mapa = motor().mapa()
+    return sorted(n for s in S.SECCIONES for n in (mapa.get(s) or {}))
+
+
+def _ensayar_formateados(ct: int) -> list:
+    """Los destinos de cualquier formato de este CT, ensayados (solo lectura). Va en la entrega."""
+    out = []
+    mapa = motor().mapa()
+    for seccion in S.SECCIONES:
+        for nombre, e in (mapa.get(seccion) or {}).items():
+            for i, d in enumerate(((e or {}).get("destinos") or [])):
+                if isinstance(d, dict) and d.get("formato") and d.get("ct") == ct:
+                    destino = {k: d[k] for k in CAMPOS_ENSAYO_DESTINO if d.get(k) is not None}
+                    _, info = motor().ensayar_destino(destino)
+                    out.append({"secreto": nombre, "indice": i, "formato": d["formato"],
+                                "fichero": d.get("fichero") or "—", "info": info})
+    return out
+
+
+def _campos_datos() -> dict:
+    """Lo que el formulario de datos pide. Un campo en blanco vuelve al valor por defecto."""
+    ruta = S.validar_ruta(request.form.get("ruta"))
+    unidad = S.validar_unidad(request.form.get("unidad")) or None
+    reinicio = request.form.get("reinicio", "compose")
+    if reinicio not in REINICIOS_WEB:
+        raise S.EntradaInvalida("Reinicio desconocido.")
+    url = request.form.get("prueba_url", "").strip()
+    espera = request.form.get("prueba_espera", "").strip() or str(PRUEBA_ESPERA_DEFECTO)
+    prueba = None
+    if url:
+        if not espera.isdigit():
+            raise S.EntradaInvalida("El código HTTP esperado es un número (100 a 599).")
+        prueba = {"tipo": "http", "url": url, "espera": int(espera)}
+    return {"env": ruta, "unidad": unidad, "reinicio": None if reinicio == "compose" else reinicio,
+            "prueba_funcional": prueba}
+
+
+def _exigir_programa_cabe(mapa: dict, svc: str, entrada: dict) -> None:
+    """0.4.13: antes de escribir nada, que el registro siga valiendo con el programa nuevo (un principal por CT, un
+    fichero por programa). Si no, se dice qué hacer en vez de dejar un registro que el motor no carga."""
+    desp = mapa.get("despliegues") or {}
+    for otro, e in desp.items():
+        if isinstance(e, dict) and e.get("ct") == entrada["ct"] and e.get("env") == entrada["env"]:
+            raise S.EntradaInvalida(f"El programa «{otro}» ya escribe {entrada['env']} en {entrada['ct']}: elige otro "
+                                    f"fichero, o retira «{otro}» antes (su página → «Más opciones» → «Retirar»).")
+    try:
+        # El desplegador indexa por destino (CT o máquina): un programa principal en cada uno.
+        DESP.normalizar({**{n: x for n, x in desp.items() if isinstance(x, dict) and DESP.destino_ok(x.get("ct"))},
+                         svc: entrada})
+    except DESP.ErrorDespliegues as e:
+        if "principales" in str(e):
+            otro = next((n for n, x in desp.items() if isinstance(x, dict) and x.get("ct") == entrada["ct"]
+                         and not x.get("secundario")), "otro")
+            raise S.EntradaInvalida(f"En {entrada['ct']} ya está el programa «{otro}». Cada CT tiene un programa "
+                                    f"principal: retira «{otro}» antes (su página → «Más opciones» → «Retirar»), o "
+                                    "usa otro destino.") from None
+        raise S.EntradaInvalida(f"El registro no quedaría válido: {e}") from None
+
+
+def _plan_mapa(texto: str, plan: dict) -> str:
+    svc = plan["svc"]
+    if plan["accion"] == "datos":
+        for clave, valor in plan["campos"].items():
+            texto = MT.fijar_clave_despliegue(texto, svc, clave, valor)
+        return texto
+    if plan["accion"] == "mover":
+        return MT.cambiar_ct_programa(texto, svc, plan["ct"])
+    if plan["accion"] == "retirar":
+        return MT.retirar_programa(texto, svc)
+    raise S.EntradaInvalida("Acción desconocida.")
+
+
+def _plan_plantilla(texto: str, plan: dict) -> str:
+    if plan["accion"] == "valor":
+        return MT.fijar_linea_plantilla(texto, plan["var"], f"{plan['var']}={plan['valor']}")
+    if plan["accion"] == "quitar_valor":
+        return MT.quitar_linea_plantilla(texto, plan["var"])
+    raise S.EntradaInvalida("Acción desconocida.")
+
+
+def _v_despliegue(clave: str, valor) -> str:
+    if valor is None:
+        return "—"
+    if clave == "prueba_funcional" and isinstance(valor, dict):
+        return f"{valor.get('url')} (espera HTTP {valor.get('espera')})"
+    return str(valor)
+
+
+def _resumen_mapa(antes: dict, despues: dict, plan: dict) -> list:
+    """Lo que cambia, en frases. Nunca un valor de secreto: los campos del mapa no los llevan."""
+    svc = plan["svc"]
+    a = (antes.get("despliegues") or {}).get(svc) or {}
+    d = (despues.get("despliegues") or {}).get(svc) or {}
+    lineas = []
+    if plan["accion"] == "retirar" and svc not in (despues.get("despliegues") or {}):
+        lineas.append(f"«{svc}» sale de despliegues. Su plantilla se queda como está.")
+    for clave, nombre in CAMPOS_DESPLIEGUE:
+        if a.get(clave) != d.get(clave):
+            lineas.append(f"{nombre}: {_v_despliegue(clave, a.get(clave))} → {_v_despliegue(clave, d.get(clave))}")
+    for seccion in ("services", "infrastructure"):
+        for nombre, e in (antes.get(seccion) or {}).items():
+            antes_d = [x for x in ((e or {}).get("destinos") or []) if isinstance(x, dict) and x.get("servicio") == svc]
+            ahora_d = [x for x in ((((despues.get(seccion) or {}).get(nombre)) or {}).get("destinos") or [])
+                       if isinstance(x, dict) and x.get("servicio") == svc]
+            if antes_d == ahora_d:
+                continue
+            if len(antes_d) == len(ahora_d):
+                for x, y in zip(antes_d, ahora_d):
+                    if x != y:
+                        lineas.append(f"Destino {nombre} ({x.get('var', '—')}): CT {x.get('ct')} → CT {y.get('ct')}")
+            else:
+                lineas.append(f"Destinos de {nombre} hacia {svc}: {len(antes_d)} → {len(ahora_d)}")
+    return lineas
+
+
+def _diff(antes: str, despues: str, plantilla: bool = False) -> str:
+    """El diff tal cual, con las líneas que contienen un valor del vault ocultas.
+    En una plantilla, sin pimienta no se puede comprobar nada: no se enseña el diff."""
+    if plantilla and not comprobable():
+        return "[diff oculto: sin la pimienta no se puede comprobar que no haya secretos]"
+    out = []
+    for linea in difflib.unified_diff(antes.splitlines(), despues.splitlines(), "actual", "nuevo", n=2,
+                                      lineterm=""):
+        if linea.startswith(("---", "+++", "@@")):
+            out.append(linea)
+            continue
+        # Contexto (" "), quitada (-) y añadida (+): todas pueden llevar un valor.
+        if coincidencias_con_vault(linea[1:]):
+            linea = linea[:1] + "[línea oculta: contiene un valor del vault]"
+        out.append(linea)
+    return "\n".join(out)
+
+
+def _confirmar(svc, tipo, plan, titulo, cambios, diff, peligro, aplicar_url, volver_url):
+    p = nuevo_pendiente(tipo, {"plan": plan, "cambios": cambios})
+    return render_template("programa_confirmar.html", svc=svc, titulo=titulo, cambios=cambios, diff=diff,
+                           pendiente=p.id, peligro=peligro, aplicar_url=aplicar_url, volver_url=volver_url)
+
+
+def _ensayo_mapa(svc: str, tipo: str, plan: dict, titulo: str, peligro: bool, aplicar: str):
+    antes = motor().mapa_texto()
+    despues = _plan_mapa(antes, plan)
+    if despues == antes:
+        raise S.EntradaInvalida("No cambia nada: no hay nada que aplicar.")
+    try:
+        DESP.normalizar((yaml.safe_load(despues) or {}).get("despliegues"))
+    except DESP.ErrorDespliegues as e:
+        raise S.EntradaInvalida(f"El registro no quedaría válido: {e}") from None
+    cambios = _resumen_mapa(yaml.safe_load(antes) or {}, yaml.safe_load(despues) or {}, plan)
+    auditar("programa-ensayo", servicio=svc, operacion=plan["accion"])
+    return _confirmar(svc, tipo, plan, titulo, cambios, _diff(antes, despues), peligro,
+                      url_for(aplicar, svc=svc), url_for("ver_programa", svc=svc))
+
+
+def _aplicar_programa(svc: str, tipo: str) -> None:
+    """Aplica lo ensayado. Bajo el escritor, y solo si el estado no ha cambiado (409).
+    Mover y retirar tocan varios sitios: van en el diario, como las altas y las rotaciones."""
+    p = tomar_pendiente(tipo)
+    if p.datos["plan"]["svc"] != svc:
+        S.borrar(p.valor)
+        raise Conflicto("El ensayo confirmado es de otro programa.")
+    plan = p.datos["plan"]
+    with motor().escritor(f"web programa {svc} {plan['accion']} ({por()})"):
+        exigir_mismo_estado(p)
+        if plan["accion"] in ("valor", "quitar_valor"):
+            motor().editar_plantilla(svc, lambda t: _plan_plantilla(t, plan))
+        elif plan["accion"] in ("mover", "retirar"):
+            op = ext("diario").abrir(f"programa-{plan['accion']}", svc,
+                                     [str(plan["ct"])] if plan["accion"] == "mover" else [], por())
+            try:
+                motor().editar_mapa(lambda t: _plan_mapa(t, plan))
+            except Exception:
+                ext("diario").cerrar(op, "fallida")
+                raise
+            ext("diario").paso(op, "mapa", "escrito")
+            ext("diario").cerrar(op, "completada")
+        else:
+            motor().editar_mapa(lambda t: _plan_mapa(t, plan))
+    # Auditoría: nombres de campos y de variables, nunca valores.
+    auditar("programa-" + plan["accion"], servicio=svc,
+            campos=sorted(plan["campos"]) if plan["accion"] == "datos" else [],
+            variable=plan.get("var"))
+
+
+def regenerar_huellas() -> str:
+    r = motor().huellas_regenerar(g.sesion.clave())
+    return "" if r.ok else f"Las huellas no se regeneraron: {r.texto[:300]}"
+
+
+# ── Rotar: flujo único (paso 6a, B3) ─────────────────────────────────────────
+# Modo → flujo. Cada flujo llama a una orden del motor; la web no rota nada por su cuenta.
+FLUJOS = ("interna", "externa", "postgres", "mysql", "derivada")
+
+
+def flujo_de_rotacion(f: dict) -> tuple:
+    """-> (flujo, motivo). `flujo` es None si el secreto no se rota desde la web, y `motivo` dice por qué."""
+    if f["seccion"] == "infrastructure":
+        return None, ("los secretos de infrastructure no se rotan desde la web: su rotación necesita la clave "
+                      "«infra», que la bóveda no tiene")
+    modo = f["modo"]
+    if modo in ("interna", "externa", "postgres", "mysql"):
+        return modo, ""
+    if modo == "derivada":
+        if f.get("herramienta"):
+            return "derivada", ""
+        return None, ("sin herramienta: el valor no es una cadena libre (es un hash o un par de claves). La "
+                      "bóveda no lo genera; genéralo con su herramienta y guárdalo a mano")
+    if modo == "no_rotar":
+        return None, "rotarlo rompe algo por diseño. Sigue el procedimiento declarado"
+    if modo == "manual":
+        return None, "este secreto tiene un problema sin resolver: mira el aviso de rotación"
+    return None, f"el modo «{modo}» no se rota desde la web"
+
+
+def cts_desplegables(f: dict) -> list:
+    """Los destinos de `f` que son programas que el desplegador sabe escribir: los CTs y, desde la 0.4, las máquinas
+    con nombre que son el `ct` de algún programa. Un nodo o un host sin programa no se despliega."""
+    programas = {str(d.get("ct")) for d in despliegues().values() if isinstance(d, dict)}
+    salida = set()
+    for d in f["destinos"]:
+        ct = d.get("ct")
+        if isinstance(ct, int) and not isinstance(ct, bool):
+            salida.add(ct)
+        elif isinstance(ct, str) and ct in programas and S.MAQUINA.fullmatch(ct):
+            salida.add(ct)
+    return sorted(salida, key=str)
+
+
+# Cambiar el valor (0.4): qué aviso lleva cada modo. El valor de estos vive también fuera de la bóveda.
+AVISO_VALOR = {
+    "postgres": "Este valor es la contraseña de un rol de base de datos. Cambiarlo aquí NO la cambia en el servidor: "
+                "si no la has cambiado ya allí, usa «Rotar», que cambia las dos cosas.",
+    "mysql": "Este valor es la contraseña de un usuario de MariaDB. Cambiarlo aquí NO la cambia en el servidor: "
+             "si no la has cambiado ya allí, usa «Rotar», que cambia las dos cosas.",
+    "derivada": "Este valor es un hash o un derivado. Pega el valor ya derivado, no la contraseña en claro.",
+    "no_rotar": "Este secreto está marcado para no rotarse: cambiarlo puede romper algo por diseño. Sigue antes su "
+                "procedimiento.",
+}
+
+
+def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> tuple:
+    """El valor de `p` al vault, huellas, y despliegue en cada destino de `p.datos["cts"]`, con su operación en el
+    diario. Lo usan la rotación externa y «Cambiar valor». -> (resultados, avisos, ok, escrito)."""
+    resultados, avisos = [], []
+    op = ext("diario").abrir(tipo, nombre, [str(c) for c in p.datos["cts"]], por())
+    r = motor().poner(nombre, p.datos["seccion"], p.valor, clave)
+    ok = r.ok
+    resultados.append({"ct": "vault", "ok": r.ok, "texto": r.texto})
+    if ok:
+        ext("diario").paso(op, "vault", "escrito")
+        # Las huellas van ANTES de desplegar: el despliegue las lee tal como quedan.
+        aviso = regenerar_huellas()
+        avisos += [aviso] if aviso else []
+        for ct in p.datos["cts"]:
+            rr = motor().desplegar(ct, clave)
+            ext("diario").paso(op, str(ct), "aplicado" if rr.ok else "fallo")
+            resultados.append({"ct": ct, "ok": rr.ok, "texto": rr.texto})
+            ok &= rr.ok
+            if not rr.ok:
+                break
+    if ok:
+        ext("diario").cerrar(op, "completada")
+    elif not resultados[0]["ok"]:
+        ext("diario").cerrar(op, "fallo-vault")
+    return resultados, avisos, ok, resultados[0]["ok"]
+
+
+def _rol_de(f: dict) -> str:
+    """El rol de base de datos: el del mapa o, si no lo dice, el mismo criterio que `rotar.py`."""
+    if f["rol"]:
+        return f["rol"]
+    return f["nombre"].replace("pg_", "") if f["modo"] == "postgres" else f["nombre"].replace("_db", "")
+
+
+def copias_vigentes(nombre: str) -> tuple:
+    """-> (¿autoriza?, motivo). La búsqueda de copias no declaradas es el paso 2 de toda rotación: solo rc 0
+    autoriza, y solo si se hizo con el mismo mapa, plantillas, vault y motor que tiene la rotación."""
+    c = ext("copias").get(nombre)
+    if not c:
+        return False, "Antes de rotar, busca copias no declaradas («Buscar copias no declaradas»)."
+    if ahora() - c["cuando"] > VIDA_COPIAS:
+        return False, "La búsqueda de copias es de hace más de una hora: búscalas otra vez."
+    if c["estado"] != motor().huella_estado():
+        return False, ("El mapa, una plantilla, el vault o el motor cambiaron desde la búsqueda de copias: "
+                       "búscalas otra vez.")
+    if c["rc"] == 2:
+        return False, "La búsqueda de copias quedó INCOMPLETA: algún CT no respondió. Eso no autoriza a rotar."
+    if c["rc"] == 1:
+        return False, "Hay copias fuera del mapa: decláralas como destinos antes de rotar."
+    if c["rc"] != 0:
+        return False, "La búsqueda de copias falló: no autoriza a rotar."
+    return True, ""
+
+
+def _huella_del_valor_nuevo(op: str) -> str:
+    """La huella del valor nuevo de una rotación, tal como la guardó el diario. Solo la usa la comprobación
+    de `bd_marcar`: NUNCA se enseña (la copia se marca leyendo el valor en la base, no copiando esto)."""
+    eventos = ext("diario").leer(10 ** 6)
+    return next((e.get("huella") for e in eventos if e.get("op") == op and e.get("destino") == "vault"
+                 and e.get("huella")), "") or ""
+
+
+def _sin_huella(texto: str, conocidas=()) -> str:
+    """La salida del motor puede llevar la huella del valor nuevo, y esta página enseña el formulario que la pide.
+    Se tapa en la web: la huella que sigue a la palabra «huella», y cualquier huella conocida del diario. (El
+    motor sigue escribiéndola; quitarla también allí es para la próxima versión.)"""
+    t = re.sub(r"(huella\D{0,40}?)[0-9a-f]{10}\b", r"\1••••••••••", texto or "", flags=re.IGNORECASE)
+    for h in conocidas:
+        if h:
+            t = t.replace(h, "••••••••••")
+    return t
+
+
+def copias_pendientes(nombre: str) -> list:
+    """Las copias en bases de datos que una rotación de `nombre` dejó sin marcar. La rotación no se cierra
+    hasta que una persona las marca: lee el valor nuevo en la base y escribe su huella. Aquí no sale la huella."""
+    pasos = (motor().mapa().get("en_base_de_datos")) or {}
+    out = []
+    for op, o in ext("diario").abiertas().items():
+        if o.get("tipo") != "rotar" or o.get("secreto") != nombre:
+            continue
+        con_huella = bool(_huella_del_valor_nuevo(op))
+        for k, estado in o["hechos"].items():
+            if k.startswith("bd:") and estado == "pendiente":
+                bd = k[3:]
+                out.append({"op": op, "bd": bd, "con_huella": con_huella,
+                            "pasos": str((pasos.get(bd) or {}).get("pasos") or "")})
+    return out
+
+
+def copias_de_bd(nombre: str) -> list:
+    """Las copias en bases de datos que declara el mapa para `nombre`: lo que la rotación va a dejar pendiente."""
+    return [{"bd": k, "pasos": str((e or {}).get("pasos") or "")}
+            for k, e in ((motor().mapa().get("en_base_de_datos")) or {}).items()
+            if isinstance(e, dict) and e.get("secreto") == nombre]
+
+
+def plan_de_destinos(f: dict) -> list:
+    """Dónde se escribe, con el formato de cada destino (lo que la persona ve antes de confirmar)."""
+    return [{"ct": d.get("ct"), "servicio": d.get("servicio") or d.get("fichero") or "—",
+             "var": d.get("var") or d.get("clave") or "—", "formato": d.get("formato") or "env",
+             "fichero": d.get("fichero") or ""} for d in f["destinos"]]
+
+
+# ── Entregas de derivada: una contraseña en claro en /dev/shm no se queda hasta reiniciar ──────────
+# Cada entrega es una operación «rotar-entrega» del diario, con su caducidad (tiempo de sesión). El barrido
+# destruye (con el motor, que valida la ruta) las caducadas, o todas al bloquear, y cierra su operación.
+TIPO_ENTREGA = "rotar-entrega"
+RUTA_ENTREGA = re.compile(r"^/[^\0]+/boveda-[0-9a-f]{12}$")
+BARRIDO_CADA = 5                                        # segundos mínimos entre dos barridos
+
+
+def _registrar_entrega(nombre: str, ruta: str) -> str:
+    """Abre la operación de una entrega. Su caducidad es el tiempo de sesión, contado desde ahora."""
+    op = ext("diario").abrir(TIPO_ENTREGA, nombre, [ruta], por())
+    ext("diario").paso(op, "caduca", str(int(ahora() + cfg().sesion_min * 60)))
+    return op
+
+
+def _cerrar_operacion(op: str, resultado: str) -> None:
+    """Cierra la operación. Si el diario no deja cerrarla, queda abierta con el motivo: el rastro no se pierde."""
+    if op not in ext("diario").abiertas():
+        return
+    try:
+        ext("diario").cerrar(op, resultado)
+    except Exception as e:                              # noqa: BLE001
+        log.warning("no se pudo cerrar la operación %s", op)
+        _anotar_barrido(op, f"no se pudo cerrar ({resultado}): {e.__class__.__name__}")
+
+
+def _anotar_barrido(op: str, motivo: str) -> None:
+    """Deja el motivo en la operación, una sola vez por motivo (el barrido corre en cada petición)."""
+    try:
+        o = ext("diario").abiertas().get(op)
+        if o is None or o["hechos"].get("barrido") == motivo:
+            return
+        ext("diario").paso(op, "barrido", motivo)
+    except Exception:                                   # noqa: BLE001
+        log.warning("no se pudo anotar el motivo del barrido de %s", op)
+
+
+def _cancelar_entrega(datos: dict, resultado: str = "cancelada") -> None:
+    """Destruye la entrega de un ensayo pendiente (si la hay) y cierra su operación. Quita ruta y op del ensayo.
+    La operación se cierra SOLO si el motor confirmó la destrucción: si no, queda abierta con el motivo y el
+    barrido la reintenta (como en `barrer_entregas`)."""
+    ruta, op = datos.pop("ruta", None), datos.pop("op", None)
+    if ruta:
+        try:
+            r = motor().derivada_cancelar(ruta)
+            if not r.ok:
+                raise ErrorMotor(r.texto[:200] or "el motor no la destruyó")
+        except Exception as e:                          # noqa: BLE001 - no debe tumbar la petición
+            log.warning("no se pudo destruir una entrega de rotación pendiente")
+            if op:
+                _anotar_barrido(op, f"no cancelada: {e}")
+            return
+    if op:
+        _cerrar_operacion(op, resultado)
+
+
+def barrer_entregas(todas: bool = False) -> list:
+    """Destruye las contraseñas entregadas que nadie aplicó ni canceló: las caducadas, o todas si `todas`.
+    Solo toca las rutas que guarda el diario en sus operaciones de entrega: nada de comodines sobre /dev/shm."""
+    barridas = []
+    for op, o in ext("diario").abiertas().items():
+        if o.get("tipo") != TIPO_ENTREGA:
+            continue
+        caduca = o["hechos"].get("caduca")
+        if not todas and caduca is not None and ahora() < float(caduca):
+            continue                                    # vigente: no se toca
+        ruta = (o.get("destinos") or [""])[0]
+        if not RUTA_ENTREGA.match(ruta):
+            _anotar_barrido(op, "ruta fuera del patrón de entrega de la bóveda: no se toca")
+            continue
+        try:
+            r = motor().derivada_cancelar(ruta)
+            if not r.ok:
+                raise ErrorMotor(r.texto[:200] or "el motor no la destruyó")
+        except Exception as e:                          # noqa: BLE001
+            _anotar_barrido(op, f"no cancelada: {e}")
+            continue
+        _cerrar_operacion(op, "bloqueada" if todas else "caducada")
+        barridas.append(op)
+    return barridas
+
+
+def _barrido_seguro(todas: bool) -> None:
+    try:
+        barrer_entregas(todas=todas)
+    except Exception:                                   # noqa: BLE001 - un fallo del barrido no tumba la web
+        log.exception("barrido de entregas")
+
+
+def _barrido_periodico() -> None:
+    """En cada petición, con un límite de BARRIDO_CADA segundos: barata y sin tareas de fondo."""
+    b = ext("barrido")
+    if ahora() - b["ultimo"] < BARRIDO_CADA:
+        return
+    b["ultimo"] = ahora()
+    _barrido_seguro(todas=False)
+
+
+def _pagina_arranque(creada: bool = False, rescate: str = "", aviso: str = "", codigo: int = 200):
+    """La página del asistente. El rescate va en ESTA respuesta y en ninguna otra: no-cache a rajatabla."""
+    html = render_template("arranque.html", creada=creada, rescate=rescate, aviso=aviso)
+    resp = current_app.make_response((html, codigo))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    g.pagina_arranque = True
+    return resp
+
+
+def pendiente_vigente(tipo: str) -> S.Pendiente:
+    """Como `tomar_pendiente`, pero sin sacarlo de la sesión (los pasos intermedios lo siguen usando)."""
+    p = g.sesion.pendientes.get(request.form.get("pendiente", ""))
+    if p is None or p.tipo != tipo or ahora() - p.creada > VIDA_PENDIENTE:
+        raise Conflicto("No hay un ensayo confirmable (caducó o ya se usó). Vuelve a ensayar.")
+    return p
+
+
+# ── Rutas ─────────────────────────────────────────────────────────────────────
+def _registrar(app: Flask) -> None:
+
+    @app.before_request
+    def antes():
+        g.t0 = time.monotonic()
+        g.sesion = None
+        if ext("instalando"):
+            return INS.antes()                   # modo instalación: 403 sin cabecera, o solo /instalar
+        if request.environ.get("boveda.canal") == "agentes":
+            # El canal de agentes lo pone el envoltorio (boveda/canal_agentes.py) tras identificar el nodo.
+            # Segunda barrera, en la propia app: el envoltorio solo mira el prefijo de la ruta cruda, y una
+            # ruta como /api/agente/../desbloquear o %2e%2e pasa ese filtro. Aquí solo entra lo que enruta
+            # a la API de agentes; cualquier otra cosa (incluida una ruta de personas con la marca puesta a
+            # mano en el entorno) responde 404 antes de llegar a ninguna vista de personas.
+            if request.blueprint != "api_agentes":
+                abort(404)
+            # Un nodo no tiene login de persona: su autenticación es el testigo, en boveda/api_agentes.py.
+            g.quien = "agente:" + str(request.environ.get("boveda.nodo", ""))
+            return None
+        if cfg().acceso == "clave":
+            # 0.4: usuario y contraseña (o passkey). La sesión de la frase se ata a la de acceso (g.login_sesion).
+            from .acceso_web import puerta
+            respuesta = puerta()
+            if respuesta is not None:
+                return respuesta
+            login = g.login_sesion
+        else:
+            permitidos = cfg().logins
+            login = request.headers.get("Tailscale-User-Login", "").strip()
+            if permitidos and login not in permitidos:
+                # Respuesta fija, SIN plantilla: la plantilla de error calcula el estado del motor (venv, fuente,
+                # git) y enseñaría el motivo a quien no tiene login. Un 403 de login no toca el motor.
+                g.quien = login or "anónimo"
+                return Response("Prohibido.\n", status=403, mimetype="text/plain",
+                                headers={"Cache-Control": "no-store"})
+            g.quien = login or "local"
+        if request.endpoint == "static":
+            return
+        # Las pantallas de acceso van antes que el asistente: sin entrar no se llega a /arranque (puerta) y, si
+        # /entrar también mandara a /arranque, el navegador daría vueltas entre las dos.
+        if (ARR.pendiente(cfg()) and request.endpoint not in ("arranque", "arranque_post")
+                and request.blueprint != "acceso"):
+            return redirect(url_for("arranque"))          # sin bóveda, la única pantalla es el asistente
+        _barrido_periodico()
+        if request.path.startswith("/api/agente/"):
+            # La API de agentes NO usa sesiones ni cookies: un testigo no es una persona.
+            # Su autenticación está en boveda/api_agentes.py.
+            g.sesion = None
+            return
+        anonimo = cfg().acceso == "clave" and not g.get("acceso")
+        ses = ext("sesiones_anon") if anonimo else ext("sesiones")
+        s = ses.obtener(request.cookies.get(COOKIE))
+        if s is not None and s.login != login:
+            s = None
+        g.cookie_nueva = s is None
+        g.sesion = s or ses.nueva(login)
+        if request.method == "POST":
+            if g.cookie_nueva or not S.csrf_valido(g.sesion, request.form.get("_csrf")):
+                abort(403)
+        if g.sesion.desbloqueada(ahora()):
+            g.sesion.expira = ahora() + cfg().sesion_min * 60      # 15 min SIN USO
+        elif g.sesion.identidad is not None:
+            g.sesion.bloquear()                                    # caducó: se borra ya
+            auditar("sesion-caducada")
+        if request.method == "GET" and not anonimo:      # sin entrar no se audita cada GET (se llenaría el log)
+            auditar("acceso", ruta=request.path)
+
+    @app.after_request
+    def despues(resp):
+        if g.get("sesion") is not None and (g.get("cookie_nueva") or g.get("cookie_rotada")):
+            resp.set_cookie(COOKIE, g.sesion.sid, httponly=True, samesite="Strict", secure=cfg().cookie_segura,
+                            path="/")
+        if not g.get("pagina_arranque"):                       # el asistente pone la suya, más estricta
+            resp.headers["Cache-Control"] = "no-store"
+            resp.headers["Pragma"] = "no-cache"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Content-Security-Policy"] = CSP
+        resp.headers["X-Frame-Options"] = "DENY"
+        # Log propio: método, ruta SIN query y código. Nunca cuerpos ni valores.
+        log.info("%s %s %s %dms", request.method, request.path, resp.status_code,
+                 int((time.monotonic() - g.get("t0", time.monotonic())) * 1000))
+        return resp
+
+    @app.context_processor
+    def contexto():
+        s = g.get("sesion")
+        restante = int((s.expira - ahora()) // 60) if s is not None and s.desbloqueada(ahora()) else 0
+        return {"csrf": s.csrf if s else "", "desbloqueada": desbloqueada(), "quien": g.get("quien", ""),
+                "acceso_clave": cfg().acceso == "clave", "con_acceso": bool(g.get("acceso")),
+                "minutos": restante,
+                # Instalando, aún no hay bóveda: el aviso de solo lectura («créala en Arranque») confunde. En su lugar,
+                # base.html dice que se sigue en el asistente (0.4.2, visto en la primera instalación real).
+                "instalando": cfg().instalacion,
+                "solo_lectura": None if cfg().instalacion else solo_lectura_motivo()}
+
+    @app.errorhandler(403)
+    def e403(_):
+        return error("Prohibido.", 403)
+
+    @app.errorhandler(404)
+    def e404(_):
+        if request.path.startswith("/api/agente/"):
+            return jsonify({"error": "no existe"}), 404
+        return error("No existe.", 404)
+
+    @app.errorhandler(405)
+    def e405(_):
+        if request.path.startswith("/api/agente/"):
+            return jsonify({"error": "método no permitido"}), 405
+        return error("Método no permitido.", 405)
+
+    @app.errorhandler(Conflicto)
+    def e_conflicto(e):
+        return error(str(e), 409)
+
+    @app.errorhandler(MotorDesanclado)
+    def e_desanclado(e):
+        return error(f"Solo lectura hasta que revises la versión o los datos (se hace al desbloquear): {e}.", 409)
+
+    @app.errorhandler(Ocupado)
+    def e_ocupado(e):
+        return error(str(e), 409)
+
+    @app.errorhandler(CambiadoPorOtro)
+    def e_cambiado(e):
+        return error(f"{e}. Recarga y vuelve a intentarlo.", 409)
+
+    @app.errorhandler(S.EntradaInvalida)
+    def e_entrada(e):
+        return error(str(e), 400)
+
+    @app.errorhandler(MT.EdicionImposible)
+    def e_edicion(e):
+        return error(f"No se puede editar: {e}", 400)
+
+    @app.errorhandler(ErrorMotor)
+    def e_motor(e):
+        return error(f"El motor falló: {e}", 500)
+
+    # ── Sin desbloquear ──────────────────────────────────────────────────────
+    @app.get("/")
+    def inicio():
+        """0.4.15: la portada es la infraestructura (nodo → máquina → programas); antes llevaba a Salud."""
+        a = arbol()
+        return render_template("inicio.html", arbol=a, avisos=avisos_rapidos(a), ESTADOS=INF.ESTADOS)
+
+    @app.get("/maquinas/<destino>")
+    def maquina(destino):
+        """Una máquina (CT, VM o máquina con nombre) y sus programas: aquí se entrega todo lo de la máquina."""
+        if not (INF.GUEST.fullmatch(destino) or S.MAQUINA.fullmatch(destino)):
+            abort(404)
+        a = arbol()
+        m = a["maquinas"].get(destino)
+        if m is None:
+            abort(404)
+        return _pagina_maquina(destino, m)
+
+    def _pagina_maquina(destino, m, codigo=200, **extra):
+        bloques = (ext("ensayos").leer().get(destino) or {}).get("bloques", [])
+        usados = {d["env"] for d in despliegues().values() if str(d["ct"]) == destino}
+        return render_template("maquina.html", m=m, bloques=bloques, ESTADOS=INF.ESTADOS, usados=usados,
+                               migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), **extra), codigo
+
+    def _ruta_buena(r: str) -> bool:
+        try:
+            return S.validar_ruta(r) == r
+        except S.EntradaInvalida:
+            return False
+
+    @app.post("/maquinas/<destino>/buscar")
+    @requiere_desbloqueo
+    def maquina_buscar(destino):
+        """0.5: los ficheros con aspecto de secretos de un CT o VM, por la orden forzada de su nodo (verbo `buscar`):
+        rutas, tamaño y fecha; nunca contenidos."""
+        if not INF.GUEST.fullmatch(destino):
+            abort(404)
+        m = arbol()["maquinas"].get(destino)
+        if m is None or not m.get("nodo"):
+            abort(404)
+        r = motor().nodo("buscar", m["nodo"], guest=destino)
+        auditar("buscar-ficheros", ct=destino, resultado="ok" if r.ok else "fallo")
+        if not r.ok:
+            return _pagina_maquina(destino, m, 502, fallo_busqueda=r.texto)
+        try:
+            crudo = json.loads(r.texto.strip().splitlines()[-1]).get("ficheros") or []
+        except (ValueError, IndexError, AttributeError):
+            return _pagina_maquina(destino, m, 502, fallo_busqueda="el nodo no devolvió una lista válida")
+        # 0.5.2: las copias que deja la propia bóveda al entregar (RUTA.bak-AAAAMMDD-HHMMSS) no se ofrecen para adoptar.
+        encontrados = [{"ruta": f[0], "tam": int(f[1]), "cuando": int(f[2])} for f in crudo
+                       if isinstance(f, list) and len(f) == 3 and isinstance(f[0], str) and _ruta_buena(f[0])
+                       and not COPIA_BOVEDA.search(f[0])
+                       and re.fullmatch(r"[0-9]{1,12}", str(f[1])) and re.fullmatch(r"[0-9]{1,12}", str(f[2]))][:500]
+        return _pagina_maquina(destino, m, encontrados=encontrados)
+
+    @app.get("/salud")
+    def salud():
+        m = motor()
+        e = m.estado_motor()
+        huellas = coherencia = estado = None
+        if not solo_lectura_motivo():
+            try:
+                _, huellas = m.huellas_comprobar()
+                _, coherencia = m.coherencia(g.sesion.clave() if desbloqueada() else None)
+                _, estado = m.estado_cli()
+            except ErrorMotor as ex:
+                coherencia = {"ok": False, "lineas": [], "fallos": [str(ex)], "avisos": []}
+        deriva = []
+        for ct, d in sorted(ext("ensayos").leer().items()):
+            for b in d.get("bloques", []):
+                deriva.append({"ct": ct, "cuando": d.get("cuando"), "entregado": d.get("entregado"), **b})
+        parche = m.diff_motor() if not e.anclado else ""
+        return render_template("salud.html", motor=e, parche=parche, huellas=huellas, coherencia=coherencia,
+                               estado=estado,
+                               deriva=deriva, abiertas=ext("diario").abiertas(), ocupado=m.ocupado(),
+                               verificacion=ext("verificacion").get("todo"))
+
+    @app.post("/salud/verificar")
+    def verificar():
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return error(f"Solo lectura: {motivo}.", 409)
+        r, filas = motor().verificar()
+        ext("verificacion")["todo"] = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"),
+                                       "ok": r.ok, "filas": filas}
+        auditar("verificar", resultado="ok" if r.ok else "fallo")
+        return redirect(url_for("salud"))
+
+    @app.get("/secretos")
+    def lista_secretos():
+        """0.5.1: «Buscar» mira todo (I1, `casa_busqueda`); los accesos rápidos (I2) son `seccion` o `estado`, con
+        su contador sobre lo que dejan los demás filtros; `orden` ordena la tabla (I4). Todo por GET, sin JS."""
+        q = request.args.get("q", "").strip()[:100]
+        seccion, modo, prog = (request.args.get(k, "") for k in ("seccion", "modo", "programa"))
+        seccion = seccion if seccion in S.SECCIONES else ""
+        estado = request.args.get("estado", "")
+        estado = estado if estado in ESTADOS_SECRETO and not seccion else ""
+        orden = request.args.get("orden", "nombre")
+        orden = orden if orden in ORDENES_SECRETO else "nombre"
+        from . import nodos_conexion as NC
+        todos = secretos()
+        hoy = datetime.date.fromtimestamp(ahora())
+        nombres_maquina = {str(g_["id"]): g_["nombre"] for inv in NC.cargar_inventario(cfg().estado).values()
+                           for g_ in inv["guests"] if g_.get("nombre")}
+        for s in todos:
+            s["buscar"] = texto_de_busqueda(s, nombres_maquina)
+            s["viejo"] = es_viejo(s, hoy)
+            s["fecha_ok"] = PRE.dia_de(s["rotado"]) is not None
+        base = [s for s in todos if (not q or casa_busqueda(q, s["buscar"])) and (not modo or s["modo"] == modo)
+                and (not prog or prog in s["servicios"])]
+        cuentas = {"todos": len(base), **{x: sum(s["seccion"] == x for s in base) for x in S.SECCIONES},
+                   **{x: sum(en_estado(s, x, hoy) for s in base) for x in ESTADOS_SECRETO}}
+        filtrados = ordenar_secretos([s for s in base if (not seccion or s["seccion"] == seccion)
+                                      and (not estado or en_estado(s, estado, hoy))], orden)
+        return render_template("secretos.html", secretos=filtrados, total=len(todos), q=q, seccion=seccion,
+                               modo=modo, programa=prog, estado=estado, orden=orden, cuentas=cuentas,
+                               modos=sorted({s["modo"] for s in todos}), programas=sorted(despliegues()))
+
+    @app.get("/secretos/<nombre>")
+    def ver_secreto(nombre):
+        f, _ = buscar_secreto(nombre)
+        filas = (ext("verificacion").get("todo") or {}).get("filas", [])
+        for d in f["destinos"]:
+            d["estado"] = next((x["estado"] for x in filas if str(x["ct"]) == str(d.get("ct"))
+                                and x["var"] == d.get("var")), "sin verificar")
+        ops = {e["op"] for e in ext("diario").leer() if e.get("evento") == "abrir" and e.get("secreto") == nombre}
+        historia = [e for e in ext("diario").leer() if e.get("op") in ops]
+        return render_template("secreto.html", s=f, historia=historia, pendientes_bd=copias_pendientes(nombre),
+                               nombre=nombre, migas=[("Secretos", url_for("lista_secretos"))])
+
+    @app.get("/programas")
+    def lista_programas():
+        progs = []
+        for svc, d in despliegues().items():
+            tpl = motor().plantilla(svc)
+            progs.append({"servicio": svc, **d, "tiene_plantilla": tpl is not None,
+                          "variables": len(MT.variables_plantilla(tpl or "")),
+                          "agentes": d.get("mundo") == "desarrollo"})
+        return render_template("programas.html", programas=progs)
+
+    @app.get("/programas/<svc>")
+    def ver_programa(svc):
+        d = programa(svc)
+        tpl = motor().plantilla(svc)
+        variables = MT.variables_plantilla(tpl or "")
+        nombres = [s["nombre"] for s in secretos() if s["seccion"] == "services"]
+        bloques = [b for b in (ext("ensayos").leer().get(str(d["ct"])) or {}).get("bloques", [])
+                   if b.get("servicio") == svc]
+        pf = d.get("prueba_funcional")
+        return render_template("programa.html", svc=svc, maquinas=sorted(maquinas()), d=d, variables=variables, tiene_plantilla=tpl is not None,
+                               nombres=nombres, bloques=bloques, agentes=d.get("mundo") == "desarrollo",
+                               alfabetos=sorted(S.ALFABETOS), valores=_valores_visibles(tpl),
+                               otros=_destinos_formateados(svc), reinicio=d.get("reinicio") or "compose",
+                               prueba=pf if isinstance(pf, dict) else {}, reinicios=REINICIOS_WEB,
+                               comprobable=comprobable(), migas=migas_de(d["ct"]),
+                               estado=INF.estado_de(bloques, bool((ext("ensayos").leer().get(str(d["ct"])) or {})
+                                                                  .get("entregado"))),
+                               ESTADOS=INF.ESTADOS,
+                               donde=INF.etiqueta(d["ct"], INF.leer_topologia(cfg().datos))[1])
+
+    @app.get("/ayuda")
+    def ayuda():
+        """Todas las ayudas en una página: a donde lleva el «ⓘ» sin JavaScript, y el glosario."""
+        return render_template("ayuda.html", secciones=AY.por_secciones())
+
+    @app.get("/actividad")
+    def actividad():
+        """Una sola línea de tiempo por días (0.4.16). `ver`: todo | operaciones | web; `q`: texto; `visitas`: con
+        las páginas vistas; `n`: cuántas entradas se enseñan (100 por defecto, hasta 2000). Se filtra sobre los
+        registros enteros y después se corta: si no, las páginas vistas se comerían la ventana."""
+        ver = request.args.get("ver", "todo")
+        ver = ver if ver in ("todo", "operaciones", "web") else "todo"
+        q = request.args.get("q", "")[:100]
+        visitas = request.args.get("visitas") == "1"
+        try:
+            n = max(1, min(MAX_ACTIVIDAD, int(request.args.get("n", "100"))))
+        except ValueError:
+            n = 100
+        filas = PRE.sucesos(ext("diario").leer(10 ** 9), ext("auditoria").leer(10 ** 9), ver, q, visitas)
+        return render_template("actividad.html", dias=PRE.agrupar(filas[:n]), ver=ver, q=q, n=n, visitas=visitas,
+                               hay_mas=len(filas) > n, siguiente=min(MAX_ACTIVIDAD, n * 3))
+
+    # ── Arranque (sin bóveda: sin identidad ni datos) ────────────────────────
+    @app.get("/arranque")
+    def arranque():
+        if not ARR.pendiente(cfg()):
+            return error("La bóveda ya está creada: no hay nada que arrancar.", 409)
+        return _pagina_arranque()
+
+    @app.post("/arranque")
+    def arranque_post():
+        if not ARR.pendiente(cfg()):
+            return error("La bóveda ya está creada: el asistente no pisa nada.", 409)
+        try:
+            rescate = ARR.crear(cfg(), request.form.get("frase", ""), request.form.get("frase2", ""))
+        except ARR.ErrorArranque as e:
+            auditar("arranque-rechazado")
+            return _pagina_arranque(aviso=str(e), codigo=400)
+        auditar("arranque", resultado="creada")
+        from .motor.paquete import MotorPaquete
+        try:
+            motor_nuevo = MotorPaquete(cfg())
+            current_app.extensions["boveda"]["motor"] = motor_nuevo
+        except Exception:                                  # noqa: BLE001 - el rescate se enseña igual
+            log.exception("el motor no arrancó tras crear la bóveda")
+            return _pagina_arranque(creada=True, rescate=rescate,
+                                    aviso="Bóveda creada, pero el motor no arrancó: reinicia el servicio.")
+        # La dueña acaba de crearla en esta sesión: queda anclada sin un paso más (ver ARR.anclar_recien_creada).
+        anclada = ARR.anclar_recien_creada(motor_nuevo, cfg())
+        auditar("arranque-ancla", resultado="anclada" if anclada else "pendiente-de-salud")
+        return _pagina_arranque(creada=True, rescate=rescate)
+
+    # ── Sesión ───────────────────────────────────────────────────────────────
+    def _revision_pendiente():
+        """0.5.3: lo que hay que revisar antes de trabajar, en palabras normales, para la página de desbloqueo (y la
+        casilla que lo acepta con la misma frase). None si todo está aceptado."""
+        try:
+            e = motor().estado_motor()
+        except Exception:                       # la página de desbloqueo no se cae por esto; Salud lo dice
+            return None
+        if e.anclado:
+            return None
+        version = bool(e.modo == "produccion" and e.head and e.head != e.ancla)
+        datos = bool(e.sucio or (e.datos_head and e.datos_head != e.datos_ancla))
+        parche = ""
+        if datos:
+            # Revisión de seguridad 0.5.3 (MEDIUM-1): el parche entero, no solo los nombres: lo que se acepta (hooks,
+            # ops/) se ejecuta con la identidad abierta.
+            try:
+                parche = motor().diff_motor()
+            except Exception:
+                parche = ""
+        return {"version": version, "datos": datos, "head": e.head, "datos_head": e.datos_head,
+                "diff_stat": e.diff_stat, "parche": parche, "sucio": e.sucio, "motivo": e.motivo,
+                "aceptable": (version or datos) and not e.sucio}
+
+    def _pagina_desbloqueo(codigo=200, **extra):
+        from . import versiones_web as VW
+        return render_template("desbloquear.html", siguiente=extra.pop("siguiente", ""),
+                               revision=_revision_pendiente(), nueva=VW.version_nueva(), **extra), codigo
+
+    @app.get("/desbloquear")
+    def desbloquear():
+        return _pagina_desbloqueo(siguiente=request.args.get("siguiente", ""))
+
+    @app.post("/desbloquear")
+    def desbloquear_post():
+        ident, resp = comprobar_frase()
+        if resp:
+            return resp
+        if ident is None:
+            auditar("desbloqueo-fallido", origen=origen_peticion())
+            return _pagina_desbloqueo(403, fallo=True)
+        g.sesion.bloquear()
+        g.sesion.identidad = ident
+        g.sesion.expira = ahora() + cfg().sesion_min * 60
+        ext("sesiones").rotar(g.sesion)
+        g.cookie_rotada = True
+        auditar("desbloqueo")
+        if request.form.get("aceptar") == "1":
+            # 0.5.3: con la misma frase, se acepta lo que se enseñó (versión y datos). Se ancla lo que se vio: si
+            # cambió entre la página y el clic, no se acepta y Salud lo dice.
+            try:
+                e = motor().estado_motor()
+                nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))
+            except (CambiadoPorOtro, ErrorMotor, OSError) as err:
+                auditar("aceptar-motor-fallido", motivo=str(err)[:200])
+                return redirect(url_for("salud"))
+            auditar("aceptar-motor", antes=e.ancla, ahora=nuevo)
+        from . import versiones_web as VW
+        VW.buscar_en_segundo_plano(current_app._get_current_object())
+        siguiente = request.form.get("siguiente", "")
+        # Solo rutas locales: «//host» o «/\\host» serían otro sitio (redirección abierta).
+        return redirect(siguiente if re.fullmatch(r"/(?!/)[a-z0-9/_-]*", siguiente or "") else url_for("inicio"))
+
+    @app.post("/bloquear")
+    def bloquear():
+        _barrido_seguro(todas=True)                     # al bloquear, ninguna contraseña entregada queda fuera
+        g.sesion.bloquear()
+        auditar("bloqueo")
+        return redirect(url_for("salud"))
+
+    @app.post("/motor/aceptar")
+    @requiere_desbloqueo
+    def aceptar_motor():
+        ident, resp = comprobar_frase()
+        if resp:
+            return resp
+        if ident is None:
+            auditar("aceptar-motor-fallido")
+            return error("Frase incorrecta.", 403)
+        S.borrar(ident)
+        e = motor().estado_motor()
+        # Se ancla el HEAD que se enseñó, no el que haya ahora: un pull entre la
+        # revisión y el clic no se cuela (CambiadoPorOtro -> 409).
+        nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))
+        auditar("aceptar-motor", antes=e.ancla, ahora=nuevo)
+        return redirect(url_for("salud"))
+
+    # ── Alta ─────────────────────────────────────────────────────────────────
+    @app.get("/secretos/nuevo")
+    @requiere_desbloqueo
+    def nuevo_secreto():
+        return render_template("nuevo_secreto.html", modos=S.MODOS, alfabetos=sorted(S.ALFABETOS))
+
+    def _alta(nombre: str, seccion: str, modo: str, valor: bytearray, destinos: list, extra: dict) -> list:
+        """Mapa + vault (+ huellas). Bajo el escritor. Devuelve avisos."""
+        entrada = {"rotacion": modo, "creado": datetime.date.today().isoformat(), **extra, "destinos": destinos}
+        motor().editar_mapa(lambda t: MT.anadir_entrada(t, seccion, nombre, entrada))
+        r = motor().poner(nombre, seccion, valor, g.sesion.clave())
+        if not r.ok:
+            motor().editar_mapa(lambda t: MT.quitar_entrada(t, seccion, nombre))
+            raise Conflicto(f"No se pudo guardar en el vault; el mapa queda como estaba. {r.texto[:300]}")
+        aviso = regenerar_huellas()
+        return [aviso] if aviso else []
+
+    @app.post("/secretos/nuevo")
+    @requiere_desbloqueo
+    @escritura()
+    def nuevo_secreto_post():
+        nombre = S.validar_nombre(request.form.get("nombre"))
+        seccion = request.form.get("seccion", "services")
+        modo = request.form.get("modo", "interna")
+        if seccion not in S.SECCIONES or modo not in S.MODOS:
+            raise S.EntradaInvalida("Sección o modo desconocidos.")
+        extra = {}
+        for campo in ("nota", "panel"):
+            v = request.form.get(campo, "").strip()
+            if v:
+                if "\n" in v or len(v) > 500:
+                    raise S.EntradaInvalida(f"El campo {campo} es demasiado largo o tiene saltos de línea.")
+                extra[campo] = v
+        valor = leer_valor()
+        g.sesion.recordar(valor)
+        try:
+            with motor().escritor(f"web alta {nombre} ({por()})"):
+                op = ext("diario").abrir("alta", nombre, [], por())
+                try:
+                    avisos = _alta(nombre, seccion, modo, valor, [], extra)
+                except Exception:
+                    ext("diario").cerrar(op, "fallida")
+                    raise
+                ext("diario").cerrar(op, "completada")
+        finally:
+            S.borrar(valor)
+        auditar("alta", secreto=nombre, seccion=seccion, modo=modo)
+        return render_template("resultado.html", titulo=f"Alta de {nombre}", ok=True, avisos=avisos,
+                               texto="Guardado en el vault y en el mapa. Falta «Guardar» (commit).",
+                               volver=url_for("ver_secreto", nombre=nombre))
+
+    # ── Asignar y entregar ───────────────────────────────────────────────────
+    @app.post("/programas/<svc>/asignar")
+    @requiere_desbloqueo
+    @escritura()
+    def asignar(svc):
+        d = programa(svc)
+        var = S.validar_variable(request.form.get("var"))
+        elegido = request.form.get("secreto", "")
+        nuevo = elegido == "__nuevo__"
+        # Sin nombre, el mismo que propone «Nuevo programa» (0.5.1: sin repetir el programa, nombres_propuestos).
+        mapa = motor().mapa()
+        if nuevo:
+            ocupados = _nombres_de_secretos(mapa)
+            escrito = request.form.get("nuevo_nombre", "").strip()
+            nombre = S.validar_nombre(escrito or nombres_propuestos(svc, [var], ocupados)[var])
+            if nombre in ocupados and MT.seccion_de(mapa, nombre) is None:
+                # Revisión de seguridad 0.5.1 (M1): una clave del vault sin entrada en el mapa no se pisa.
+                raise S.EntradaInvalida(f"«{nombre}» ya está en el vault sin estar en el mapa: elige otro nombre.")
+        else:
+            nombre = S.validar_nombre(elegido)
+        if not nuevo and MT.seccion_de(mapa, nombre) != "services":
+            raise S.EntradaInvalida("Solo se asignan secretos de services (los de infrastructure no van en un .env).")
+        destino = {"ct": d["ct"], "servicio": svc, "var": var}
+        avisos, valor = [], None
+        if nuevo:
+            modo = request.form.get("modo", "interna")
+            if modo not in S.MODOS:
+                raise S.EntradaInvalida("Modo desconocido.")
+            valor = leer_valor()
+            g.sesion.recordar(valor)
+        texto_mapa_antes = motor().mapa_texto()
+        try:
+            with motor().escritor(f"web asignar {svc}.{var} ({por()})"):
+                op = ext("diario").abrir("asignar", nombre, [f"{d['ct']}:{svc}:{var}"], por())
+                try:
+                    if nuevo:
+                        avisos = _alta(nombre, "services", modo, valor, [destino], {})
+                    else:
+                        motor().editar_mapa(lambda t: MT.anadir_destino(t, nombre, destino))
+                    try:
+                        motor().editar_plantilla(svc, lambda t: MT.fijar_linea_plantilla(
+                            t, var, f"{var}=${{SECRET:{nombre}}}"), crear=True)
+                    except Exception:
+                        if not nuevo:
+                            motor().editar_mapa(lambda t: texto_mapa_antes)
+                        raise
+                except Exception:
+                    ext("diario").cerrar(op, "fallida")
+                    raise
+                ext("diario").cerrar(op, "completada")
+        finally:
+            S.borrar(valor)
+        auditar("asignar", servicio=svc, variable=var, secreto=nombre, nuevo=nuevo)
+        return render_template("resultado.html", titulo=f"{svc}: {var} → {nombre}", ok=True, avisos=avisos,
+                               texto="Plantilla y mapa actualizados. Ahora: «Ensayar entrega» y después «Entregar».",
+                               entregar_ct=d["ct"], volver=url_for("ver_programa", svc=svc))
+
+    @app.post("/entregar/ensayo")
+    @requiere_desbloqueo
+    def entregar_ensayo():
+        ct = S.validar_destino(request.form.get("ct"), maquinas())
+        if ct not in {v["ct"] for v in despliegues().values()}:
+            raise S.EntradaInvalida("Ese CT no está en `despliegues`.")
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return error(f"Solo lectura: {motivo}.", 409)
+        return _pagina_ensayo(ct)
+
+    def _pagina_ensayo(ct, aviso: str = ""):
+        """Ensaya la entrega en `ct` (solo lectura) y enseña qué cambiaría, con el botón «Entregar»."""
+        r, bloques = ensayar(ct)
+        formateados = _ensayar_formateados(ct)
+        destinos = [{"nombre": f["secreto"], "indice": f["indice"]} for f in formateados]
+        p = nuevo_pendiente("desplegar", {"cts": [ct], "destinos": destinos})
+        auditar("ensayo", ct=ct)
+        hay_error = any(b["veredicto"] == "ERROR" for b in bloques) or any(not f["info"]["ok"] for f in formateados)
+        return render_template("ensayo.html", bloques=bloques, formateados=formateados,
+                               pendiente=None if hay_error else p.id, ct=ct, texto=r.texto, aviso=aviso)
+
+    @app.post("/entregar/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def entregar_aplicar():
+        p = tomar_pendiente("desplegar")
+        resultados, ok = [], True
+        with motor().escritor(f"web entregar {p.datos['cts']} ({por()})"):
+            exigir_mismo_estado(p)
+            op = ext("diario").abrir("entregar", "-", [str(c) for c in p.datos["cts"]], por())
+            # Primero los destinos de formato (un config.php, un PEM…): el desplegador reinicia después.
+            for f in p.datos.get("destinos", []):
+                r = motor().entregar_destino(f["nombre"], f["indice"], g.sesion.clave())
+                ext("diario").paso(op, f"{f['nombre']}#{f['indice']}", "aplicado" if r.ok else "fallo")
+                resultados.append({"etiqueta": f"{f['nombre']} · destino {f['indice']}", "ct": "", "ok": r.ok,
+                                   "texto": r.texto})
+                ok &= r.ok
+                if not r.ok:
+                    break
+            for ct in (p.datos["cts"] if ok else []):
+                r = motor().desplegar(ct, g.sesion.clave())
+                ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
+                resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
+                if r.ok:
+                    ext("ensayos").marcar_entregado(ct)     # 0.4.15: la portada no sigue diciendo «sin entregar»
+                ok &= r.ok
+                if not r.ok:
+                    break
+            if ok:
+                ext("diario").cerrar(op, "completada")
+        auditar("entregar", cts=p.datos["cts"], resultado="ok" if ok else "fallo")
+        return render_template("resultado.html", titulo="Entrega", ok=ok, resultados=resultados,
+                               texto="" if ok else "La entrega falló: la operación queda ABIERTA en el diario.",
+                               volver=url_for("maquina", destino=str(p.datos["cts"][0]))
+                               if len(p.datos["cts"]) == 1 and str(p.datos["cts"][0]) in arbol()["maquinas"]
+                               else url_for("salud"))
+
+    # ── Programa nuevo ───────────────────────────────────────────────────────
+    @app.get("/programas/nuevo")
+    @requiere_desbloqueo
+    def nuevo_programa():
+        nombres = sorted(motor().mapa().get("services") or {})
+        ct = request.args.get("ct", "").strip()           # 0.4.15: «Añadir programa aquí» desde una máquina
+        ct = ct if INF.GUEST.fullmatch(ct) or ct in maquinas() else ""
+        ruta = request.args.get("ruta", "").strip()       # 0.5: «Crear un programa con este fichero» (Buscar)
+        ruta = ruta if ruta and _ruta_buena(ruta) else ""
+        return render_template("nuevo_programa.html", maquinas=sorted(maquinas()), filas=range(FILAS_PROGRAMA),
+                               nombres=nombres, reinicios=REINICIOS_WEB, ct=ct, ruta=ruta)
+
+    def _filas_de_variables(svc: str) -> list:
+        """Las filas de variables del formulario: [(VAR, accion, secreto)]. accion: generado, pegado o existente."""
+        filas, vistas = [], set()
+        for i in range(FILAS_PROGRAMA):
+            crudo = request.form.get(f"v{i}_var", "").strip()
+            if not crudo:
+                continue
+            var = S.validar_variable(crudo)
+            if var in vistas:
+                raise S.EntradaInvalida(f"La variable {var} está dos veces.")
+            vistas.add(var)
+            accion = request.form.get(f"v{i}_origen", "generado")
+            accion, _, elegido = accion.partition(":")     # «existente:NOMBRE»: un secreto que ya está en la bóveda
+            if accion not in ("generado", "pegado", "existente"):
+                raise S.EntradaInvalida("Origen del valor desconocido.")
+            secreto = S.validar_nombre(elegido or request.form.get(f"v{i}_secreto", "")) if accion == "existente" else None
+            filas.append((var, accion, secreto, i))
+        nuevas = [var for var, accion, _, _ in filas if accion != "existente"]
+        propuestos = nombres_propuestos(svc, nuevas, _nombres_de_secretos(motor().mapa())) if nuevas else {}
+        return [(var, accion, secreto or S.validar_nombre(propuestos[var]), i) for var, accion, secreto, i in filas]
+
+    @app.post("/programas/nuevo")
+    @requiere_desbloqueo
+    @escritura()
+    def nuevo_programa_post():
+        """0.4.11: un solo formulario. Crea el programa, sus secretos (generados, pegados o ya existentes) y la
+        plantilla, y enseña directamente el ensayo de la entrega: lo siguiente es «Entregar». Nada toca el CT
+        hasta entonces."""
+        svc = S.validar_servicio(request.form.get("servicio"))
+        ct = S.validar_destino(request.form.get("ct"), maquinas())
+        ruta = S.validar_ruta(request.form.get("ruta", "").strip() or f"/opt/{svc}/.env")
+        reinicio = request.form.get("reinicio", "compose")
+        if reinicio == "":
+            raise S.EntradaInvalida("Elige qué reiniciar después de escribir el .env (el «i» lo explica).")
+        if reinicio not in REINICIOS_WEB:
+            raise S.EntradaInvalida("Forma de reiniciar desconocida.")
+        unidad = S.validar_unidad(request.form.get("unidad"))
+        if reinicio == "ninguno" and unidad:
+            raise S.EntradaInvalida("Sin reinicio no hace falta unidad: déjala vacía.")
+        mundo = request.form.get("mundo", "produccion")
+        if mundo not in ("produccion", "desarrollo"):
+            raise S.EntradaInvalida("Mundo desconocido.")
+        nombres_ejemplo = S.nombres_de_env_example(request.form.get("env_example", ""))
+        if motor().plantilla(svc) is not None:
+            raise S.EntradaInvalida(f"Ya hay un programa {svc}: elige otro nombre.")
+        filas = _filas_de_variables(svc)
+        mapa = motor().mapa()
+        ocupados = _nombres_de_secretos(mapa)
+        nuevos = [secreto for _v, accion, secreto, _i in filas if accion != "existente"]
+        if len(set(nuevos)) != len(nuevos):
+            # Revisión de seguridad 0.5.1 (L1): dos filas con el mismo secreto nuevo, antes de escribir nada.
+            raise S.EntradaInvalida("Dos variables darían el mismo nombre de secreto: cambia una de ellas.")
+        for var, accion, secreto, _i in filas:
+            seccion = MT.seccion_de(mapa, secreto)
+            if accion == "existente" and seccion != "services":
+                raise S.EntradaInvalida(f"{secreto}: no es un secreto de services (los de un .env).")
+            if accion != "existente" and seccion is not None:
+                raise S.EntradaInvalida(f"Ya hay un secreto {secreto}: en la fila de {var}, elige «Usar uno que ya "
+                                        "tengo».")
+            if accion != "existente" and secreto in ocupados:
+                raise S.EntradaInvalida(f"«{secreto}» ya está en el vault sin estar en el mapa: en la fila de {var}, "
+                                        "elige otro programa o usa la ficha del programa con otro nombre.")
+        entrada = {"ct": ct, "env": ruta, **({"unidad": unidad} if unidad else {}),
+                   **({"reinicio": reinicio} if reinicio != "compose" else {}),
+                   **({"mundo": "desarrollo"} if mundo == "desarrollo" else {})}
+        _exigir_programa_cabe(mapa, svc, entrada)
+        valores = {}
+        try:
+            for var, accion, secreto, i in filas:
+                if accion == "generado":
+                    valores[var] = S.generar_valor(32, "alnum")
+                elif accion == "pegado":
+                    valores[var] = leer_valor(f"v{i}_")
+                    g.sesion.recordar(valores[var])
+            todas = list(dict.fromkeys([v for v, *_ in filas] + list(nombres_ejemplo)))
+            avisos = []
+            with motor().escritor(f"web programa {svc} ({por()})"):
+                op = ext("diario").abrir("programa-nuevo", svc, [str(ct)], por())
+                try:
+                    motor().editar_mapa(lambda t: MT.anadir_despliegue(t, svc, entrada))
+                    motor().editar_plantilla(svc, lambda t: MT.plantilla_nueva(svc, todas), crear=True)
+                    for var, accion, secreto, _i in filas:
+                        destino = {"ct": ct, "servicio": svc, "var": var}
+                        if accion == "existente":
+                            motor().editar_mapa(lambda t, n=secreto, d=destino: MT.anadir_destino(t, n, d))
+                        else:
+                            modo = "interna" if accion == "generado" else "externa"
+                            avisos += _alta(secreto, "services", modo, valores[var], [destino], {})
+                        motor().editar_plantilla(svc, lambda t, v=var, n=secreto: MT.fijar_linea_plantilla(
+                            t, v, f"{v}=${{SECRET:{n}}}"))
+                except Exception:
+                    ext("diario").cerrar(op, "fallida")
+                    raise
+                ext("diario").cerrar(op, "completada")
+        finally:
+            for v in valores.values():
+                S.borrar(v)
+        auditar("programa-nuevo", servicio=svc, ct=ct, variables=len(todas), secretos=len(filas), mundo=mundo)
+        aviso = (f"Programa {svc} creado con {len(filas)} secreto(s). Nada ha llegado aún al CT {ct}: esto es lo "
+                 "que se escribiría. Si está bien, pulsa «Entregar».")
+        if avisos:
+            aviso += " " + " ".join(avisos)
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return redirect(url_for("ver_programa", svc=svc))
+        return _pagina_ensayo(ct, aviso)
+
+    # ── Ficha del programa ───────────────────────────────────────────────────
+    @app.post("/programas/<svc>/datos/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_datos_ensayo(svc):
+        programa(svc)
+        plan = {"svc": svc, "accion": "datos", "campos": _campos_datos()}
+        return _ensayo_mapa(svc, "programa-datos", plan, f"Datos de {svc}", False,
+                            "programa_datos_aplicar")
+
+    @app.post("/programas/<svc>/datos/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_datos_aplicar(svc):
+        programa(svc)
+        _aplicar_programa(svc, "programa-datos")
+        return render_template("resultado.html", titulo=f"Datos de {svc}", ok=True, texto=(
+            "Mapa actualizado. El .env del CT no se ha tocado: para que el servicio lo use, ensaya la "
+            "entrega y entrega (y reinicia si el registro lo pide)."), volver=url_for("ver_programa", svc=svc))
+
+    @app.post("/programas/<svc>/valores/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_valor_ensayo(svc):
+        programa(svc)
+        tpl = motor().plantilla(svc)
+        if tpl is None:
+            raise S.EntradaInvalida("Este programa no tiene plantilla: no hay donde poner valores.")
+        var = S.validar_variable(request.form.get("var"))
+        actual = next((v for v in MT.variables_plantilla(tpl) if v["var"] == var), None)
+        accion = request.form.get("accion", "")
+        if accion == "fijar":
+            if actual and actual["secretos"]:
+                raise S.EntradaInvalida(f"{var} es un secreto: se cambia desde Asignar, no aquí.")
+            plan = {"svc": svc, "accion": "valor", "var": var,
+                    "valor": valor_de_configuracion(request.form.get("valor", ""))}
+        elif accion == "quitar":
+            if not actual or actual["secretos"]:
+                raise S.EntradaInvalida(f"{var} no es un valor de configuración de esta plantilla.")
+            plan = {"svc": svc, "accion": "quitar_valor", "var": var}
+        else:
+            raise S.EntradaInvalida("Acción desconocida.")
+        despues = _plan_plantilla(tpl, plan)
+        if despues == tpl:
+            raise S.EntradaInvalida("No cambia nada.")
+        antes_v = next((v["valor"] for v in MT.valores_plantilla(tpl) if v["var"] == var), None)
+        cambios = [f"{var}: {_mostrar_valor(antes_v)} → "
+                   f"{_mostrar_valor(plan['valor']) if plan['accion'] == 'valor' else '(se quita)'}"]
+        auditar("programa-ensayo", servicio=svc, operacion=plan["accion"], variable=var)
+        return _confirmar(svc, "programa-valores", plan, f"Valor de {svc}: {var}", cambios,
+                          _diff(tpl, despues, plantilla=True), False,
+                          url_for("programa_valores_aplicar", svc=svc), url_for("ver_programa", svc=svc))
+
+    @app.post("/programas/<svc>/valores/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_valores_aplicar(svc):
+        programa(svc)
+        _aplicar_programa(svc, "programa-valores")
+        return render_template("resultado.html", titulo=f"Valores de {svc}", ok=True, texto=(
+            "Plantilla actualizada. El .env del CT no se ha tocado: ensaya la entrega y entrega."),
+            volver=url_for("ver_programa", svc=svc))
+
+    @app.post("/programas/<svc>/mover/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_mover_ensayo(svc):
+        d = programa(svc)
+        ct = S.validar_destino(request.form.get("ct"), maquinas())
+        if ct == d["ct"]:
+            raise S.EntradaInvalida(f"El programa ya está en el CT {ct}.")
+        plan = {"svc": svc, "accion": "mover", "ct": ct}
+        return _ensayo_mapa(svc, "programa-mover", plan, f"Mover {svc} del CT {d['ct']} al CT {ct}", True,
+                            "programa_mover_aplicar")
+
+    @app.post("/programas/<svc>/mover/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_mover_aplicar(svc):
+        programa(svc)
+        _aplicar_programa(svc, "programa-mover")
+        return render_template("resultado.html", titulo=f"Mover {svc}", ok=True, texto=(
+            "Mapa actualizado: el programa y sus destinos apuntan al CT nuevo. El .env NO se ha copiado: "
+            "ensaya la entrega en el CT nuevo y entrega."), volver=url_for("ver_programa", svc=svc))
+
+    @app.post("/programas/<svc>/retirar/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_retirar_ensayo(svc):
+        programa(svc)
+        plan = {"svc": svc, "accion": "retirar"}
+        return _ensayo_mapa(svc, "programa-retirar", plan, f"Retirar {svc}", True, "programa_retirar_aplicar")
+
+    @app.post("/programas/<svc>/retirar/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_retirar_aplicar(svc):
+        programa(svc)
+        _aplicar_programa(svc, "programa-retirar")
+        return render_template("resultado.html", titulo=f"Retirado {svc}", ok=True, revocar=False, texto=(
+            "Sale de despliegues y de los destinos. Los secretos siguen en el vault. El .env del CT no se ha "
+            "tocado: si el servicio sigue vivo, decide tú qué hacer con él."), volver=url_for("lista_programas"))
+
+    # ── Destinos de cualquier formato (B1) ───────────────────────────────────
+    @app.get("/programas/<svc>/destinos/nuevo")
+    @requiere_desbloqueo
+    def programa_destino_nuevo(svc):
+        d = programa(svc)
+        return render_template("destino_form.html", svc=svc, ct=d["ct"], accion="anadir", indice=None,
+                               secreto="", nombres=_nombres_secretos(), formatos=FORMATOS_WEB, v={})
+
+    @app.get("/programas/<svc>/destinos/<nombre>/<int:indice>")
+    @requiere_desbloqueo
+    def programa_destino_editar(svc, nombre, indice):
+        d = programa(svc)
+        if not S.NOMBRE_OK.match(nombre):
+            abort(404)
+        mapa = motor().mapa()
+        seccion = MT.seccion_de(mapa, nombre)
+        destinos = ((mapa.get(seccion) or {}).get(nombre) or {}).get("destinos") or [] if seccion else []
+        if not 0 <= indice < len(destinos) or not isinstance(destinos[indice], dict) \
+                or destinos[indice].get("servicio") != svc:
+            abort(404)
+        return render_template("destino_form.html", svc=svc, ct=d["ct"], accion="editar", indice=indice,
+                               secreto=nombre, nombres=[], formatos=FORMATOS_WEB, v=destinos[indice])
+
+    @app.post("/programas/<svc>/destinos/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_destino_ensayo(svc):
+        d = programa(svc)
+        accion = request.form.get("accion", "")
+        if accion not in ("anadir", "editar", "quitar"):
+            raise S.EntradaInvalida("Acción desconocida.")
+        nombre = S.validar_nombre(request.form.get("secreto", ""))
+        mapa = motor().mapa()
+        seccion = MT.seccion_de(mapa, nombre)
+        if not seccion:
+            raise S.EntradaInvalida("Ese secreto no está en el registro.")
+        actuales = ((mapa.get(seccion) or {}).get(nombre) or {}).get("destinos") or []
+        indice = None
+        if accion in ("editar", "quitar"):
+            try:
+                indice = int(request.form.get("indice", ""))
+            except ValueError:
+                raise S.EntradaInvalida("Destino desconocido.") from None
+            if not 0 <= indice < len(actuales) or not isinstance(actuales[indice], dict) \
+                    or actuales[indice].get("servicio") != svc:
+                raise S.EntradaInvalida("Ese destino no es de este programa.")
+        if accion == "quitar":
+            antes = actuales[indice]
+            plan = {"svc": svc, "accion": "quitar", "secreto": nombre, "indice": indice, "destino": None}
+            cambios = [f"Se quita el destino {indice} de «{nombre}»: {antes.get('formato')} en "
+                       f"{antes.get('fichero') or '—'} (CT {antes.get('ct')}). El secreto sigue en el vault."]
+            info = None
+        else:
+            destino = _destino_del_formulario(d["ct"], svc)
+            _, info = motor().ensayar_destino(destino)
+            plan = {"svc": svc, "accion": accion, "secreto": nombre, "indice": indice, "destino": destino}
+            cambios = [f"«{nombre}» escribirá en {destino['formato']} {destino['fichero']} (CT {destino['ct']})"
+                       + (f", clave {destino['clave']}" if destino.get("clave") else "") + "."]
+        auditar("destino-ensayo", servicio=svc, operacion=accion, secreto=nombre,
+                formato=(plan["destino"] or {}).get("formato"))
+        ok = info is None or info["ok"]
+        p = nuevo_pendiente("destino", {"plan": plan, "cambios": cambios}) if ok else None
+        pagina = render_template("programa_confirmar.html", svc=svc, titulo=f"Destino de {svc}: {nombre}",
+                                 cambios=cambios, diff="", peligro=accion == "quitar", ensayo=info,
+                                 pendiente=p.id if p else None,
+                                 bloqueo="El ensayo no deja escribir: corrige el destino y ensaya otra vez.",
+                                 aplicar_url=url_for("programa_destino_aplicar", svc=svc),
+                                 volver_url=url_for("ver_programa", svc=svc))
+        return (pagina, 200) if ok else (pagina, 400)
+
+    @app.post("/programas/<svc>/destinos/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def programa_destino_aplicar(svc):
+        programa(svc)
+        p = tomar_pendiente("destino")
+        plan = p.datos["plan"]
+        if plan["svc"] != svc:
+            raise Conflicto("El ensayo confirmado es de otro programa.")
+        nombre, accion, indice, destino = plan["secreto"], plan["accion"], plan["indice"], plan["destino"]
+        with motor().escritor(f"web destino {svc} {accion} ({por()})"):
+            exigir_mismo_estado(p)
+            op = ext("diario").abrir(f"destino-{accion}", nombre, [f"{svc}:{accion}"], por())
+            try:
+                if accion == "anadir":
+                    motor().editar_mapa(lambda t: MT.anadir_destino(t, nombre, destino))
+                else:
+                    motor().editar_mapa(lambda t: MT.cambiar_destino(t, nombre, indice, destino))
+            except Exception:
+                ext("diario").cerrar(op, "fallida")
+                raise
+            ext("diario").paso(op, "mapa", "escrito")
+            ext("diario").cerrar(op, "completada")
+        auditar("destino-" + accion, servicio=svc, secreto=nombre, formato=(destino or {}).get("formato"))
+        return render_template("resultado.html", titulo=f"Destino de {svc}: {nombre}", ok=True, texto=(
+            "Guardado en el registro. El fichero del CT no se ha tocado: ensaya la entrega y entrega."),
+            volver=url_for("ver_programa", svc=svc))
+
+    # ── Rotar: flujo único (paso 6a, B3) ─────────────────────────────────────
+    # Dónde se usa → copias no declaradas (autoriza) → ensayo → confirmar → aplicar → verificar. Cada modo
+    # llama a su orden del motor. Un valor pegado solo viaja por stdin, y su sesión lo olvida al aplicar.
+    @app.get("/secretos/<nombre>/rotar")
+    @requiere_desbloqueo
+    def rotar(nombre):
+        f, _ = buscar_secreto(nombre)
+        filas = []
+        if not solo_lectura_motivo() and f["destinos"]:
+            _, filas = motor().verificar(nombre)
+        flujo, motivo = flujo_de_rotacion(f)
+        autoriza, motivo_copias = copias_vigentes(nombre)
+        return render_template("rotar.html", s=f, filas=filas, flujo=flujo, motivo=motivo, autoriza=autoriza,
+                               motivo_copias=motivo_copias, copias=ext("copias").get(nombre),
+                               destinos=plan_de_destinos(f), bd=copias_de_bd(nombre),
+                               pendientes_bd=copias_pendientes(nombre))
+
+    @app.post("/secretos/<nombre>/copias")
+    @requiere_desbloqueo
+    def copias(nombre):
+        f, _ = buscar_secreto(nombre)
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return error(f"Solo lectura: {motivo}.", 409)
+        if f["seccion"] != "services":
+            raise S.EntradaInvalida("buscar-copias solo mira services: en infrastructure no hay manera de "
+                                    "autorizar una rotación.")
+        estado = motor().huella_estado()        # antes de buscar: si cambia durante la búsqueda, no vale
+        cuando = ahora()
+        r = motor().buscar_copias(nombre, g.sesion.clave())
+        ext("copias")[nombre] = {"rc": r.rc, "estado": estado, "cuando": cuando}
+        auditar("buscar-copias", secreto=nombre, rc=r.rc)
+        return render_template("resultado.html", titulo=f"Copias no declaradas de {nombre}", ok=r.rc == 0,
+                               texto={0: "Ninguna copia fuera de lo declarado.", 1: "Hay copias fuera del mapa: "
+                                      "declara esos destinos antes de rotar.", 2: "INCOMPLETO: algún CT no respondió;"
+                                      " no autoriza a rotar."}.get(r.rc, "La búsqueda falló."),
+                               salida=r.texto, volver=url_for("rotar", nombre=nombre))
+
+    @app.post("/secretos/<nombre>/rotar/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def rotar_ensayo(nombre):
+        f, _ = buscar_secreto(nombre)
+        flujo, motivo = flujo_de_rotacion(f)
+        if flujo is None:
+            return error(f"No se rota desde aquí: {motivo}.", 409)
+        autoriza, motivo_copias = copias_vigentes(nombre)
+        if not autoriza:
+            return error(motivo_copias, 409)
+        clave = g.sesion.clave()
+        if flujo == "interna":
+            r, plan = motor().rotar_interna(nombre, False, clave)
+            if not plan["plan"]:
+                return error(f"No se puede rotar desde aquí: {plan['error'] or r.texto[:300]}", 409)
+            p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": "interna"})
+            auditar("rotar-ensayo", secreto=nombre, modo="interna")
+            return render_template("rotar_confirmar.html", s=f, flujo=flujo, plan=plan["plan"],
+                                   reinicios=plan["reinicios"], pendiente=p.id, bloques=[], texto="", ruta=None,
+                                   bd=copias_de_bd(nombre))
+        if flujo == "externa":
+            if f["seccion"] != "services":
+                raise S.EntradaInvalida("En la v1 solo se rotan desde la web los secretos de services.")
+            valor = leer_valor(seccion=f["seccion"])
+            g.sesion.recordar(valor)
+            cts = cts_desplegables(f)
+            bloques = []
+            for ct in cts:
+                bloques += ensayar(ct)[1]
+            p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": "externa", "seccion": f["seccion"], "cts": cts},
+                                valor)
+            auditar("rotar-ensayo", secreto=nombre, modo="externa")
+            return render_template("rotar_confirmar.html", s=f, flujo=flujo, plan=plan_de_destinos(f), reinicios="",
+                                   pendiente=p.id, bloques=bloques, texto="", ruta=None, bd=[])
+        if flujo in ("postgres", "mysql"):
+            r = motor().rotar_clave_bd(nombre, _rol_de(f), False, clave)
+            if not r.ok:
+                return error(f"No se puede rotar desde aquí: {r.texto[:300]}", 409)
+            p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": flujo, "rol": _rol_de(f)})
+            auditar("rotar-ensayo", secreto=nombre, modo=flujo)
+            return render_template("rotar_confirmar.html", s=f, flujo=flujo, plan=plan_de_destinos(f), reinicios="",
+                                   pendiente=p.id, bloques=[], texto=r.texto, ruta=None, bd=[])
+        # derivada con herramienta
+        r, info = motor().derivada_ensayo(nombre, clave)
+        if not info["ok"]:
+            return error(f"No se puede rotar desde aquí: {info['motivo'] or r.texto[:300]}", 409)
+        p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": "derivada"})
+        auditar("rotar-ensayo", secreto=nombre, modo="derivada")
+        return render_template("rotar_confirmar.html", s=f, flujo=flujo, plan=plan_de_destinos(f), reinicios="",
+                               pendiente=p.id, bloques=[], texto=r.texto, ruta=None, bd=[], info=info)
+
+    @app.post("/secretos/<nombre>/rotar/entregar")
+    @requiere_desbloqueo
+    @escritura()
+    def rotar_entregar(nombre):
+        """Derivada: genera la contraseña y la deja en un fichero 0600 de /dev/shm. El servidor no cambia."""
+        f, _ = buscar_secreto(nombre)
+        p = pendiente_vigente("rotar")
+        if p.datos["nombre"] != nombre or p.datos["modo"] != "derivada":
+            raise Conflicto("El ensayo confirmado es de otro secreto o de otro modo. Vuelve a ensayar.")
+        with motor().escritor(f"web entregar contraseña {nombre} ({por()})"):
+            exigir_mismo_estado(p)
+            _cancelar_entrega(p.datos)                  # una entrega anterior de este ensayo, si la hay
+            r, info = motor().derivada_entregar(nombre, g.sesion.clave())
+            if info["ok"]:
+                try:
+                    p.datos["op"] = _registrar_entrega(nombre, info["ruta"])
+                except Exception:
+                    _cancelar_entrega({"ruta": info["ruta"]})   # ni una contraseña sin operación en el diario
+                    raise
+                p.datos["ruta"] = info["ruta"]
+        if not info["ok"]:
+            return error(f"No se pudo entregar la contraseña: {info['motivo'] or r.texto[:300]}", 409)
+        auditar("rotar-entregada", secreto=nombre, modo="derivada")
+        return render_template("rotar_confirmar.html", s=f, flujo="derivada", plan=plan_de_destinos(f), reinicios="",
+                               pendiente=p.id, bloques=[], texto="", ruta=info["ruta"], bd=[], info=None)
+
+    @app.post("/secretos/<nombre>/rotar/cancelar")
+    @requiere_desbloqueo
+    def rotar_cancelar(nombre):
+        buscar_secreto(nombre)
+        p = g.sesion.pendientes.pop(request.form.get("pendiente", ""), None)
+        if p is not None:
+            S.borrar(p.valor)
+            _cancelar_entrega(p.datos)
+        return redirect(url_for("rotar", nombre=nombre))
+
+    @app.post("/secretos/<nombre>/rotar/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def rotar_aplicar(nombre):
+        f, _ = buscar_secreto(nombre)
+        p = tomar_pendiente("rotar")
+        modo = p.datos["modo"]
+        if p.datos["nombre"] != nombre:
+            S.borrar(p.valor)
+            _cancelar_entrega(p.datos)
+            raise Conflicto("El ensayo confirmado es de otro secreto.")
+        if modo == "derivada" and (not p.datos.get("ruta") or p.datos.get("op") not in ext("diario").abiertas()):
+            raise Conflicto("La contraseña no está entregada o caducó: genérala otra vez.")
+        clave = g.sesion.clave()
+        avisos, resultados, filas, ok, rotado = [], [], [], False, False
+        try:
+            with motor().escritor(f"web rotar {nombre} ({por()})"):
+                exigir_mismo_estado(p)
+                if modo == "interna":
+                    r, _plan = motor().rotar_interna(nombre, True, clave, por())
+                    # rc 3: rotado, pero quedan copias en bases de datos por marcar: la operación sigue abierta.
+                    resultados.append({"ct": "—", "ok": r.rc in (0, 3), "texto": r.texto})
+                    rotado = r.rc in (0, 3)
+                    ok = r.rc == 0
+                elif modo == "externa":
+                    resultados, avisos, ok, rotado = aplicar_valor_nuevo(nombre, p, clave, "rotar-externa")
+                elif modo in ("postgres", "mysql"):
+                    r = motor().rotar_clave_bd(nombre, p.datos["rol"], True, clave)
+                    resultados.append({"ct": "BD", "ok": r.ok, "texto": r.texto})
+                    ok = rotado = r.ok
+                else:                                      # derivada
+                    r = motor().derivada_aplicar(nombre, p.datos["ruta"], clave)
+                    resultados.append({"ct": "BD", "ok": r.ok, "texto": r.texto})
+                    ok = rotado = r.ok
+                    # El motor destruye la entrega pase lo que pase: ya no hay nada que barrer.
+                    p.datos.pop("ruta", None)
+                    _cerrar_operacion(p.datos.pop("op"), "completada" if ok else "fallida")
+                if rotado and modo != "externa":          # la externa ya las regeneró tras escribir el vault
+                    aviso = regenerar_huellas()
+                    avisos += [aviso] if aviso else []
+        finally:
+            S.borrar(p.valor)
+            if modo == "derivada" and not ok:
+                _cancelar_entrega(p.datos, "fallida")  # si el aplicar no llegó a correr, la entrega sigue ahí
+        if ok:
+            rv, filas = motor().verificar(nombre)
+            ok = rv.ok
+        pendientes = copias_pendientes(nombre) if rotado else []
+        auditar("rotar", secreto=nombre, modo=modo, resultado="ok" if ok else "fallo",
+                copias_pendientes=len(pendientes))
+        if pendientes and rotado:
+            texto = (f"Rotado. La operación sigue ABIERTA: falta marcar {len(pendientes)} copia(s) en bases de "
+                     "datos. Márcalas aquí, con la huella del valor nuevo.")
+        else:
+            texto = "" if ok else "La rotación no terminó bien: revisa la operación en Salud."
+        conocidas = {_huella_del_valor_nuevo(x["op"]) for x in pendientes}
+        resultados = [{**x, "texto": _sin_huella(x["texto"], conocidas)} for x in resultados]
+        return render_template("resultado.html", titulo=f"Rotar {nombre}", ok=ok or bool(pendientes and rotado),
+                               resultados=resultados, avisos=avisos, filas=filas, revocar=modo == "externa", s=f,
+                               texto=_sin_huella(texto, conocidas), volver=url_for("ver_secreto", nombre=nombre),
+                               bd_pendientes=pendientes, nombre=nombre)
+
+    @app.post("/secretos/<nombre>/bd/marcar")
+    @requiere_desbloqueo
+    @escritura(libre=False)
+    def bd_marcar(nombre):
+        """Una persona confirma que la copia en la base ya tiene el valor nuevo. La web exige la huella del
+        valor nuevo (la del diario) antes de llamar al motor. El motor también acepta `--sin-huella` desde la CLI;
+        la web nunca lo usa."""
+        buscar_secreto(nombre)
+        op, bd = request.form.get("op", ""), request.form.get("bd", "")
+        huella = request.form.get("huella", "").strip().lower()
+        pendiente = next((x for x in copias_pendientes(nombre) if x["op"] == op and x["bd"] == bd), None)
+        if pendiente is None:
+            raise Conflicto("Esa copia no está pendiente: quizá ya se marcó o su operación se cerró.")
+        if not HUELLA_BD.match(huella):
+            raise S.EntradaInvalida("La huella son 10 caracteres hexadecimales: la del valor nuevo.")
+        esperada = _huella_del_valor_nuevo(op)
+        if not esperada or not secrets.compare_digest(huella, esperada):
+            raise S.EntradaInvalida("La huella no es la del valor nuevo de esa rotación: no se marca.")
+        with motor().escritor(f"web marcar-bd {op} {bd} ({por()})"):
+            r = motor().marcar_bd(op, bd, huella, por())
+        ok = r.rc in (0, 3)
+        auditar("marcar-bd", secreto=nombre, copia=bd, resultado="ok" if ok else "fallo")
+        return render_template("resultado.html", titulo=f"Copia {bd} de {nombre}", ok=ok,
+                               texto=r.texto if not ok else ("Marcada. Quedan copias por marcar."
+                                                             if r.rc == 3 else "Marcada. La operación está cerrada."),
+                               volver=url_for("ver_secreto", nombre=nombre), bd_pendientes=copias_pendientes(nombre),
+                               nombre=nombre)
+
+    # ── Retirar ──────────────────────────────────────────────────────────────
+    def _plantillas_que_usan(nombre: str) -> list:
+        return [svc for svc in despliegues()
+                if any(nombre in v["secretos"] for v in MT.variables_plantilla(motor().plantilla(svc) or ""))]
+
+    @app.get("/secretos/<nombre>/retirar")
+    @requiere_desbloqueo
+    def retirar(nombre):
+        f, _ = buscar_secreto(nombre)
+        return render_template("retirar.html", s=f, usan=_plantillas_que_usan(nombre))
+
+    @app.post("/secretos/<nombre>/retirar/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def retirar_ensayo(nombre):
+        f, _ = buscar_secreto(nombre)
+        usan = _plantillas_que_usan(nombre)
+        if f["destinos"] or usan:
+            return error("Tiene destinos o plantillas que lo usan: primero sigue los pasos de la ficha.", 409)
+        p = nuevo_pendiente("retirar", {"nombre": nombre, "seccion": f["seccion"], "en_vault": f["en_vault"]})
+        return render_template("retirar.html", s=f, usan=[], pendiente=p.id, ensayo=True)
+
+    @app.post("/secretos/<nombre>/retirar/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def retirar_aplicar(nombre):
+        f, _ = buscar_secreto(nombre)
+        p = tomar_pendiente("retirar")
+        if p.datos["nombre"] != nombre or f["destinos"]:
+            raise Conflicto("El ensayo confirmado ya no vale. Vuelve a ensayar.")
+        avisos = []
+        with motor().escritor(f"web retirar {nombre} ({por()})"):
+            exigir_mismo_estado(p)
+            op = ext("diario").abrir("retirar", nombre, [], por())
+            if f["en_vault"]:
+                r = motor().quitar_del_vault(nombre, f["seccion"], g.sesion.clave())
+                if not r.ok:
+                    ext("diario").cerrar(op, "fallo-vault")
+                    raise Conflicto(f"No se pudo quitar del vault: {r.texto[:300]}")
+                ext("diario").paso(op, "vault", "quitado")
+            motor().editar_mapa(lambda t: MT.quitar_entrada(t, f["seccion"], nombre))
+            ext("diario").paso(op, "mapa", "quitado")
+            aviso = regenerar_huellas()
+            avisos += [aviso] if aviso else []
+            ext("diario").cerrar(op, "completada")
+        auditar("retirar", secreto=nombre)
+        return render_template("resultado.html", titulo=f"Retirado {nombre}", ok=True, avisos=avisos, revocar=True,
+                               s=f, texto="Quitado del vault y del mapa. Borrar NO revoca: revócalo en el proveedor.",
+                               volver=url_for("lista_secretos"))
+
+    # ── Revelar ──────────────────────────────────────────────────────────────
+    # ── Cambiar el valor (0.4): el CRUD de un secreto que ya existe ─────────
+    @app.get("/secretos/<nombre>/valor")
+    @requiere_desbloqueo
+    def cambiar_valor(nombre):
+        f, _ = buscar_secreto(nombre)
+        return render_template("valor.html", s=f, destinos=plan_de_destinos(f), aviso=AVISO_VALOR.get(f["modo"], ""),
+                               cts=cts_desplegables(f))
+
+    @app.post("/secretos/<nombre>/valor/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def cambiar_valor_ensayo(nombre):
+        f, _ = buscar_secreto(nombre)
+        if f["seccion"] != "services":
+            return error("Los secretos de infrastructure no se cambian desde la web: hace falta la clave «infra», "
+                         "que la bóveda no tiene.", 409)
+        valor = leer_valor(seccion=f["seccion"])
+        g.sesion.recordar(valor)
+        cts = cts_desplegables(f)
+        bloques = []
+        for ct in cts:
+            bloques += ensayar(ct)[1]
+        p = nuevo_pendiente("valor", {"nombre": nombre, "seccion": f["seccion"], "cts": cts}, valor)
+        auditar("valor-ensayo", secreto=nombre, destinos=len(cts))
+        return render_template("valor_confirmar.html", s=f, plan=plan_de_destinos(f), cts=cts, bloques=bloques,
+                               pendiente=p.id, aviso=AVISO_VALOR.get(f["modo"], ""))
+
+    @app.post("/secretos/<nombre>/valor/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def cambiar_valor_aplicar(nombre):
+        f, _ = buscar_secreto(nombre)
+        p = tomar_pendiente("valor")
+        if p.datos["nombre"] != nombre:
+            S.borrar(p.valor)
+            raise Conflicto("El ensayo confirmado es de otro secreto.")
+        clave = g.sesion.clave()
+        try:
+            with motor().escritor(f"web valor {nombre} ({por()})"):
+                exigir_mismo_estado(p)
+                resultados, avisos, ok, escrito = aplicar_valor_nuevo(nombre, p, clave, "cambiar-valor")
+        finally:
+            S.borrar(p.valor)
+        filas = []
+        if ok and f["destinos"]:
+            rv, filas = motor().verificar(nombre)
+            ok = rv.ok
+        auditar("valor-cambiado", secreto=nombre, resultado="ok" if ok else ("vault" if escrito else "fallo"))
+        texto = "" if ok else ("El valor está en el vault, pero algún destino falló: revisa la operación en Salud."
+                               if escrito else "No se cambió nada: el vault no aceptó el valor.")
+        return render_template("resultado.html", titulo=f"Cambiar el valor de {nombre}", ok=ok, resultados=resultados,
+                               avisos=avisos, filas=filas, revocar=False, s=f, texto=texto,
+                               volver=url_for("ver_secreto", nombre=nombre), bd_pendientes=[], nombre=nombre)
+
+    @app.get("/secretos/<nombre>/revelar")
+    @requiere_desbloqueo
+    def revelar(nombre):
+        f, _ = buscar_secreto(nombre)
+        return render_template("revelar.html", s=f)
+
+    @app.post("/secretos/<nombre>/revelar")
+    def revelar_post(nombre):
+        if not desbloqueada():
+            return error("Revelar necesita la sesión desbloqueada.", 403)
+        f, _ = buscar_secreto(nombre)
+        if not request.form.get("frase"):
+            auditar("revelar-sin-frase", secreto=nombre)
+            return error("Revelar vuelve a pedir la frase.", 403)
+        ident, resp = comprobar_frase()
+        if resp:
+            return resp
+        if ident is None:
+            auditar("revelar-fallido", secreto=nombre)
+            return error("Frase incorrecta.", 403)
+        S.borrar(ident)
+        valor = motor().revelar(nombre, f["seccion"], g.sesion.clave())
+        g.sesion.recordar(valor)
+        auditar("revelar", secreto=nombre)
+        try:
+            return render_template("revelado.html", s=f, valor=bytes(valor).decode(errors="replace"))
+        finally:
+            S.borrar(valor)
+
+    # ── Adoptar ──────────────────────────────────────────────────────────────
+    def _solo_ct(ct: int) -> list:
+        out = []
+        for b in (ext("ensayos").leer().get(str(ct)) or {}).get("bloques", []):
+            for var in b.get("solo_ct", []):
+                out.append({"var": var, "servicio": b.get("servicio"), "ruta": b.get("ruta")})
+        return out
+
+    @app.get("/adoptar")
+    @requiere_desbloqueo
+    def adoptar_lista():
+        cts = sorted({v["ct"] for v in despliegues().values() if isinstance(v["ct"], int)})   # adoptar: solo CT
+        return render_template("adoptar_lista.html", cts=[{"ct": c, "n": len(_solo_ct(c))} for c in cts])
+
+    @app.get("/adoptar/<int:ct>")
+    @requiere_desbloqueo
+    def adoptar(ct):
+        variables = _solo_ct(ct)
+        for v in variables:                       # solo lectura: la huella con pimienta, nunca el valor
+            _, info = motor().huella_captura(ct, v["ruta"], v["var"], "services")
+            v["huella"], v["huella_motivo"] = info["huella"], info["motivo"]
+        return render_template("adoptar.html", ct=ct, variables=variables, modos=S.MODOS)
+
+    @app.post("/adoptar/<int:ct>")
+    @requiere_desbloqueo
+    @escritura()
+    def adoptar_post(ct):
+        dep = despliegues()
+        candidatas = {v["var"]: v for v in _solo_ct(ct)}
+        elegidas, configuracion = [], []
+        for var, v in candidatas.items():
+            accion = request.form.get(f"accion_{var}", "ignorar")
+            if accion == "secreto":
+                nombre = S.validar_nombre(request.form.get(f"nombre_{var}") or var.lower())
+                modo = request.form.get(f"modo_{var}", "externa")
+                if modo not in S.MODOS:
+                    raise S.EntradaInvalida("Modo desconocido.")
+                if v["servicio"] not in dep:
+                    raise S.EntradaInvalida(f"{v['servicio']} no está en `despliegues`.")
+                elegidas.append((var, nombre, modo, v))
+            elif accion == "configuracion":
+                configuracion.append(var)
+        if not elegidas:
+            return render_template("resultado.html", titulo="Adoptar", ok=True, configuracion=configuracion,
+                                   texto="No se marcó ningún secreto.", volver=url_for("adoptar", ct=ct))
+        mapa = motor().mapa()
+        for _, nombre, _, _ in elegidas:
+            if MT.seccion_de(mapa, nombre):
+                raise S.EntradaInvalida(f"«{nombre}» ya existe en el mapa.")
+        # La huella que se declara es la del valor que hay AHORA en el CT. Si el formulario trae la que se
+        # enseñó, debe coincidir: si el valor cambió desde entonces, no se adopta.
+        huellas = {}
+        for var, nombre, _, v in elegidas:
+            _, info = motor().huella_captura(ct, v["ruta"], var, "services")
+            if not info["ok"]:
+                raise Conflicto(f"No se puede calcular la huella de {var}: {info['motivo']}. No se adopta nada.")
+            mostrada = request.form.get(f"huella_{var}", "")
+            if mostrada and mostrada != info["huella"]:
+                raise Conflicto(f"{var} en el CT cambió desde que se mostró. Vuelve a abrir Adoptar y confírmalo.")
+            huellas[nombre] = info["huella"]
+        antes_mapa = motor().mapa_texto()
+        antes_tpl = {v["servicio"]: motor().plantilla(v["servicio"]) for _, _, _, v in elegidas}
+        with motor().escritor(f"web adoptar CT{ct} ({por()})"):
+            op = ext("diario").abrir("adoptar", ",".join(n for _, n, _, _ in elegidas), [str(ct)], por())
+            try:
+                for var, nombre, modo, v in elegidas:
+                    entrada = {"rotacion": modo, "creado": datetime.date.today().isoformat(),
+                               "origen": {"ct": ct, "clave": var, "huella": huellas[nombre]},
+                               "captura": [str(ct), "env_key", v["ruta"], var, "services"],
+                               "destinos": [{"ct": ct, "servicio": v["servicio"], "var": var}]}
+                    motor().editar_mapa(lambda t, n=nombre, e=entrada: MT.anadir_entrada(t, "services", n, e))
+                    motor().editar_plantilla(v["servicio"], lambda t, x=var, n=nombre: MT.fijar_linea_plantilla(
+                        t, x, f"{x}=${{SECRET:{n}}}"))
+                r = motor().capturar(ct, g.sesion.clave())
+                if not r.ok or "No se escribe nada" in r.texto:
+                    raise Conflicto(f"La captura falló; se deshacen el mapa y la plantilla. {r.texto[-400:]}")
+            except Exception:
+                motor().editar_mapa(lambda t: antes_mapa)
+                for svc, tpl in antes_tpl.items():
+                    if tpl is not None:
+                        motor().editar_plantilla(svc, lambda t, x=tpl: x)
+                ext("diario").cerrar(op, "fallida-deshecha")
+                raise
+            aviso = regenerar_huellas()
+            ext("diario").cerrar(op, "completada")
+        auditar("adoptar", ct=ct, secretos=[n for _, n, _, _ in elegidas], configuracion=configuracion)
+        return render_template("resultado.html", titulo=f"Adoptado en CT{ct}", ok=True, avisos=[aviso] if aviso else [],
+                               configuracion=configuracion, salida=r.texto,
+                               texto="Capturados sin enseñar el valor, dados de alta y referenciados en la plantilla.",
+                               volver=url_for("adoptar", ct=ct))
+
+    # ── Guardar ──────────────────────────────────────────────────────────────
+    @app.get("/guardar")
+    @requiere_desbloqueo
+    def guardar():
+        return render_template("guardar.html", cambios=motor().cambios())
+
+    def _mensaje_con_valor(mensaje: str) -> bool:
+        if S.contiene_valor(mensaje, g.sesion.valores):
+            return True
+        pim = None
+        try:
+            pim = cfg().pimienta.read_bytes().strip() if cfg().pimienta else None
+        except OSError:
+            pass
+        return bool(pim and S.secretos_por_huellas(mensaje, motor().huellas(), pim))
+
+    @app.post("/guardar/commit")
+    @requiere_desbloqueo
+    @escritura()
+    def guardar_commit():
+        mensaje = request.form.get("mensaje", "").strip()
+        if not (3 <= len(mensaje) <= 300) or "\x00" in mensaje:
+            raise S.EntradaInvalida("El mensaje tiene que tener entre 3 y 300 caracteres.")
+        if _mensaje_con_valor(mensaje):
+            auditar("commit-rechazado", motivo="el mensaje llevaba un valor")
+            return error("El mensaje contiene un valor secreto: no se hace el commit. Escribe otro mensaje.", 400)
+        with motor().escritor(f"web guardar ({por()})"):
+            r = motor().commit(mensaje)
+        auditar("commit", resultado="ok" if r.ok else "fallo")
+        return render_template("resultado.html", titulo="Guardar", ok=r.ok, salida=r.texto,
+                               texto="Commit hecho. «Subir» es aparte." if r.ok else "El commit no se hizo.",
+                               volver=url_for("guardar"))
+
+    @app.post("/guardar/subir")
+    @requiere_desbloqueo
+    @escritura()
+    def guardar_subir():
+        with motor().escritor(f"web subir ({por()})"):
+            r = motor().subir()
+        auditar("subir", resultado="ok" if r.ok else "fallo")
+        return render_template("resultado.html", titulo="Subir", ok=r.ok, salida=r.texto,
+                               texto="Subido." if r.ok else "No se pudo subir.", volver=url_for("guardar"))
+
+    # ── Operaciones abiertas ─────────────────────────────────────────────────
+    @app.post("/operaciones/reanudar")
+    @requiere_desbloqueo
+    @escritura(libre=False)
+    def reanudar():
+        with motor().escritor(f"web reanudar ({por()})"):
+            r = motor().reanudar(g.sesion.clave())
+            aviso = regenerar_huellas() if r.ok else ""
+        auditar("reanudar", resultado="ok" if r.ok else "fallo")
+        return render_template("resultado.html", titulo="Reanudar", ok=r.ok, salida=r.texto,
+                               avisos=[aviso] if aviso else [], volver=url_for("salud"))
+
+    @app.post("/operaciones/<op>/cerrar")
+    @requiere_desbloqueo
+    @escritura(libre=False)
+    def cerrar_operacion(op):
+        if not re.match(r"^[0-9a-f]{6,32}$", op) or op not in ext("diario").abiertas():
+            abort(404)
+        ext("diario").cerrar(op, "cerrada-a-mano-desde-la-web")
+        auditar("cerrar-operacion", op=op)
+        return redirect(url_for("salud"))

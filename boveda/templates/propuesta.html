@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block titulo %}Propuesta {{ p.id }}{% endblock %}
+{% block contenido %}
+<h1>{{ etiqueta }}: {{ p.id }}</h1>
+{% if p.retenida %}<div class="aviso grave"><strong>Sospechosa.</strong> Esta propuesta lleva un valor del vault
+en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se puede aprobar. Recházala.</div>{% endif %}
+<p><span class="etiqueta {{ 'mal' if p.retenida or p.estado == 'rechazada' else ('ojo' if p.estado == 'pendiente' else 'ok') }}">{{ 'retenida' if p.retenida else p.estado }}</span>
+ propuesta por <code>{{ p.testigo.nombre }}</code> el {{ p.creada|fecha }}</p>
+<h2>Lo que propone</h2>
+<dl>{% for etq, valor in filas %}<dt>{{ etq }}</dt><dd><code>{{ valor }}</code></dd>{% endfor %}</dl>
+<h2>Motivo del agente</h2>
+<div class="caja">{{ motivo or "(sin motivo)" }}</div>
+<h2>Huella de lo que apruebas</h2>
+<p><code>{{ p.hash }}</code></p>
+<p class="suave">Aprobar fija este hash. Si la propuesta cambia, o cambia el mapa, una plantilla, el vault o el motor antes de ensayar, hay que volver a aprobarla.</p>
+
+{% if p.estado == 'pendiente' and not p.retenida %}
+<form method="post" action="{{ url_for('agentes_web.propuesta_aprobar', pid=p.id) }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="hash" value="{{ p.hash }}">
+  <button type="submit">Aprobar lo que veo</button>
+</form>
+{% endif %}
+
+{% if p.estado == 'aprobada' and p.tipo != 'rotacion' %}
+<form method="post" action="{{ url_for('agentes_web.propuesta_ensayo', pid=p.id) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no el agente.</p>{% include "_valor.html" %}{% endif %}
+  <button type="submit">Ensayar</button>
+</form>
+{% endif %}
+
+{% if p.estado == 'aprobada' and p.tipo == 'rotacion' %}
+<div class="caja"><p>La rotación se hace en la pantalla de rotación del secreto, como siempre.</p>
+<p><a class="boton" href="{{ url_for('rotar', nombre=p.datos.secreto) }}">Ir a rotar «{{ p.datos.secreto }}»</a>
+  <a href="{{ url_for('ver_secreto', nombre=p.datos.secreto) }}">Ver el secreto</a></p>
+<form method="post" action="{{ url_for('agentes_web.propuesta_cerrar_rotacion', pid=p.id) }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Marcar hecha</button>
+</form></div>
+{% endif %}
+
+{% if p.estado in ('pendiente', 'aprobada') %}
+<form method="post" action="{{ url_for('agentes_web.propuesta_rechazar', pid=p.id) }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Rechazar</button>
+</form>
+{% endif %}
+<p><a href="{{ url_for('agentes_web.propuestas_lista') }}">Todas las propuestas</a> · <a href="{{ url_for('agentes_web.agentes_lista') }}">Testigos</a></p>
+{% endblock %}

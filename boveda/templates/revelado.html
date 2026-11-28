@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Valor de {{ s.nombre }}{% endblock %}
+{% block contenido %}
+{# 0.5.1 (I3): «Copiar» lee el texto de la caja (confirmar.js, 7); el valor no va en ningún atributo. A los 30 s,
+   el valor sale de la página («30 s más» lo alarga). Sin JS, la página queda como antes: el valor en la caja.
+   Las regiones role=status están siempre en la página (fuera de la caja oculta) para que se anuncien. #}
+<h1>Valor de {{ s.nombre }}{{ ayuda("secreto.revelar") }}</h1>
+<p class="ojo">Se enseña una sola vez. Esta página no se guarda en caché; ciérrala al terminar.</p>
+<div class="revelado" id="valor-revelado" data-quitar="30" tabindex="0" aria-label="Valor">{{ valor }}</div>
+<div class="copiar-caja" id="copiar-caja" hidden>
+  <button type="button" id="copiar-valor" class="secundario">Copiar</button>
+  <p class="ojo" id="aviso-borrado">El valor sale de esta página en <strong><span id="cuenta-atras">30</span> s</strong>.</p>
+  <button type="button" id="mas-tiempo" class="secundario">30 s más</button>
+  <details class="mas"><summary>Qué pasa con el portapapeles</summary>
+    <p class="suave">Si lo has copiado, la bóveda intenta vaciarlo a los 30 s, pero no siempre puede (el navegador lo
+      impide si estás en otra ventana). El historial del portapapeles (en Windows, Win+V) y su sincronización pueden
+      guardar una copia.</p></details>
+</div>
+<p id="copiar-estado" role="status"></p>
+<p id="ya-no" tabindex="-1" hidden>Ya no se enseña: <a href="{{ url_for('revelar', nombre=s.nombre) }}">vuelve a Revelar</a> (pide la frase otra vez).</p>
+<p id="portapapeles" role="status"></p>
+<p><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver a la ficha</a></p>
+{% endblock %}

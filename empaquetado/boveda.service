@@ -1,0 +1,42 @@
+[Unit]
+Description=Bóveda de secretos de la instalación (web)
+Documentation=https://github.com/GGARRIDO-HOME/boveda
+After=network-online.target boveda-ayudante.socket
+Wants=network-online.target boveda-ayudante.socket
+
+[Service]
+Type=simple
+User=boveda
+Group=boveda
+EnvironmentFile=/etc/boveda/boveda.env
+ExecStart=@BASE@/actual/venv/bin/boveda-web
+Restart=on-failure
+RestartSec=5
+
+# Endurecido (docs/MODELO-DE-AMENAZAS.md). La identidad vive en la memoria de este
+# proceso: ni volcados de memoria ni swap.
+NoNewPrivileges=yes
+ProtectSystem=strict
+# El estado y el repo de datos (BOVEDA_DATOS). instalar.sh pone aquí el BOVEDA_DATOS de boveda.env al instalar; si
+# lo cambias después, vuelve a ejecutar el instalador o añádelo con `systemctl edit boveda`.
+ReadWritePaths=@ESTADO@ @DATOS@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitCORE=0
+MemorySwapMax=0
+# El socket del ayudante vive en /run/boveda, que es root:boveda 0750 y lo crea systemd-tmpfiles
+# (boveda.tmpfiles.conf). La web NO tiene RuntimeDirectory: así no puede borrar ni sustituir el socket.
+UMask=0077
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

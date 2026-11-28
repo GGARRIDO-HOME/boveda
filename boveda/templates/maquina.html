@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titulo %}{{ m.texto }}{% endblock %}
+{% block contenido %}
+{% set est = ESTADOS[m.estado] %}
+<h1>{{ m.texto }} <span class="etiqueta {{ est[1] }}">{{ est[0] }}</span>{{ ayuda("maquina.estado") }}</h1>
+{% set donde %}{% if m.nombre %} «{{ m.nombre }}»{% endif %}{% if m.nodo %} en el nodo {{ m.nodo }}{% endif %}{% if m.encendida is false %} · apagada{% endif %}{% endset %}
+{% if m.tipo == "CT" %}<p class="suave">Contenedor de Proxmox{{ ayuda("glosario.ct") }}{{ donde }}.</p>
+{% elif m.tipo == "VM" %}<p class="suave">Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{{ donde }}.</p>
+{% else %}<p class="suave">{{ m.tipo }} declarada en boveda.yaml{{ ayuda("infra.otras") }}.</p>{% endif %}
+
+{% if m.tipo == "VM" and m.agente and m.agente != "responde" %}
+<div class="aviso ojo"><strong>La bóveda aún no puede entrar en esta VM.</strong> Le falta el agente de QEMU{{ ayuda("maquina.agente") }}.
+  <ol>
+    {% if m.agente == "no" %}<li>En la consola de la VM (Proxmox → la VM → Console): <code>apt-get install -y qemu-guest-agent</code> (en Fedora o Rocky, <code>dnf install -y qemu-guest-agent</code>).</li>
+    <li>En Proxmox: la VM → Options → QEMU Guest Agent → Sí.</li>{% endif %}
+    <li>Reinicia la VM cuando te venga bien{% if m.agente == "activado" %} (el agente está activado en Proxmox pero no contesta: ¿está instalado y arrancado dentro?){% endif %}.</li>
+    <li>En la página del nodo, «Comprobar».</li>
+  </ol>
+</div>
+{% endif %}
+{% if m.alcanzable is false %}<p class="aviso">Este {{ m.tipo }} está excluido en el nodo: la bóveda no entra en él.</p>{% endif %}
+{% if fallo_busqueda %}<div class="aviso grave" role="alert">No se pudo buscar: {{ fallo_busqueda }}</div>{% endif %}
+
+{% if desbloqueada %}
+<div class="caja acciones">
+  {% if m.programas %}<form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ m.clave }}">
+    <button type="submit">Ver qué se entregaría</button>{{ ayuda("maquina.entregar") }}
+  </form>{% endif %}
+  <a class="boton{{ ' secundario' if m.programas }}" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Añadir programa aquí</a>{{ ayuda("maquina.anadir") }}
+  {% if m.nodo and m.clave|int(0) and m.alcanzable is not false %}
+  <form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" class="secundario">Buscar ficheros con secretos</button>{{ ayuda("maquina.buscar") }}
+  </form>{% endif %}
+</div>
+{% if es_ct and m.programas %}<details class="mas"><summary>Más acciones: adoptar lo que ya hay en la máquina</summary>
+  <p><a class="boton secundario" href="{{ url_for('adoptar', ct=m.clave|int) }}">Adoptar lo que ya hay</a>{{ ayuda("adoptar.que_es") }}</p>
+</details>{% endif %}
+{% endif %}
+
+{% if encontrados is defined %}
+<h2>Ficheros que parecen tener secretos</h2>
+{% if encontrados %}
+<p class="suave">Solo nombres, tamaño y fecha: la bóveda no ha leído ningún valor. Elige el fichero de un programa para que la bóveda lo lleve.{{ ayuda("maquina.adoptar_fichero") }}</p>
+<div class="tabla"><table><caption class="solo-lector">Ficheros encontrados en {{ m.texto }}</caption>
+<thead><tr><th scope="col">Fichero</th><th scope="col">Tamaño</th><th scope="col">Cambiado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for f in encontrados %}
+<tr><td><code>{{ f.ruta }}</code></td><td>{{ (f.tam / 1024)|round(1) }} KB</td><td>{{ f.cuando|fecha_epoch }}</td>
+  <td>{% if f.ruta in usados %}<span class="suave">ya es de un programa</span>
+      {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un programa con este fichero</a>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p class="suave">No hay ningún fichero con aspecto de secretos en las carpetas que la bóveda puede mirar.</p>{% endif %}
+{% endif %}
+
+<h2>Programas</h2>
+{% if not m.programas %}<p class="suave">Ninguno todavía.{% if desbloqueada %} Añade uno, o busca sus ficheros con secretos y crea el programa con uno de ellos.{% endif %}</p>{% else %}
+<div class="tabla"><table><caption class="solo-lector">Programas de {{ m.texto }}</caption>
+<thead><tr><th scope="col">Programa</th><th scope="col">Fichero</th><th scope="col">Secretos</th><th scope="col">Último ensayo</th></tr></thead>
+<tbody>
+{% for p in m.programas %}{% set e = ESTADOS[p.estado] %}
+<tr><td><a href="{{ url_for('ver_programa', svc=p.svc) }}">{{ p.svc }}</a>{% if p.secundario %} <span class="suave">(secundario)</span>{% endif %}</td>
+  <td><code>{{ p.env }}</code></td>
+  <td>{% for s in p.secretos %}<a href="{{ url_for('ver_secreto', nombre=s) }}">{{ s }}</a>{% if not loop.last %}, {% endif %}{% else %}<span class="suave">ninguno</span>{% endfor %}</td>
+  <td><span class="etiqueta {{ e[1] }}">{{ e[0] }}</span></td></tr>
+{% endfor %}
+</tbody></table></div>{% endif %}
+{% if m.cuando %}<p class="suave">Último ensayo: {{ m.cuando|fecha }}.</p>{% endif %}
+{% endblock %}

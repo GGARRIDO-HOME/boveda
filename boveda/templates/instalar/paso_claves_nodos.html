@@ -1,0 +1,18 @@
+{% if ver.hecho %}
+  <p>La clave de firma de los nodos está lista (cifrada para la identidad y el rescate).</p>
+{% elif ver.pospuesto %}
+  <p>Sin nodos por ahora: anotado en el diario. Se retoma con <code>boveda.pasos_recuperacion retomar nodos</code>.</p>
+{% else %}
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <p>La clave de firma de la configuración de los nodos se crea <strong>ya cifrada</strong> para la identidad y
+      para la clave de rescate. Si la instalación pasó por el guion de Proxmox, se cifra la que dejó ese guion.</p>
+    <button type="submit">Crear la clave de firma</button>
+  </form>
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="accion" value="posponer">
+    <p>Si no vas a usar nodos todavía, puedes dejarlo para después: queda anotado en el diario.</p>
+    <button type="submit">Sin nodos por ahora</button>
+  </form>
+{% endif %}

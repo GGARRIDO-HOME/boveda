@@ -1,0 +1,787 @@
+"""Las operaciones del motor sobre un destino, con cualquier transporte (paso 10.9 del plan).
+
+POR QUÉ EXISTE: el desplegador y los escritores dicen QUÉ quieren («leer este fichero», «escribir
+este contenido con esta huella previa», «recrear este servicio», «qué contenedores hay»), no CÓMO se
+hace. Esta clase es el único sitio donde se valida cada argumento, se comprueba lo que devuelve el
+destino (un CT comprometido puede devolver lo que quiera) y se traduce cada código de salida a un
+error. Los transportes solo llevan la orden y devuelven lo que dijo:
+
+  · `Orden`: la clave de la bóveda por `ssh`, a la orden forzada del nodo (producción, paso 10).
+  · `ProxmoxSsh` (`boveda.conectores.proxmox`): ssh al nodo y `pct exec`, como hoy (las herramientas de antes,
+    hasta el paso 13).
+  · `Local` (`boveda.conectores.local`): el taller y la demo.
+
+Los tres ejecutan la MISMA definición de cada operación (`orden_forzada.ejecucion` y
+`orden_forzada.traducir`). Lo único que cambia es quién lleva el guion al guest.
+
+Un valor nunca va en argv: el contenido de un fichero, de una fila o de un cerrojo viaja por stdin.
+Los argumentos son rutas, nombres y huellas, validados con las mismas expresiones que la orden forzada.
+
+El lado de configuración (qué puede tocar la orden en cada nodo) sigue aquí abajo: `construir`,
+`configuracion_nodo` y `serializar`, desde el registro de esquema 1 y la topología.
+"""
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import pathlib
+import posixpath
+import re
+import shlex
+import time
+
+from boveda.conectores import orden_forzada as of
+from boveda.motor import registro as _registro
+from boveda.motor.escritores import formatos as of_formatos
+
+TOPE_SALIDA = of.TOPE_SALIDA
+TOPE_SALIDA_TEXTO = of.TOPE_SALIDA_TEXTO
+TOPE_ENTRADA = of.TOPE_ENTRADA
+ESTADO = re.compile(r"[a-z-]{1,20}")
+MAX_UNIDADES_FALLIDAS = 100
+MAX_CONTENEDORES = 500
+FORMULA_POSTGRES = re.compile(r"([a-z_][a-z0-9_.]*)\.([a-z_][a-z0-9_]*):([a-z_][a-z0-9_]*)=([0-9]+)")
+PRUEBA_CODIGO = re.compile(r"[0-9]{0,3}")
+CERROJO_NODO = "nodo"
+
+
+class ErrorOrden(Exception):
+    """Base de los errores de las operaciones sobre un destino."""
+
+
+class OrdenRechazada(ErrorOrden):
+    """El destino (o el cliente antes de enviar) no aceptó la operación. Código 2 o argumentos no válidos."""
+
+
+class NoExiste(ErrorOrden):
+    pass
+
+
+class FalloComando(ErrorOrden):
+    pass
+
+
+class SalidaExcesiva(ErrorOrden):
+    pass
+
+
+class ComprobacionFallida(ErrorOrden):
+    pass
+
+
+class CambioConcurrente(ErrorOrden):
+    pass
+
+
+class ConfiguracionNoValida(ErrorOrden):
+    pass
+
+
+class ErrorConexion(ErrorOrden):
+    pass
+
+
+class NoCubierto(ErrorOrden):
+    """Un destino del registro que la orden forzada no puede servir (por ejemplo, una VM)."""
+
+
+class CerrojoOcupado(ErrorOrden):
+    """El cerrojo del desplegador lo tiene otro despliegue."""
+
+
+MAPA_CODIGOS = {
+    of.RECHAZO: OrdenRechazada,
+    of.NO_EXISTE: NoExiste,
+    of.FALLO: FalloComando,
+    of.DEMASIADA: SalidaExcesiva,
+    of.COMPROBACION: ComprobacionFallida,
+    of.CAMBIO: CambioConcurrente,
+    of.CONFIG_MALA: ConfiguracionNoValida,
+    of.OCUPADO: CerrojoOcupado,
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class Lugar:
+    """Dónde corre una operación: un guest (número) de un nodo, o el propio nodo (`objetivo == "nodo"`)."""
+    nodo: str
+    objetivo: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Escrito:
+    """Lo que el destino confirma tras escribir: la huella del contenido, y el modo y el dueño reales."""
+    huella: str
+    modo: str
+    dueno: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Contenedores:
+    """`docker ps -a` y el contador de reinicios. Sin Docker, `docker` es False y no hay nada que contar."""
+    docker: bool
+    estados: tuple            # ((nombre, estado), …)
+    reinicios: dict           # nombre -> veces
+
+
+def _validar(tipo: str, valor):
+    if not isinstance(valor, str) or not of.VALIDOS[tipo](valor):
+        raise OrdenRechazada(f"argumento no válido antes de enviar ({tipo})")
+    return valor
+
+
+def _sha(contenido: bytes) -> str:
+    return hashlib.sha256(contenido).hexdigest()
+
+
+def _contenido(contenido) -> bytes:
+    if not isinstance(contenido, (bytes, bytearray)) or not contenido:
+        raise OrdenRechazada("el contenido tiene que ser bytes no vacíos")
+    if len(contenido) > TOPE_ENTRADA:
+        raise OrdenRechazada("contenido demasiado grande para la orden")
+    return bytes(contenido)
+
+
+def _dueno_coincide(pedido: str, real: str) -> bool:
+    """`dueno` pedido: «-» (no se toca), «usuario» o «usuario:grupo». `real` siempre es «usuario:grupo»."""
+    if pedido == "-":
+        return True
+    usuario, _, grupo = real.partition(":")
+    if ":" in pedido:
+        return pedido == real
+    return pedido == usuario
+
+
+class Operaciones:
+    """Las operaciones del motor. Cada transporte implementa `lugar` y `_correr`.
+
+    `_correr(lugar, op, args, entrada, tope)` recibe la operación y sus argumentos SIN el objetivo
+    (el objetivo ya va en `lugar`) y devuelve la salida ya comprobada por `of.traducir`, o lanza un
+    `ErrorOrden`. Todo lo demás (validación, forma de las respuestas, huellas) vive aquí."""
+
+    def lugar(self, ct) -> Lugar:
+        raise NotImplementedError
+
+    def en_ct(self, ct) -> Lugar:          # nombre de la primera versión; lo usan las pruebas
+        return self.lugar(ct)
+
+    def lugar_nodo(self, nodo: str) -> Lugar:
+        if not of.NODO.fullmatch(nodo or ""):
+            raise OrdenRechazada("nombre de nodo no válido")
+        return Lugar(nodo, CERROJO_NODO)
+
+    def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        raise NotImplementedError
+
+    # ── ficheros ─────────────────────────────────────────────────────────────
+    def leer(self, lugar: Lugar, ruta: str, dentro: str | None = None) -> bytes:
+        """El contenido de `ruta` (dentro del contenedor `dentro`, si lo hay). NoExiste si no está."""
+        _validar("ruta", ruta)
+        if dentro is None:
+            return self._correr(lugar, "leer", [ruta], None, TOPE_SALIDA)
+        _validar("contenedor", dentro)
+        return self._correr(lugar, "leer_dentro", [dentro, ruta], None, TOPE_SALIDA)
+
+    def leer_dentro(self, lugar: Lugar, contenedor: str, ruta: str) -> bytes:
+        return self.leer(lugar, ruta, dentro=contenedor)
+
+    def escribir_dentro(self, lugar: Lugar, contenedor: str, ruta: str, contenido: bytes, modo: str,
+                        previo: str, sello: str | None = None, dueno: str | None = None) -> Escrito:
+        return self.escribir(lugar, ruta, contenido, modo, previo, sello, dueno, dentro=contenedor)
+
+    def escribir(self, lugar: Lugar, ruta: str, contenido: bytes, modo: str, previo: str,
+                 sello: str | None = None, dueno: str | None = None, dentro: str | None = None) -> Escrito:
+        """Escribe `contenido` en `ruta`, si lo que hay sigue siendo `previo` (la huella de lo leído, o `nuevo`).
+
+        `sello` pone el nombre de la copia previa (`ruta.bak-<sello>`). Devuelve la huella del contenido
+        escrito, el modo y el dueño que el destino confirma. Un destino que confirma otra huella, otro modo
+        u otro dueño no es un éxito: se lanza ComprobacionFallida."""
+        _validar("ruta", ruta)
+        _validar("modo", modo)
+        _validar("previo", previo)
+        sello = sello or time.strftime("%Y%m%d-%H%M%S")
+        _validar("sello", sello)
+        dueno = "-" if dueno is None else _validar("dueno", dueno)
+        contenido = _contenido(contenido)
+        huella = _sha(contenido)                 # el destino rechaza un contenido que no es el anunciado
+        if dentro is None:
+            op, args = "escribir", [ruta, modo, previo, dueno, sello, huella]
+        else:
+            _validar("contenedor", dentro)
+            op, args = "escribir_dentro", [dentro, ruta, modo, previo, dueno, sello, huella]
+        salida = self._correr(lugar, op, args, contenido, TOPE_SALIDA_TEXTO)
+        return _escrito(salida, contenido, modo, dueno)
+
+    # ── órdenes sobre el CT ──────────────────────────────────────────────────
+    def recrear(self, lugar: Lugar, directorio: str) -> None:
+        _validar("dir", directorio)
+        self._correr(lugar, "recrear", [directorio], None, TOPE_SALIDA_TEXTO)
+
+    def reiniciar(self, lugar: Lugar, unidad: str) -> None:
+        _validar("unidad", unidad)
+        self._correr(lugar, "reiniciar", [unidad], None, TOPE_SALIDA_TEXTO)
+
+    def estado(self, lugar: Lugar, unidad: str) -> str:
+        _validar("unidad", unidad)
+        salida = self._correr(lugar, "estado", [unidad], None, TOPE_SALIDA_TEXTO)
+        try:
+            texto = salida.decode("ascii").strip()
+        except UnicodeDecodeError:
+            raise ComprobacionFallida("estado no ASCII")
+        if not ESTADO.fullmatch(texto):
+            raise ComprobacionFallida("estado de unidad no válido")
+        return texto
+
+    def en_fallo(self, lugar: Lugar) -> list:
+        salida = self._correr(lugar, "en_fallo", [], None, TOPE_SALIDA_TEXTO)
+        try:
+            lineas = [linea for linea in salida.decode("ascii").splitlines() if linea.strip()]
+        except UnicodeDecodeError:
+            raise ComprobacionFallida("lista de unidades no ASCII")
+        if len(lineas) > MAX_UNIDADES_FALLIDAS:
+            raise ComprobacionFallida("demasiadas unidades en fallo para ser verdad")
+        for linea in lineas:
+            if not of.UNIDAD.fullmatch(linea):
+                raise ComprobacionFallida("nombre de unidad no válido en la lista")
+        return lineas
+
+    def contenedores(self, lugar: Lugar) -> Contenedores:
+        """El estado que pide el healthcheck: `docker ps -a` y los reinicios de cada contenedor."""
+        salida = self._correr(lugar, "contenedores", [], None, TOPE_SALIDA_TEXTO)
+        try:
+            lineas = salida.decode("utf-8").split("\n")
+        except UnicodeDecodeError:
+            raise ComprobacionFallida("estado de contenedores no UTF-8")
+        if lineas and lineas[-1] == "":
+            lineas.pop()
+        if not lineas or lineas[0] not in ("DOCKER", "SIN_DOCKER"):
+            raise ComprobacionFallida("estado de contenedores mal formado")
+        if lineas[0] == "SIN_DOCKER":
+            if len(lineas) != 1:
+                raise ComprobacionFallida("estado de contenedores mal formado")
+            return Contenedores(False, (), {})
+        if len(lineas) > MAX_CONTENEDORES:
+            raise ComprobacionFallida("demasiados contenedores para ser verdad")
+        estados, reinicios, en_reinicios = [], {}, False
+        estado_ok = re.compile(r"[ -~]{0,200}")
+        for linea in lineas[1:]:
+            if linea == "--REINICIOS--":
+                if en_reinicios:
+                    raise ComprobacionFallida("estado de contenedores mal formado")
+                en_reinicios = True
+                continue
+            if not en_reinicios:
+                nombre, sep, estado = linea.partition("\t")
+                if not sep or not of.CONTENEDOR.fullmatch(nombre) or not estado_ok.fullmatch(estado):
+                    raise ComprobacionFallida("línea de contenedor mal formada")
+                estados.append((nombre, estado))
+            else:
+                m = re.fullmatch(r"/?([A-Za-z0-9][A-Za-z0-9_.-]{0,62}) ([0-9]{1,9})", linea)
+                if not m or not of.CONTENEDOR.fullmatch(m.group(1)):
+                    raise ComprobacionFallida("línea de reinicios mal formada")
+                reinicios[m.group(1)] = int(m.group(2))
+        if not en_reinicios:
+            raise ComprobacionFallida("falta la sección de reinicios")
+        return Contenedores(True, tuple(estados), reinicios)
+
+    def prueba_http(self, lugar: Lugar, url: str, segundos: int) -> str:
+        """El código HTTP que devuelve la prueba funcional, desde dentro del CT. «» si no respondió."""
+        _validar("url", url)
+        _validar("segundos", str(segundos))
+        salida = self._correr(lugar, "prueba_http", [url, str(segundos)], None, TOPE_SALIDA_TEXTO)
+        try:
+            codigo = salida.decode("ascii").strip()
+        except UnicodeDecodeError:
+            raise ComprobacionFallida("código de prueba no ASCII")
+        if not PRUEBA_CODIGO.fullmatch(codigo):
+            raise ComprobacionFallida("código de prueba no válido")
+        return codigo
+
+    def postgres_fila(self, lugar: Lugar, base: str, relacion: str, columna: str, condicion: str,
+                      valor: bytes) -> str:
+        for tipo, v in (("base", base), ("relacion", relacion), ("columna", columna),
+                        ("condicion", condicion)):
+            _validar(tipo, v)
+        valor = _contenido(valor)
+        salida = self._correr(lugar, "postgres_fila", [base, relacion, columna, condicion, _sha(valor)], valor,
+                              TOPE_SALIDA_TEXTO)
+        return _huella_postgres(salida, valor)
+
+    # ── el nodo ──────────────────────────────────────────────────────────────
+    def postgres_estado(self, lugar: Lugar, base: str, relacion: str, columna: str,
+                        condicion: str) -> tuple:
+        """(filas que casan, longitud del valor) de solo lectura. El valor no sale del destino."""
+        for tipo, v in (("base", base), ("relacion", relacion), ("columna", columna),
+                        ("condicion", condicion)):
+            _validar(tipo, v)
+        salida = self._correr(lugar, "postgres_estado", [base, relacion, columna, condicion], None,
+                              TOPE_SALIDA_TEXTO)
+        m = re.fullmatch(r"([0-9]{1,9})\|([0-9]{1,9})\s*", salida.decode("ascii", errors="replace"))
+        if not m:
+            raise ComprobacionFallida("respuesta de consulta mal formada")
+        return int(m.group(1)), int(m.group(2))
+
+    def postfix_recargar(self, lugar: Lugar, mapa: str) -> None:
+        if lugar.objetivo != CERROJO_NODO:
+            raise OrdenRechazada("postfix_recargar va al nodo")
+        _validar("ruta", mapa)
+        self._correr(lugar, "postfix_recargar", [mapa], None, TOPE_SALIDA_TEXTO)
+
+    def cerrojo_tomar(self, lugar: Lugar, quien: str) -> None:
+        """El cerrojo del desplegador en el nodo. Si ya lo tiene otro: CerrojoOcupado."""
+        _solo_nodo(lugar)
+        _validar("quien", quien)
+        self._correr(lugar, "cerrojo_tomar", [quien], None, TOPE_SALIDA_TEXTO)
+
+    def cerrojo_leer(self, lugar: Lugar) -> tuple:
+        """(tamaño en bytes, contenido). Un cerrojo de 0 bytes no identifica a nadie. NoExiste si no hay."""
+        _solo_nodo(lugar)
+        salida = self._correr(lugar, "cerrojo_leer", [], None, TOPE_SALIDA_TEXTO)
+        cabeza, _, resto = salida.partition(b"\n")
+        try:
+            tamano = int(cabeza.decode("ascii"))
+        except (UnicodeDecodeError, ValueError):
+            raise ComprobacionFallida("tamaño del cerrojo no válido")
+        return tamano, resto
+
+    def cerrojo_soltar(self, lugar: Lugar, quien: str) -> None:
+        """Quita el cerrojo SOLO si es de `quien` (o si está vacío y es huérfano). Si es de otro: CerrojoOcupado."""
+        _solo_nodo(lugar)
+        _validar("quien", quien)
+        self._correr(lugar, "cerrojo_soltar", [quien], None, TOPE_SALIDA_TEXTO)
+
+
+def _solo_nodo(lugar: Lugar) -> None:
+    if lugar.objetivo != CERROJO_NODO:
+        raise OrdenRechazada("esa operación va al nodo, no a un CT")
+
+
+def _escrito(salida: bytes, contenido: bytes, modo: str, dueno: str) -> Escrito:
+    """La respuesta de `escribir`: «sha256 HUELLA MODO USUARIO:GRUPO». Se comprueba todo contra lo pedido."""
+    try:
+        texto = salida.decode("ascii").strip()
+    except UnicodeDecodeError:
+        raise ComprobacionFallida("respuesta de escritura no ASCII")
+    m = of.HUELLA_LINEA.fullmatch(texto)
+    if not m:
+        raise ComprobacionFallida("respuesta de escritura mal formada")
+    huella, modo_real, dueno_real = m.group(1), m.group(2), m.group(3)
+    if huella != _sha(contenido):
+        raise ComprobacionFallida("la huella devuelta no es la del contenido enviado")
+    if modo != "-" and int(modo_real, 8) != int(modo, 8):
+        raise ComprobacionFallida(f"modo {modo_real} tras escribir; se esperaba {modo}")
+    if not _dueno_coincide(dueno, dueno_real):
+        raise ComprobacionFallida(f"dueño {dueno_real} tras escribir; se esperaba {dueno}")
+    return Escrito(huella, modo_real, dueno_real)
+
+
+def _huella_postgres(salida: bytes, valor: bytes) -> str:
+    """La respuesta de `postgres_fila` es «sha256 HUELLA»: el hash del valor guardado. Tiene que ser el del enviado."""
+    try:
+        texto = salida.decode("ascii").strip()
+    except UnicodeDecodeError:
+        raise ComprobacionFallida("respuesta de postgres no ASCII")
+    m = of.HUELLA_SOLA.fullmatch(texto)
+    if not m:
+        raise ComprobacionFallida("respuesta de postgres mal formada")
+    if m.group(1) != _sha(valor):
+        raise ComprobacionFallida("la huella devuelta no es la del valor enviado")
+    return m.group(1)
+
+
+def _traducir(op: str, rc: int, salida: bytes, entrada) -> bytes:
+    """El código de salida de un guion ejecutado aquí (sin envoltorio) -> bytes o ErrorOrden.
+
+    Usa la misma traducción que el envoltorio: el mismo código significa lo mismo en los dos sitios."""
+    try:
+        return of.traducir(op, rc, salida, entrada)
+    except of.Parada as e:
+        clase = MAPA_CODIGOS.get(e.codigo, ErrorOrden)
+        raise clase(f"{op}: {e}") from None
+
+
+class Guiones(Operaciones):
+    """Transporte que ejecuta el MISMO guion de la orden forzada con `sh -c`, en el guest o en el nodo.
+
+    Lo usan `ProxmoxSsh` (ssh al nodo y `pct exec`, como hoy) y `Local`. Cada subclase dice cómo se
+    construye el argv (`_argv`); el resto (códigos, huellas, salida) es el de `Operaciones`."""
+
+    ssh = False                           # True si el argv pasa por ssh: un rc 255 es de la conexión
+
+    def _argv(self, lugar: Lugar, guion: str, gargs: list, contenedor) -> list:
+        raise NotImplementedError
+
+    def _entorno(self, lugar: Lugar) -> dict | None:
+        """El entorno del proceso de la orden; None = el de este proceso (lo de siempre)."""
+        return None
+
+    def _por_ssh(self, lugar: Lugar) -> bool:
+        """Si la orden de `lugar` pasa por ssh: entonces, y solo entonces, un rc 255 es de la conexión."""
+        return bool(self.ssh)
+
+    def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        guion, gargs, _tope, contenedor = of.ejecucion(op, [lugar.objetivo, *args])
+        rc, salida, _error, excedida = of.correr_con_tope(self._argv(lugar, guion, gargs, contenedor),
+                                                          entrada, tope, env=self._entorno(lugar))
+        if excedida:
+            raise SalidaExcesiva(f"{op}: la salida pasa del tope")
+        if self._por_ssh(lugar) and rc == 255:
+            raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+        return _traducir(op, rc, salida, entrada)
+
+
+# ── transporte de la orden forzada (producción) ──────────────────────────────
+
+@dataclasses.dataclass(frozen=True)
+class Conexion:
+    """Cómo llegar a un nodo: a qué host, con qué clave y qué `known_hosts`. Nada más."""
+    host: str
+    clave: pathlib.Path
+    known_hosts: pathlib.Path
+    usuario: str = "root"
+    ssh: str = "ssh"
+    puerto: int = 22
+
+
+def _opciones_ssh(c: Conexion) -> list:
+    puerto = [] if c.puerto == 22 else ["-p", str(int(c.puerto))]
+    return [
+        "-F", "/dev/null", "-T",
+        "-o", "BatchMode=yes",
+        "-o", "IdentitiesOnly=yes",
+        "-o", "IdentityAgent=none",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", f"UserKnownHostsFile={c.known_hosts}",
+        "-o", "GlobalKnownHostsFile=/dev/null",
+        "-o", "ForwardAgent=no",
+        "-o", "ForwardX11=no",
+        "-o", "ClearAllForwardings=yes",
+        "-o", "PasswordAuthentication=no",
+        "-o", "KbdInteractiveAuthentication=no",
+        "-o", "ConnectTimeout=10",
+        "-i", str(c.clave),
+        "-l", c.usuario,
+        *puerto,
+        "--", c.host,
+    ]
+
+
+def motivo_del_nodo(error) -> str:
+    """0.5.2: el motivo que la orden forzada escribe en stderr («orden forzada: …»), para que el fallo se entienda (en
+    nodo5, «código 4» tapaba «qm guest exec falló (¿agente parado?)»). Son textos fijos del nodo, sin contenidos; aun así
+    solo se toma esa línea, sin caracteres de control y con tope."""
+    texto = bytes(error or b"").decode("utf-8", "replace")
+    for linea in texto.splitlines():
+        if linea.startswith("orden forzada: "):
+            limpia = re.sub(r"[^\w\s¿?¡!.,:;()«»/+=-]", "", linea[len("orden forzada: "):])
+            return " ".join(limpia.split())[:160]
+    return ""
+
+
+class Orden(Operaciones):
+    """Las operaciones por la orden forzada del nodo: la clave de la bóveda, sin shell ni `pct exec` libre."""
+
+    def __init__(self, conexiones: dict, topologia):
+        self.conexiones = dict(conexiones)
+        self.topologia = topologia
+
+    def lugar(self, ct) -> Lugar:
+        ct = str(ct)
+        if not re.fullmatch(r"[0-9]{1,9}", ct):
+            raise OrdenRechazada("un CT es un número de guest")
+        # 0.5: una VM va igual; el nodo decide si es CT (`pct exec`) o VM (`qm guest exec`) por /etc/pve.
+        return Lugar(self.topologia.nodo_de(ct), ct)
+
+    def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        c = self.conexiones.get(lugar.nodo)
+        if c is None:
+            raise ErrorConexion(f"no hay conexión configurada para el nodo {lugar.nodo}")
+        orden = shlex.join([op, lugar.objetivo, *args])
+        argv = [c.ssh, *_opciones_ssh(c), orden]
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
+        try:
+            rc, salida, error, excedida = of.correr_con_tope(argv, entrada, tope, env=env)
+        except OSError:
+            raise ErrorConexion("no se pudo lanzar ssh")
+        if excedida:
+            raise SalidaExcesiva("la respuesta del nodo pasa del tope")
+        if rc == 0:
+            return salida
+        if rc == 255:
+            raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+        clase = MAPA_CODIGOS.get(rc)
+        if clase is None:
+            raise ErrorOrden(f"código de salida no previsto del nodo: {rc}")
+        motivo = motivo_del_nodo(error)
+        raise clase(f"{op} en {lugar.nodo}/{lugar.objetivo}: código {rc}" + (f" ({motivo})" if motivo else ""))
+
+    # ── 0.5: lectura para adoptar, inventario y huellas de copias ──────────────
+    def inventario(self, nodo: str) -> list:
+        """Los CT y VM del nodo, tal como los da el nodo (`inventario nodo`). -> [dict] ya comprobados."""
+        salida = self._correr(self.lugar_nodo(nodo), "inventario", [], None, TOPE_SALIDA_TEXTO * 4)
+        try:
+            d = json.loads(salida.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ComprobacionFallida("el inventario del nodo no es JSON") from None
+        guests = d.get("guests") if isinstance(d, dict) else None
+        if not isinstance(guests, list):
+            raise ComprobacionFallida("el inventario del nodo no tiene la forma esperada")
+        limpio = []
+        for g in guests:
+            if (isinstance(g, dict) and re.fullmatch(r"[0-9]{1,9}", str(g.get("id"))) and g.get("tipo") in ("ct", "vm")
+                    and isinstance(g.get("permitido"), bool)):
+                limpio.append({"id": str(g["id"]), "tipo": g["tipo"],
+                               "nombre": str(g.get("nombre") or "")[:63],
+                               "estado": str(g.get("estado") or "desconocido")[:20],
+                               "permitido": g["permitido"],
+                               **({"agente": g.get("agente") if g.get("agente") in ("no", "activado", "responde")
+                                   else "no"} if g["tipo"] == "vm" else {})})
+        return limpio
+
+    def buscar(self, lugar: Lugar) -> list:
+        """Ficheros con aspecto de secretos del guest: [(ruta, tamaño, fecha epoch)]. Sin contenidos."""
+        salida = self._correr(lugar, "buscar", [], None, TOPE_SALIDA)
+        res = []
+        for linea in salida.decode("utf-8", "replace").splitlines():
+            partes = linea.split(" ", 2)
+            if (len(partes) == 3 and re.fullmatch(r"[0-9]{1,12}", partes[0]) and re.fullmatch(r"[0-9]{1,12}", partes[1])
+                    and of.ruta_ok(partes[2])):
+                res.append((partes[2], int(partes[0]), int(partes[1])))
+        return res
+
+    def leer_adoptar(self, lugar: Lugar, ruta: str) -> bytes:
+        """Un fichero del guest dentro de las carpetas permitidas del nodo (para adoptarlo)."""
+        _validar("ruta", ruta)
+        return self._correr(lugar, "leer_adoptar", [ruta], None, TOPE_SALIDA)
+
+    def huellas_copias(self, lugar: Lugar, huellas) -> tuple[list, bool]:
+        """Dónde aparece alguno de los valores de `huellas` (sha256): -> ([(huella, dónde)], completo). El nodo lee y
+        compara; aquí solo llegan las huellas que casan."""
+        pedidas = sorted({h for h in huellas})
+        if not pedidas or len(pedidas) > of.TOPE_HUELLAS or not all(of.HUELLA_HEX.fullmatch(h) for h in pedidas):
+            raise OrdenRechazada("huellas no válidas")
+        salida = self._correr(lugar, "huellas_copias", [], ("\n".join(pedidas) + "\n").encode(), TOPE_SALIDA)
+        lineas = salida.decode("utf-8", "replace").splitlines()
+        if not lineas or lineas[-1] not in ("COMPLETO", "INCOMPLETO"):
+            raise ComprobacionFallida("respuesta de huellas_copias sin final")
+        res = []
+        for l in lineas[:-1]:
+            h, _, donde = l.partition(" ")
+            if h in pedidas and (of.ruta_ok(donde) or re.fullmatch(r"docker:[0-9a-f]{6,64}", donde)):
+                res.append((h, donde))
+        return res, lineas[-1] == "COMPLETO"
+
+    def configurar_nodo(self, nodo: str, envoltorio: bytes) -> str:
+        """Manda al nodo una configuración firmada (`configurar nodo`, fase E). `envoltorio` es el JSON de
+        `boveda.nodos_config.envolver`: el contenido firmado y su firma, por stdin. -> «serie N huella H»."""
+        if not isinstance(envoltorio, (bytes, bytearray)) or not envoltorio:
+            raise OrdenRechazada("la configuración firmada no puede estar vacía")
+        salida = self._correr(self.lugar_nodo(nodo), of.OPERACION_CONFIGURAR, [], bytes(envoltorio),
+                              TOPE_SALIDA_TEXTO)
+        texto = salida.decode("utf-8", "replace").strip()
+        if not re.fullmatch(r"serie [0-9]{1,16} huella [0-9a-f]{16}", texto):
+            raise ComprobacionFallida("el nodo no confirmó la configuración con el formato esperado")
+        return texto
+
+
+# ── configuración del nodo, desde el registro ───────────────────────────────
+
+@dataclasses.dataclass
+class Construccion:
+    """Lo que sale de construir la configuración de un nodo: la configuración, lo que no se cubre y
+    cuántos destinos son manuales (la bóveda no los escribe, por diseño)."""
+    configuracion: dict
+    no_cubiertos: list
+    manuales: int
+
+
+@dataclasses.dataclass
+class _Contexto:
+    """Lo que se va acumulando mientras se clasifican los destinos de un nodo."""
+    nodo: str
+    topo: object
+    desp: dict
+    cts: dict = dataclasses.field(default_factory=dict)
+    nodo_ficheros: dict = dataclasses.field(default_factory=dict)
+    postfix_mapa: str | None = None
+    faltan: list = dataclasses.field(default_factory=list)
+    manuales: int = 0
+
+    def falta(self, donde, motivo):
+        self.faltan.append((donde, motivo))
+
+    def ct(self, ct) -> dict:
+        return self.cts.setdefault(str(ct), {"ficheros": {}, "directorios_compose": set(), "unidades": set(),
+                                             "contenedores": {}, "postgres": {}})
+
+
+def _fijar(mapa: dict, ruta: str, valor: str, ctx, donde) -> None:
+    """Guarda el modo de una ruta. Si dos destinos la nombran, el que fija el modo gana a «-»; dos modos
+    fijados distintos son un conflicto (no se adivina cuál vale)."""
+    previo = mapa.get(ruta)
+    if previo is None or previo == valor:
+        mapa[ruta] = valor
+        return
+    if valor == "-":
+        return
+    if previo == "-":
+        mapa[ruta] = valor
+        return
+    ctx.falta(donde, f"la ruta {ruta} tiene dos modos fijados distintos: {previo} y {valor}")
+
+
+def _valor_cfg(modo: str, dueno: str | None) -> str:
+    """Lo que la configuración guarda por ruta: «0600», o «0640 usuario:grupo» si la ruta tiene dueño."""
+    return modo if not dueno else f"{modo} {dueno}"
+
+
+def construir(datos, nodo: str) -> Construccion:
+    """La configuración de la orden forzada para `nodo`, a partir del registro y la topología.
+
+    Cada destino se clasifica una vez: manual (no es de la bóveda), no cubierto (sale en la lista con
+    su motivo) o una entrada de la configuración. El resultado pasa por `validar_configuracion`, la
+    misma validación que hace el nodo al cargarla: lo que se genera siempre se puede cargar."""
+    reg = _registro.cargar(datos.mapa)
+    # Una bóveda recién creada aún no tiene la sección `despliegues` (sale con el primer programa): sin programas, la
+    # configuración del nodo no tiene destinos. Una sección que está pero no vale sigue fallando cerrado.
+    sin_programas = "despliegues" not in (_registro._leer(datos.mapa) or {})
+    ctx = _Contexto(nodo=nodo, topo=datos.topologia, desp={} if sin_programas else _registro.despliegues(datos.mapa))
+
+    for nombre, e in ctx.desp.items():
+        ct = str(e["ct"])
+        if not re.fullmatch(r"[0-9]{1,9}", ct):
+            continue        # 0.4.15: una máquina con nombre (`ct: web1`) no es un guest de ningún nodo
+        if ctx.topo.nodo_de(ct) != nodo:
+            continue
+        unidad = e["unidad"] or nombre
+        if not of.ruta_ok(e["env"]):
+            ctx.falta(nombre, f"ruta del .env no permitida por la orden: {e['env']!r}")
+            continue
+        if not of.UNIDAD.fullmatch(unidad):
+            ctx.falta(nombre, f"unidad no permitida por la orden: {unidad!r}")
+            continue
+        entrada = ctx.ct(ct)
+        _fijar(entrada["ficheros"], e["env"], "0600", ctx, nombre)
+        entrada["directorios_compose"].add(posixpath.dirname(e["env"]))
+        entrada["unidades"].add(unidad)
+
+    for seccion in ("services", "infrastructure"):
+        for secreto, s in (reg.get(seccion) or {}).items():
+            for d in s.get("destinos") or []:
+                if _clasificar(secreto, d, ctx):
+                    ctx.manuales += 1
+
+    cfg: dict = {"version": 1, "cts": {}}
+    for ct, e in sorted(ctx.cts.items(), key=lambda kv: int(kv[0])):
+        cfg["cts"][ct] = {
+            "ficheros": dict(sorted(e["ficheros"].items())),
+            "directorios_compose": sorted(e["directorios_compose"]),
+            "unidades": sorted(e["unidades"]),
+            "contenedores": {c: dict(sorted(f.items())) for c, f in sorted(e["contenedores"].items())},
+            "postgres": {b: {r: {"columnas": sorted(t["columnas"]), "condiciones": sorted(t["condiciones"])}
+                             for r, t in sorted(rels.items())}
+                         for b, rels in sorted(e["postgres"].items())},
+        }
+    if ctx.nodo_ficheros:
+        cfg["nodo_ficheros"] = dict(sorted(ctx.nodo_ficheros.items()))
+    if ctx.postfix_mapa:
+        cfg["postfix_mapa"] = ctx.postfix_mapa
+    of.validar_configuracion(cfg)
+    return Construccion(configuracion=cfg, no_cubiertos=ctx.faltan, manuales=ctx.manuales)
+
+
+def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:
+    """Clasifica un destino para el nodo de `ctx`. Devuelve True si es manual (la bóveda no lo escribe)."""
+    if not isinstance(d, dict):
+        ctx.falta(secreto, "destino que no es un diccionario")
+        return False
+    if str(d.get("escritura") or "").startswith("manual"):
+        return True
+    ct = d.get("ct")
+    donde = f"{secreto} -> {ct}"
+    if ct is None:
+        ctx.falta(donde, "destino sin ct")
+        return False
+    es_nodo = isinstance(ct, str)
+    lugar = ct if es_nodo else ctx.topo.nodo_de(ct)
+    if lugar != ctx.nodo:
+        return False
+    formato = d.get("formato")
+    modo = d.get("modo", "0600")
+    if not isinstance(modo, str) or not of.MODO_ARG.fullmatch(modo):
+        ctx.falta(donde, f"modo no permitido: {modo!r}")
+        return False
+    # El modo y el dueño solo los fija la bóveda en un fichero entero (fichero, pem); en un formato
+    # parcial el modo del fichero se deja como está, como hacían los guiones (`-`). Lo dice la entrega (5c).
+    if formato not in of_formatos.FIJA_MODO:
+        modo = "-"
+    dueno = d.get("dueno") if formato in of_formatos.FICHERO_ENTERO else None
+    if dueno is not None and not (isinstance(dueno, str) and of.DUENO_CFG.fullmatch(dueno)):
+        ctx.falta(donde, f"dueño no permitido: {dueno!r}")
+        return False
+    valor = _valor_cfg(modo, dueno)
+
+    if formato == "postgres_fila":
+        if es_nodo:
+            ctx.falta(donde, "postgres_fila en un nodo")
+            return False
+        base, var = d.get("fichero"), d.get("var") or ""
+        m = FORMULA_POSTGRES.fullmatch(var)
+        if not base or not m:
+            ctx.falta(donde, "postgres_fila sin base o con una var que no se entiende")
+            return False
+        rel, col, cond_col = m.group(1), m.group(2), m.group(3)
+        t = ctx.ct(ct)["postgres"].setdefault(base, {}).setdefault(rel, {"columnas": set(), "condiciones": set()})
+        t["columnas"].add(col)
+        t["condiciones"].add(cond_col)
+        return False
+
+    if "dentro" in d:
+        if es_nodo:
+            ctx.falta(donde, "destino dentro de un contenedor en un nodo")
+            return False
+        ruta = d.get("fichero")
+        if not of.ruta_ok(ruta):
+            ctx.falta(donde, f"ruta dentro del contenedor no permitida: {ruta!r}")
+            return False
+        _fijar(ctx.ct(ct)["contenedores"].setdefault(d["dentro"], {}), ruta, valor, ctx, donde)
+        return False
+
+    if es_nodo:
+        ruta = d.get("fichero")
+        if not of.ruta_ok(ruta):
+            ctx.falta(donde, f"ruta del nodo no permitida: {ruta!r}")
+            return False
+        _fijar(ctx.nodo_ficheros, ruta, valor, ctx, donde)
+        if formato == "postfix_sasl":
+            ctx.postfix_mapa = ruta
+        return False
+
+    ruta = d.get("fichero")
+    if not ruta:
+        servicio = d.get("servicio")
+        if servicio in ctx.desp and str(ctx.desp[servicio]["ct"]) == str(ct):
+            ruta = ctx.desp[servicio]["env"]
+        else:
+            ctx.falta(donde, "sin fichero ni servicio que diga dónde está")
+            return False
+    if not of.ruta_ok(ruta):
+        ctx.falta(donde, f"ruta no permitida por la orden: {ruta!r}")
+        return False
+    _fijar(ctx.ct(ct)["ficheros"], ruta, valor, ctx, donde)
+    return False
+
+
+def configuracion_nodo(datos, nodo: str, *, ignorar_no_cubiertos: bool = False) -> dict:
+    """La configuración de `nodo`. Si hay destinos no cubiertos, se niega salvo que se pida lo contrario."""
+    res = construir(datos, nodo)
+    if res.no_cubiertos and not ignorar_no_cubiertos:
+        lista = "; ".join(f"{d}: {m}" for d, m in res.no_cubiertos)
+        raise NoCubierto(f"el nodo {nodo} tiene destinos que la orden no cubre: {lista}")
+    return res.configuracion
+
+
+def serializar(configuracion: dict) -> str:
+    """El JSON que se instala en el nodo, con claves ordenadas: dos generaciones iguales dan el mismo texto."""
+    return json.dumps(configuracion, indent=2, sort_keys=True, ensure_ascii=False) + "\n"

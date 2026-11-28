@@ -1,0 +1,233 @@
+"""Genera las plantillas .env.template desde el registro y rendera un .env final.
+
+Trasladado tal cual de las herramientas de antes (`ops/vault-render.py`, paso 2d del plan de la
+bóveda completa): las rutas salen de `boveda.motor.datos`, y el render se puede
+pedir en memoria (`renderizar`) además de por la orden de siempre.
+
+Dos modos:
+
+  --plantillas    Escribe la plantilla de cada servicio (services/<svc>/.env.template)
+  --render <svc>  Rendera el .env de un servicio sustituyendo ${SECRET:x}
+                  por los valores del vault (cifrado). --stdout lo escribe por
+                  stdout, que es como lo usa el desplegador.
+
+El renderer SÓLO sustituye ${SECRET:id}. No ejecuta shell, no expande $VAR.
+Es declarativo: si aparece algo que no es ${SECRET:...}, se deja tal cual.
+
+NO IMPRIME VALORES (salvo el .env en --stdout). Solo nombres, huellas y diffs.
+
+    python -m boveda.motor.render --plantillas
+    python -m boveda.motor.render --render litellm --stdout
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from . import datos as _datos
+
+VERDE, ROJO, AMAR, GRIS, FIN_ = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
+
+P_SECRET = re.compile(r'\$\{SECRET:([a-z0-9_]+)\}')
+
+
+def h(x: str) -> str:
+    return hashlib.sha256(x.encode()).hexdigest()[:10]
+
+
+@dataclass
+class Render:
+    """Lo que sale de renderizar un servicio. `avisos` va a stderr: POR QUÉ,
+    en modo --stdout el .env sale por stdout, y cualquier mensaje que comparta
+    ese canal acaba DENTRO del fichero desplegado. No es teórico: los .env de
+    los CT 113 y 110 llegaron a producción con un aviso de primera fila,
+    códigos de color ANSI incluidos."""
+    rc: int
+    texto: str = ""
+    lineas: int = 0
+    avisos: list = field(default_factory=list)
+
+
+def cargar_secrets(d: _datos.Datos | None = None, avisos: list | None = None) -> dict:
+    """Descifra los ficheros SOPS y devuelve {NOMBRE: valor}."""
+    d = d or _datos.datos()
+    avisos = avisos if avisos is not None else []
+    secrets = {}
+    for path, fmt in [(d.servicios, "env"), (d.infra, "yaml")]:
+        if not path.exists():
+            continue
+        cmd = ["sops", "-d", str(path)]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if r.returncode != 0:
+                if path == d.infra:
+                    avisos.append(f"  {GRIS}No se puede descifrar {path.name} (clave 'infra' no presente)."
+                                  f" Servicios que solo necesitan services seguirán funcionando.{FIN_}")
+                    continue
+                avisos.append(f"  {ROJO}Error descifrando {path.name}: {r.stderr.strip()}{FIN_}")
+                continue
+        except Exception as e:
+            avisos.append(f"  {ROJO}Error descifrando {path.name}: {e}{FIN_}")
+            continue
+
+        if fmt == "env":
+            for linea in r.stdout.splitlines():
+                linea = linea.strip()
+                if not linea or linea.startswith("#") or "=" not in linea:
+                    continue
+                k, v = linea.split("=", 1)
+                secrets[k.strip()] = v
+        else:
+            import yaml
+            data = yaml.safe_load(r.stdout)
+            if data:
+                for k, v in data.items():
+                    if v is not None:
+                        secrets[k] = str(v)
+    return secrets
+
+
+def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | None = None) -> Render:
+    """El .env de un servicio, en memoria. rc 0 si se pudo renderizar entero."""
+    d = d or _datos.datos()
+    out = Render(1)
+    try:
+        tpl_path = d.plantilla(servicio)
+    except _datos.ErrorDatos:
+        out.avisos.append(f"  {ROJO}No existe plantilla para '{servicio}'{FIN_}")
+        return out
+    if not tpl_path.exists():
+        out.avisos.append(f"  {ROJO}No existe plantilla para '{servicio}'{FIN_}")
+        return out
+
+    if secrets is None:
+        secrets = cargar_secrets(d, out.avisos)
+    if not secrets:
+        out.avisos.append(f"  {ROJO}No se pudieron cargar los secrets{FIN_}")
+        return out
+
+    template = tpl_path.read_text()
+    faltan = []
+    lineas_out = []
+    for linea in template.splitlines():
+        if linea.startswith("#") or not linea.strip():
+            lineas_out.append(linea)
+            continue
+
+        def sustituir(m):
+            nombre = m.group(1).upper()
+            if nombre in secrets:
+                return secrets[nombre]
+            faltan.append(nombre)
+            return m.group(0)
+        lineas_out.append(P_SECRET.sub(sustituir, linea))
+
+    renderizado = "\n".join(lineas_out)
+    lineas_reales = [l for l in renderizado.splitlines() if l.strip() and not l.startswith("#")]
+    render_plano = "\n".join(lineas_reales) + "\n"
+
+    if faltan:
+        out.avisos.append(f"  {ROJO}Faltan secretos: {', '.join(faltan)}{FIN_}")
+        return out
+
+    # Un ${SECRET:...} que NO casa con P_SECRET (mayúsculas, un guion, un
+    # espacio) no entra en `faltan`: la línea saldría tal cual y el desplegador
+    # la llevaría a producción como valor literal. Pasó el 2026-09-05.
+    sin_resolver = [l.split("=", 1)[0] for l in lineas_reales if "${SECRET:" in l]
+    if sin_resolver:
+        out.avisos.append(f"  {ROJO}Referencias sin resolver (¿nombre en mayusculas?): "
+                          f"{', '.join(sin_resolver)}{FIN_}")
+        return out
+
+    out.rc, out.texto, out.lineas = 0, render_plano, len(lineas_reales)
+    return out
+
+
+def generar_plantillas(d: _datos.Datos | None = None) -> None:
+    import yaml
+    d = d or _datos.datos()
+    mapa = yaml.safe_load(d.mapa.read_text())
+    por_servicio = defaultdict(list)
+    for sec in ("services", "infrastructure"):
+        for nombre, ent in (mapa.get(sec) or {}).items():
+            for dest in ent.get("destinos", []):
+                svc = dest.get("servicio")
+                if not svc:
+                    continue
+                por_servicio[svc].append({
+                    "var": dest.get("var", "?"), "secreto": nombre, "ct": dest.get("ct", "?"),
+                    "plantilla": dest.get("plantilla"), "fichero": dest.get("fichero"),
+                    "fmt": dest.get("formato"), "multilinea": dest.get("multilinea", False),
+                    "seccion": sec,
+                })
+
+    escritas = 0
+    for svc in sorted(por_servicio):
+        entradas = por_servicio[svc]
+        tpl_path = d.plantilla(svc)
+        tpl_path.parent.mkdir(parents=True, exist_ok=True)
+        lines = [f"# Plantilla para {svc}",
+                 "# Las referencias ${SECRET:x} se resuelven contra",
+                 "# vault/sops/services.sops.env y vault/sops/infrastructure.sops.yaml",
+                 "# NO editar valores: rotar = editar SOPS y re-desplegar",
+                 ""]
+        for e in sorted(entradas, key=lambda x: x["var"]):
+            if e.get("multilinea"):
+                lines.append(f"# {e['var']} — multilínea (PEM), vive en infrastructure.sops.yaml")
+                lines.append(f"# {e['var']}=...")
+                continue
+            if e.get("plantilla"):
+                lines.append(f"{e['var']}={e['plantilla']}".replace("{}", "${SECRET:" + e["secreto"] + "}"))
+            elif e.get("fmt") == "php":
+                lines.append(f"# {e['var']} — se despliega en PHP, no en .env")
+                lines.append(f"# {e['var']}=${{SECRET:{e['secreto']}}}")
+            else:
+                lines.append(f"{e['var']}=${{SECRET:{e['secreto']}}}")
+        tpl_path.write_text("\n".join(lines) + "\n")
+        escritas += 1
+        print(f"  {VERDE}escrita{FIN_} {tpl_path}")
+    print(f"\n  {escritas} plantillas escritas en services/")
+
+
+def render(servicio: str, aplicar: bool = False, stdout_mode: bool = False) -> int:
+    """La orden de siempre: avisos a stderr, el .env por stdout en --stdout."""
+    r = renderizar(servicio)
+    for a in r.avisos:
+        print(a, file=sys.stderr)
+    if r.rc != 0:
+        return 1
+    if stdout_mode:
+        sys.stdout.write(r.texto)
+        return 0
+    print(f"  {VERDE}Renderizado{FIN_} {servicio}: {r.lineas} variables, "
+          f"{len(r.texto)} bytes, huella={h(r.texto)}", file=sys.stderr)
+    if aplicar:
+        print(f"  {AMAR}--aplicar no implementado todavía: usar desplegar-secretos.sh{FIN_}")
+    else:
+        print(f"  {GRIS}Dry-run. Añade --aplicar para desplegar.{FIN_}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if "--plantillas" in argv:
+        generar_plantillas()
+        return 0
+    if "--render" in argv:
+        idx = argv.index("--render")
+        if idx + 1 >= len(argv):
+            print("Uso: --render <servicio> [--aplicar]", file=sys.stderr)
+            return 1
+        return render(argv[idx + 1], "--aplicar" in argv, "--stdout" in argv)
+    print("Uso:")
+    print("  python -m boveda.motor.render --plantillas")
+    print("  python -m boveda.motor.render --render <servicio> [--aplicar]")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,71 @@
+# Acceso a la web (0.4): usuario, contraseña y passkeys
+
+Hasta la 0.3, la única puerta era la cabecera `Tailscale-User-Login`. Si no había Tailscale delante, no se podía usar
+la bóveda. Desde la 0.4 hay dos modos:
+
+| `BOVEDA_ACCESO` | Quién entra | Cuándo se elige solo |
+|---|---|---|
+| `clave` | Usuario y contraseña, o una passkey. Si además hay `BOVEDA_LOGINS`, también hace falta la cabecera de Tailscale de un login de la lista | Sin `BOVEDA_LOGINS` |
+| `tailscale` | Solo la cabecera, como antes | Con `BOVEDA_LOGINS` o `BOVEDA_SIN_TAILSCALE` (taller y demo) |
+
+**Son dos candados distintos.** El acceso decide quién **ve** la web. La frase de la identidad age («Desbloquear»)
+es la única que **descifra**. Con una sesión de acceso robada se leen nombres y destinos, pero ningún valor. La sesión
+de la frase se ata a la de acceso: cuando sales, nadie la hereda.
+
+## Primer acceso
+
+En la máquina de la bóveda, como el usuario que la ejecuta (el dueño de `BOVEDA_ESTADO`):
+
+```bash
+boveda acceso enlace ana                   # modo personal: imprime https://…/acceso/enlace?t=… (un solo uso, 15 min)
+boveda-ayudante acceso enlace ana          # producción, como root en el CT (o `pct exec 140 -- …` desde el nodo)
+```
+
+Abres el enlace, pones la contraseña (12 caracteres o más) y entras. Si prefieres no usar el navegador:
+`boveda acceso usuario ana` la pide en la consola, sin eco.
+
+## Passkeys
+
+Las passkeys necesitan `BOVEDA_URL`, la dirección exacta con la que abres la web. Puede ser `https://nombre` (sin
+ruta y sin IP) o `http://localhost:puerto`. De ella salen el RP ID y el origen: nunca se toman de la cabecera `Host`,
+que la manda el cliente.
+
+En «Mi acceso» → «Añadir passkey» se vuelve a pedir la contraseña, para que una sesión robada no pueda dejar una
+entrada permanente. Cada passkey se puede borrar por separado, y al borrarla se cierran las sesiones que abrió.
+El contador de firmas se comprueba: si retrocede, la passkey se trata como un clon y se rechaza.
+
+## Recuperación
+
+Lo que recupera el acceso es la consola. Si olvidas la contraseña o pierdes todas las passkeys,
+`boveda acceso enlace ana` te da otro enlace. Al usarlo se cierran todas las sesiones anteriores de ese usuario.
+
+| Orden | Qué hace |
+|---|---|
+| `boveda acceso lista` | Usuarios, passkeys y sesiones abiertas |
+| `boveda acceso cerrar-sesiones [ana]` | Cierra las sesiones de todos o de un usuario |
+| `boveda acceso borrar ana` | Borra el usuario, sus passkeys y sus sesiones |
+
+## Qué se guarda
+
+En `BOVEDA_ESTADO/acceso.json` (0600, escrito de forma atómica y con un cerrojo `fcntl` compartido entre la web y la
+consola) se guardan:
+
+- el hash bcrypt de cada contraseña. Antes se pasa por sha256, porque bcrypt ignora lo que va después de 72 bytes;
+- de cada passkey, la clave pública COSE, el contador, el nombre y las fechas;
+- de cada sesión y de cada enlace, solo el **sha256** de su testigo. Nunca el testigo en claro.
+
+La cookie `boveda_acceso` lleva `HttpOnly`, `SameSite=Strict`, `Secure` (salvo con `BOVEDA_COOKIE_SEGURA=0`) y
+`Max-Age` de `BOVEDA_ACCESO_DIAS` (30 días). Los intentos fallidos se limitan por usuario y por origen, con
+`BOVEDA_INTENTOS` y `BOVEDA_VENTANA_MIN`.
+
+## Límites
+
+- **La web sigue escuchando solo en loopback.** Delante tiene que ir algo que ponga HTTPS: `tailscale serve`, un proxy
+  inverso o un túnel SSH (`ssh -L 8470:127.0.0.1:8470`, con `BOVEDA_URL=http://localhost:8470`).
+- **Detrás de un proxy, todas las peticiones llegan desde 127.0.0.1**, así que el límite por origen es uno solo para
+  todos. El límite por usuario sigue siendo el que protege cada cuenta.
+- **El asistente `/instalar` de producción** (CT con ayudante root) sigue pidiendo `tailscale serve` en sus
+  comprobaciones. Sin Tailscale ni root, usa el modo personal ([`PERSONAL.md`](PERSONAL.md)).
+- **En producción**, el usuario de la web (`boveda`) no puede leer `/etc/boveda/boveda.env`, y `boveda` no está en
+  el PATH de root. Las órdenes de esta página se lanzan como root con `boveda-ayudante acceso …` (por ejemplo
+  `boveda-ayudante acceso enlace ana`), que las ejecuta como `boveda` con las variables de ese fichero.

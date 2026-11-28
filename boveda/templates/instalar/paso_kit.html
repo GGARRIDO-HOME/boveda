@@ -1,0 +1,23 @@
+{% if ver.hecho %}
+  <p>Kit confirmado.</p>
+{% elif ver.falta %}
+  <p>Aún no se puede generar el kit: {{ ver.falta }}.</p>
+{% else %}
+  <p>El kit lleva <code>humano.age</code>, la pimienta cifrada para la identidad y para el rescate
+    {% if ver.firma %}, la clave de firma de los nodos cifrada{% endif %}, y un LEEME con cómo restaurar cada cosa.
+    Se descarga <strong>una sola vez</strong>.</p>
+  {% if ver.descargado %}
+    <p>El kit ya se descargó. Si lo has perdido, pide que reabran este paso desde la consola (ver el LEEME del
+      código, <code>boveda.pasos_recuperacion</code>).</p>
+  {% else %}
+    <form method="post" action="{{ url_for('instalar.kit_descargar') }}" class="caja">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit">Descargar el kit (una sola vez)</button>
+    </form>
+  {% endif %}
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label><input type="checkbox" name="confirmo" value="si"> He guardado el kit fuera de este servidor</label>
+    <button type="submit">Lo he guardado</button>
+  </form>
+{% endif %}

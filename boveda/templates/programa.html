@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block titulo %}{{ svc }}{% endblock %}
+{% block contenido %}
+{% set est = ESTADOS[estado] %}
+<h1>{{ svc }} {% if agentes %}<span class="etiqueta ojo">visible para los agentes</span>{% endif %}</h1>
+<p class="suave">Programa en <a href="{{ url_for('maquina', destino=d.ct|string) }}">{{ donde }}</a> ·
+  último ensayo: <span class="etiqueta {{ est[1] }}">{{ est[0] }}</span>{{ ayuda("maquina.estado") }}
+  {% for b in bloques if b.solo_ct %}<span class="ojo">· solo en la máquina: {{ b.solo_ct|join(", ") }}</span>{% endfor %}</p>
+{% if agentes %}<p class="ojo">Mundo desarrollo: los agentes son root donde corre. Solo valores de desarrollo.</p>{% endif %}
+
+{% if desbloqueada %}
+<section id="entregar" class="caja">
+<form method="post" action="{{ url_for('entregar_ensayo') }}" class="acciones">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ d.ct }}">
+  <button type="submit">Ensayar entrega en {{ donde }}</button>{{ ayuda("programa.ensayar_entrega") }}
+</form>
+</section>
+{% endif %}
+
+<details class="cabe"><summary>Cómo se entrega: <code>{{ d.env }}</code> · reinicio: {{ NOMBRE_REINICIO.get(reinicio, reinicio) }}</summary>{{ ayuda("programa.como_se_entrega") }}
+<div class="caja"><dl>
+  <dt>Dónde{{ ayuda("glosario.ct") }}</dt><dd>{{ donde }}</dd><dt>Fichero{{ ayuda("programa.fichero") }}</dt><dd><code>{{ d.env }}</code></dd>
+  <dt>Unidad{{ ayuda("programa.unidad") }}</dt><dd>{{ d.unidad or "—" }}</dd><dt>Reinicio{{ ayuda("programa.reinicio") }}</dt><dd>{{ NOMBRE_REINICIO.get(reinicio, reinicio) }}</dd>
+  <dt>Prueba funcional{{ ayuda("programa.prueba_funcional") }}</dt><dd>{% if prueba %}<code>{{ prueba.url }}</code> · espera HTTP {{ prueba.espera }}{% else %}<span class="suave">ninguna</span>{% endif %}</dd>
+  <dt>Mundo{{ ayuda("programa.mundo") }}</dt><dd>{{ "desarrollo" if d.mundo == "desarrollo" else "producción" }}</dd>
+</dl>
+{% if desbloqueada %}<p class="suave">Para cambiarlo: «Más opciones» → «Datos del programa», al final de la página.</p>{% endif %}
+</div>
+</details>
+
+<section id="variables">
+<h2>Variables{{ ayuda("programa.variables") }}</h2>
+{% if not tiene_plantilla %}<p class="mal">No tiene plantilla <code>services/{{ svc }}/.env.template</code>.</p>{% endif %}
+<div class="tabla"><table><caption class="solo-lector">Variables del .env de {{ svc }}</caption>
+<tr><th scope="col">Variable</th><th scope="col">Asignada a</th>{% if desbloqueada %}<th scope="col">Asignar un secreto{{ ayuda("programa.asignar") }}</th>{% endif %}</tr>
+{% for v in variables %}<tr><td><code>{{ v.var }}</code></td>
+  <td>{% for n in v.secretos %}<a href="{{ url_for('ver_secreto', nombre=n) }}">{{ n }}</a>{% if not loop.last %}, {% endif %}{% else %}<span class="suave">configuración</span>{% endfor %}</td>
+  {% if desbloqueada %}<td>
+    <form method="post" action="{{ url_for('asignar', svc=svc) }}" class="acciones">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="var" value="{{ v.var }}">
+      {# 0.4.14: sin nada elegido de entrada; antes salía el primer secreto y un clic lo asignaba a una variable de configuración #}
+      <select name="secreto" aria-label="secreto para {{ v.var }}" required>
+        <option value="" {{ 'selected' if not v.secretos }} disabled>— elige un secreto —</option>
+        {% for n in v.secretos if n not in nombres %}<option value="{{ n }}" selected>{{ n }}</option>{% endfor %}
+        {% for n in nombres %}<option value="{{ n }}" {{ 'selected' if n in v.secretos }}>{{ n }}</option>{% endfor %}</select>
+      <button type="submit" class="secundario">Asignar</button>
+    </form></td>{% endif %}</tr>
+{% else %}<tr><td colspan="3" class="suave">La plantilla no tiene variables.</td></tr>{% endfor %}
+</table></div>
+
+{% if desbloqueada %}
+<details class="avanzado">
+<summary>Añadir una variable con un secreto nuevo</summary>
+<form method="post" action="{{ url_for('asignar', svc=svc) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="secreto" value="__nuevo__">
+  <label for="var">Variable (nueva o existente){{ ayuda("programa.nueva_variable") }}</label><input id="var" type="text" name="var" required pattern="[A-Z][A-Z0-9_]*">
+  <label for="nn">Nombre del secreto (si lo dejas vacío: <code>{{ svc|lower|replace("-", "_") }}_</code> y la variable en minúsculas, sin repetir <code>{{ svc|lower|replace("-", "_") }}_</code> si la variable ya empieza así)</label><input id="nn" type="text" name="nuevo_nombre" pattern="[a-z0-9_]+">
+  <label for="modo">Cómo se cambia en el futuro{{ ayuda("secreto.modo") }}</label><select id="modo" name="modo">{% for m, t in MODOS_SECRETO %}<option value="{{ m }}">{{ t }}</option>{% endfor %}</select>
+  {% include "_valor.html" %}
+  <button type="submit">Dar de alta y asignar</button>
+</form>
+</details>
+
+{% endif %}
+</section>
+
+<details class="mas">
+<summary id="mas-opciones">Más opciones: datos, valores de configuración, otros formatos, mover y retirar</summary>
+<section id="datos">
+<h2>Datos del programa</h2>
+{% if desbloqueada %}
+<form method="post" action="{{ url_for('programa_datos_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="ruta">Fichero .env en el CT{{ ayuda("programa.fichero") }}</label><input id="ruta" type="text" name="ruta" value="{{ d.env }}" required>
+  <label for="unidad">Nombre del servicio, si no se llama como el programa{{ ayuda("programa.unidad") }}</label>
+  <input id="unidad" type="text" name="unidad" value="{{ d.unidad or '' }}">
+  <label for="reinicio">Qué reiniciar después de escribir el .env{{ ayuda("programa.reinicio") }}</label>
+  <select id="reinicio" name="reinicio">{% for r in reinicios %}<option value="{{ r }}" {{ 'selected' if r == reinicio }}>{{ NOMBRE_REINICIO.get(r, r) }}</option>{% endfor %}</select>
+  <label for="prueba_url">Prueba funcional: dirección en el propio CT (vacío = ninguna){{ ayuda("programa.prueba_funcional") }}</label>
+  <input id="prueba_url" type="text" name="prueba_url" value="{{ prueba.url or '' }}" placeholder="127.0.0.1:8080/salud">
+  <label for="prueba_espera">Código HTTP esperado</label>
+  <input id="prueba_espera" type="number" name="prueba_espera" min="100" max="599" value="{{ prueba.espera or 200 }}">
+  <button type="submit" class="secundario">Ensayar el cambio</button>
+</form>
+{% else %}<p class="suave">Desbloquea la sesión para editar los datos.</p>{% endif %}
+</section>
+
+<section id="valores">
+<h2>Valores de configuración{{ ayuda("programa.valores_configuracion") }}</h2>
+{% if not comprobable %}<div class="aviso">Sin la pimienta de las huellas no se muestran ni se guardan valores: no se puede comprobar que no sean secretos.</div>{% endif %}
+<div class="tabla"><table><caption class="solo-lector">Valores de configuración</caption>
+<tr><th scope="col">Variable</th><th scope="col">Valor</th>{% if desbloqueada %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}</tr>
+{% for v in valores %}<tr><td><code>{{ v.var }}</code></td><td><code>{{ v.valor }}</code></td>
+  {% if desbloqueada and comprobable %}<td>
+    <form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="quitar"><input type="hidden" name="var" value="{{ v.var }}">
+      <button type="submit" class="secundario">Quitar</button>
+    </form></td>{% elif desbloqueada %}<td></td>{% endif %}</tr>
+{% else %}<tr><td colspan="3" class="suave">No hay valores de configuración.</td></tr>{% endfor %}
+</table></div>
+{% if desbloqueada and comprobable and tiene_plantilla %}
+<form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="fijar">
+  <label for="vvar">Variable (nueva o de configuración existente)</label><input id="vvar" type="text" name="var" required pattern="[A-Z][A-Z0-9_]*">
+  <label for="vval">Valor</label><input id="vval" type="text" name="valor" required maxlength="512" spellcheck="false">
+  <button type="submit" class="secundario">Ensayar valor</button>
+</form>
+{% endif %}
+</section>
+
+<section id="otros-destinos">
+<h2>Destinos de otro formato{{ ayuda("programa.otros_formatos") }}</h2>
+<div class="tabla"><table><caption class="solo-lector">Destinos de otro formato</caption>
+<tr><th scope="col">Secreto</th><th scope="col">CT</th><th scope="col">Formato</th><th scope="col">Fichero</th><th scope="col">Clave</th>{% if desbloqueada %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}</tr>
+{% for o in otros %}<tr><td><a href="{{ url_for('ver_secreto', nombre=o.secreto) }}">{{ o.secreto }}</a></td><td>{{ o.ct }}</td><td>{{ o.formato }}</td>
+  <td><code>{{ o.fichero }}</code>{% if o.dentro %} <span class="suave">en {{ o.dentro }}</span>{% endif %}{% if o.modo or o.dueno %} <span class="suave">{{ o.modo }} {{ o.dueno }}</span>{% endif %}</td>
+  <td>{% if o.clave %}<code>{{ o.clave }}</code>{% elif o.seccion %}<span class="suave">sección {{ o.seccion }}</span>{% else %}<span class="suave">fichero entero</span>{% endif %}</td>
+  {% if desbloqueada %}<td>
+    <a class="boton secundario" href="{{ url_for('programa_destino_editar', svc=svc, nombre=o.secreto, indice=o.indice) }}">Editar</a>
+    <form method="post" action="{{ url_for('programa_destino_ensayo', svc=svc) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="quitar">
+      <input type="hidden" name="secreto" value="{{ o.secreto }}"><input type="hidden" name="indice" value="{{ o.indice }}">
+      <button type="submit" class="secundario">Quitar</button>
+    </form></td>{% endif %}</tr>
+{% else %}<tr><td colspan="{{ 6 if desbloqueada else 5 }}" class="suave">Ninguno.</td></tr>{% endfor %}
+</table></div>
+{% if desbloqueada %}<p><a class="boton" href="{{ url_for('programa_destino_nuevo', svc=svc) }}">Añadir un destino de otro formato</a></p>{% endif %}
+</section>
+
+{% if desbloqueada %}
+<section id="peligro">
+<h2>Mover a otra máquina{{ ayuda("programa.mover") }}</h2>
+<form method="post" action="{{ url_for('programa_mover_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="ct_nuevo">Destino nuevo</label><input id="ct_nuevo" name="ct" required list="maquinas" placeholder="CT (número) o máquina de boveda.yaml" autocomplete="off">
+  <datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
+  <button type="submit" class="secundario">Ensayar el traslado</button>
+</form>
+
+<h2>Retirar el programa{{ ayuda("programa.retirar") }}</h2>
+<form method="post" action="{{ url_for('programa_retirar_ensayo', svc=svc) }}" data-confirmar="¿Ensayar la retirada de {{ svc }}?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button type="submit" class="peligro">Ensayar la retirada</button>
+</form>
+</section>
+{% endif %}
+</details>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Poner contraseña{% endblock %}
+{% block contenido %}
+<h1>Poner contraseña</h1>
+{% if caducado %}
+<div class="aviso">Este enlace no vale: caducó, ya se usó o no existe. Pide otro con <code>boveda acceso enlace TU_USUARIO</code>.</div>
+{% else %}
+{% if fallo %}<div class="aviso" role="alert">{{ fallo }}</div>{% endif %}
+<form method="post" action="{{ url_for('acceso.enlace_post') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="t" value="{{ t }}">
+  <input type="text" name="usuario" value="{{ usuario }}" autocomplete="username" hidden readonly>
+  <p>Usuario: <strong>{{ usuario }}</strong></p>
+  <label for="contrasena">Contraseña nueva (al menos {{ minimo }} caracteres)</label>
+  <input id="contrasena" type="password" name="contrasena" autocomplete="new-password" minlength="{{ minimo }}" required autofocus>
+  <label for="repetida">Repítela</label>
+  <input id="repetida" type="password" name="repetida" autocomplete="new-password" minlength="{{ minimo }}" required>
+  <button type="submit">Guardar y entrar</button>
+  <p class="suave">Las sesiones anteriores de este usuario se cerrarán.</p>
+</form>
+{% endif %}
+{% endblock %}

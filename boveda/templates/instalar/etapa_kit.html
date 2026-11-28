@@ -1,0 +1,20 @@
+{% set vk = vistas.kit %}
+{% if vk.falta %}
+  <p>Aún no se puede generar el kit: {{ vk.falta }}.</p>
+{% else %}
+  {% if vk.descargado %}
+    <p>✔ Kit descargado.</p>
+  {% else %}
+    <form method="post" action="{{ url_for('instalar.kit_descargar') }}" class="caja">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <p>Lleva tu identidad cifrada, la pimienta{% if vk.firma %} y la clave de firma de los nodos{% endif %}, cifradas, y
+        un LEEME con cómo restaurar. Se descarga <strong>una sola vez</strong>.</p>
+      <button type="submit">1. Descargar el kit (una sola vez)</button>
+    </form>
+  {% endif %}
+  <form method="post" action="{{ accion }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label><input type="checkbox" name="confirmo" value="si"> He guardado el kit fuera de este servidor</label>
+    <button type="submit">2. Lo he guardado: terminar la instalación</button>
+  </form>
+{% endif %}

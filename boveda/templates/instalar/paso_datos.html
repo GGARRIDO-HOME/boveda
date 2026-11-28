@@ -1,0 +1,44 @@
+{% if not ver.hay_datos %}
+  <p>Elige <strong>una</strong> de estas tres opciones.</p>
+
+  <details class="opcion" open>
+    <summary>1. Empezar de cero</summary>
+    <p>Crea un repo vacío en <code>{{ ver.datos }}</code>, cifrado para tu identidad y tu clave de rescate. Es lo
+      normal si es tu primera bóveda. Más adelante podrás subirlo a un repo privado de GitHub como copia.</p>
+    <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="modo" value="nueva">
+      <button type="submit">Crear bóveda nueva</button>
+    </form>
+  </details>
+
+  <details class="opcion">
+    <summary>2. Ya tengo un repo de datos de la bóveda en GitHub</summary>
+    <p>Por ejemplo, de otra instalación, o uno importado con la opción 3. En la consola de este servidor, como root,
+      desde la carpeta <code>boveda</code> que descargaste al instalar, cambiando <code>TU_CUENTA/TU_REPO</code>:</p>
+    <pre>cd ~/boveda && bash empaquetado/conectar-datos.sh TU_CUENTA/TU_REPO</pre>
+    <p>Entra en GitHub con un código (si no lo estabas), crea una clave que <strong>solo</strong> sirve para ese repo,
+      la registra en él, clona el repo en <code>{{ ver.datos }}</code> y vuelve a cerrar la sesión de GitHub. Después,
+      vuelve a cargar esta página: saldrá «Comprobar acceso».</p>
+  </details>
+
+  <details class="opcion">
+    <summary>3. Vengo de un vault cifrado con sops y lo quiero importar</summary>
+    <p>La importación se hace en la máquina donde está la clave vieja, no aquí: la clave vieja no debe entrar en
+      este servidor. Allí, con la bóveda instalada como herramienta (la guía, «Tu ordenador»):</p>
+    <pre>SOPS_AGE_KEY_FILE=RUTA_DE_LA_CLAVE_VIEJA boveda importar --desde RUTA_DEL_REPO_VIEJO \
+  --destinatarios {{ ver.pub.humana if ver.pub else "TU_CLAVE_PUBLICA" }} \
+  --destinatarios {{ ver.pub.rescate if ver.pub and ver.pub.rescate else "TU_CLAVE_DE_RESCATE" }} \
+  ./boveda-datos</pre>
+    <p>Crea un repo nuevo, cifrado ya para tu identidad y tu clave de rescate, sin descifrar nada y sin tocar el
+      viejo. Súbelo a un repo <strong>privado</strong> de GitHub y sigue la opción 2.</p>
+  </details>
+{% else %}
+  <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <p>Ya hay un repo de datos en <code>{{ ver.datos }}</code>. Pulsa «Comprobar acceso»: solo se leen los
+      metadatos de sops (para quién está cifrado), no se descifra nada.</p>
+    <input type="hidden" name="modo" value="conectar">
+    <button type="submit">Comprobar acceso</button>
+  </form>
+{% endif %}

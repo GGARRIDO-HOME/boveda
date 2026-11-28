@@ -1,0 +1,16 @@
+[Unit]
+Description=Bóveda de TALLER (repo de juguete, identidad de juguete)
+
+[Service]
+Type=simple
+EnvironmentFile=@ENV@
+ExecStart=@BASE@/actual/bin/boveda-demo --dir @ESTADO@ --puerto 8471
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+LimitCORE=0
+UMask=0077
+
+[Install]
+WantedBy=default.target

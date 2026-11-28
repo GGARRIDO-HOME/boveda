@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titulo %}Desbloquear{% endblock %}
+{% block contenido %}
+<h1>Desbloquear</h1>
+{% if fallo %}<div class="aviso" role="alert">Frase incorrecta.</div>{% endif %}
+{% if nueva %}<div class="aviso" role="status">Hay una versión nueva, <strong>{{ nueva.nueva }}</strong> (tienes {{ nueva.actual }}).
+  Después de desbloquear, actualízala en <a href="{{ url_for('versiones_web.pagina') }}">Versiones</a>.</div>{% endif %}
+<form method="post" action="{{ url_for('desbloquear_post') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="siguiente" value="{{ siguiente }}">
+  {% if revision %}
+  {# 0.5.3: lo que antes era «Aceptar el motor» en Salud, aquí, con la misma frase. #}
+  <section class="revision" aria-labelledby="revision-titulo">
+    <h2 id="revision-titulo">Antes de trabajar, revisa esto{{ ayuda("salud.motor") }}</h2>
+    <ul>
+      {% if revision.version %}<li><strong>La versión instalada cambió</strong> y no se aceptó al instalarla (se
+        actualizó desde la consola, no desde «Versiones»). Acéptala si la instalaste tú.</li>{% endif %}
+      {% if revision.datos %}<li><strong>La configuración del repo de datos cambió fuera de la web</strong>
+        (<code>.sops.yaml</code>, <code>ops/</code> o los hooks). Si no lo cambiaste tú, no lo aceptes.</li>{% endif %}
+      {% if not revision.version and not revision.datos %}<li>{{ revision.motivo }}.</li>{% endif %}
+    </ul>
+    {% if revision.diff_stat %}<details class="mas"><summary>Qué cambió en los datos</summary><pre>{{ revision.diff_stat }}</pre>
+      {% if revision.parche %}<p class="suave">El parche entero (léelo antes de aceptar: los hooks y <code>ops/</code> se ejecutan con tu identidad abierta):</p><pre>{{ revision.parche }}</pre>{% endif %}</details>{% endif %}
+    {% if revision.sucio %}<p class="mal">Hay cambios sin guardar en esos ficheros: no se puede aceptar desde aquí. Míralo en
+      <a href="{{ url_for('salud') }}">Salud</a>.</p>{% endif %}
+    {% if revision.aceptable %}
+    <input type="hidden" name="head" value="{{ revision.head }}">
+    <input type="hidden" name="datos" value="{{ revision.datos_head }}">
+    <label class="casilla"><input type="checkbox" name="aceptar" value="1"> Lo he revisado: aceptarlo al desbloquear</label>
+    {% endif %}
+    <p class="suave">Sin aceptarlo, la bóveda se abre en solo lectura: puedes verlo todo, pero no cambiar ni entregar nada.</p>
+  </section>
+  {% endif %}
+  <label for="frase">Frase de tu identidad</label>
+  <input id="frase" type="password" name="frase" autocomplete="current-password" required autofocus>
+  <button type="submit">Desbloquear</button>
+  <p class="suave">La identidad se abre en la memoria del servidor y se borra al bloquear o tras {{ config_min|default(15) }} min sin uso.</p>
+</form>
+{% endblock %}

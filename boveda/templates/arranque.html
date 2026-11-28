@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Arranque{% endblock %}
+{% block contenido %}
+<h1>Crear la bóveda</h1>
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+{% if creada %}
+  <div class="aviso ok">Bóveda creada: una identidad con tu frase y un repo de datos vacío (esquema 1).</div>
+  <h2>Clave de rescate</h2>
+  <p>Imprímela o cópiala <strong>ahora</strong>. Es la única vez que se muestra: la bóveda no la guarda, ni en la auditoría, ni en ningún log. Sirve para abrir el repo de datos si pierdes la frase.</p>
+  <pre class="rescate">{{ rescate }}</pre>
+  <p>Siguiente paso: <a href="{{ url_for('desbloquear') }}">desbloquea con tu frase</a>. Después, en Salud, acepta el repo de datos antes de escribir nada.</p>
+{% else %}
+<form method="post" action="{{ url_for('arranque_post') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p>No hay identidad ni repo de datos. Se crean aquí y ya no se pueden volver a crear.</p>
+  <label for="frase">Frase nueva (al menos 16 caracteres)</label>
+  <input id="frase" type="password" name="frase" autocomplete="new-password" minlength="16" required autofocus>
+  <label for="frase2">Repítela</label>
+  <input id="frase2" type="password" name="frase2" autocomplete="new-password" minlength="16" required>
+  <button type="submit">Crear la bóveda</button>
+</form>
+{% endif %}
+{% endblock %}

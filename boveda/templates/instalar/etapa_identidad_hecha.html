@@ -1,0 +1,5 @@
+<p>✔ Tu identidad está creada y protegida con tu frase.</p>
+{% if vistas.identidad.claves %}
+  <p>Clave pública de la identidad: <code>{{ vistas.identidad.claves.humana }}</code></p>
+  <p>Clave pública de rescate: <code>{{ vistas.identidad.claves.rescate }}</code></p>
+{% endif %}

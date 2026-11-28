@@ -1,0 +1,7 @@
+<form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p>Logins de Tailscale que pueden entrar, separados por comas. Tu login ya está; añade el de quien lo necesite.</p>
+  <label for="logins">Logins</label>
+  <input id="logins" type="text" name="logins" value="{{ ver.propuesta }}" required>
+  <button type="submit">Guardar</button>
+</form>

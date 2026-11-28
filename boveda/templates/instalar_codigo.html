@@ -1,0 +1,15 @@
+{% extends "instalar_base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block contenido %}
+<h1>Instalar la bóveda</h1>
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+<form method="post" action="{{ url_for('instalar.codigo') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p>Escribe el código que te dio el instalador al final, en la consola (cuatro grupos de cuatro letras y números,
+    como <code>ABCD-EFGH-JKLM-NPQR</code>). Vale una vez y caduca a los 30 minutos; si caducó, pide otro en la consola
+    con <code>boveda-ayudante nuevo-codigo</code>.</p>
+  <label for="codigo">Código</label>
+  <input id="codigo" type="text" name="codigo" autocapitalize="characters" spellcheck="false" maxlength="30" required autofocus>
+  <button type="submit">Entrar</button>
+</form>
+{% endblock %}

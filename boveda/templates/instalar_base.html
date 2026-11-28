@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{% block titulo %}Instalación{% endblock %} · Bóveda</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+<header class="cabecera">
+  <a class="marca" href="{{ url_for('instalar.inicio') }}">Bóveda · instalación</a>
+  {% if csrf %}
+  <div class="sesion">
+    <form method="post" action="{{ url_for('instalar.salir') }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" class="secundario">Salir</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+<main>
+{% block contenido %}{% endblock %}
+</main>
+<footer>Usuario: {{ quien }} · el asistente no muestra ningún valor salvo lo que se genera en este paso.</footer>
+</body>
+</html>

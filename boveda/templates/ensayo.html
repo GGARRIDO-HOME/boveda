@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Ensayo CT {{ ct }}{% endblock %}
+{% block contenido %}
+<h1>Ensayo de entrega en {{ ('el CT ' ~ ct) if (ct|string).isdigit() else ct }}{{ ayuda("ensayo.que_es") }}</h1>
+{% if aviso %}<div class="aviso exito" role="status">{{ aviso }}</div>{% endif %}
+<p class="suave">Qué cambiaría en el CT, solo con nombres de variables: los valores no se enseñan.{{ ayuda("ensayo.veredictos") }}</p>
+{% set QUE = {"IDENTICO": "Sin cambios: el CT ya tiene exactamente esto.",
+              "EQUIVALENTE": "Sin cambios de valores (solo de orden o formato).",
+              "PARCIAL": "El fichero existe y cambian algunas variables.",
+              "NUEVO": "El fichero aún no existe en el CT: se creará.",
+              "DIFF": "Cambian variables del fichero.",
+              "ERROR": "No se puede leer o escribir el fichero en el CT."} %}
+{% for b in bloques %}
+<div class="caja">
+  <h2>{{ b.servicio }} <span class="suave"><code>{{ b.ruta }}</code></span></h2>
+  <p><strong>{{ QUE.get(b.veredicto, b.veredicto) }}</strong> <span class="suave">({{ b.veredicto }})</span>{% if b.error %} · <span class="mal">{{ b.error }}</span>{% endif %}</p>
+  {% if b.diff %}<p>Cambian: {{ b.diff|join(", ") }}</p>{% endif %}
+  {% if b.solo_tpl %}<p>Nuevas (solo en la plantilla): {{ b.solo_tpl|join(", ") }}</p>{% endif %}
+  {% if b.solo_ct %}<p class="ojo">Solo en el CT (se perderán al entregar): {{ b.solo_ct|join(", ") }} ·
+    <a href="{{ url_for('adoptar', ct=ct) }}">adoptarlas</a></p>{% endif %}
+</div>
+{% endfor %}
+{% for f in formateados or [] %}
+<div class="caja">
+  <h2>{{ f.secreto }} <span class="suave"><code>{{ f.formato }}</code> <code>{{ f.fichero }}</code></span></h2>
+  <p><strong class="{{ 'ok' if f.info.ok else 'mal' }}">{{ 'Se entregaría' if f.info.ok else 'No puede entregarse' }}</strong></p>
+  <pre>{{ f.info.texto or f.info.motivo }}</pre>
+</div>
+{% endfor %}
+{% if pendiente %}
+<form method="post" action="{{ url_for('entregar_aplicar') }}" data-confirmar="¿Entregar en el CT {{ ct }}? Se reescribe el fichero y se recrea el servicio.">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  <button type="submit">Entregar</button>{{ ayuda("glosario.entregar") }}
+</form>
+{% else %}<p class="mal">El ensayo tiene errores: no se puede entregar.</p>{% endif %}
+{% endblock %}

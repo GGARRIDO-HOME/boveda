@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block titulo %}Nodos{% endblock %}
+{% block contenido %}
+<h1>Nodos de Proxmox{{ ayuda("nodos.que_es") }}</h1>
+<p class="suave">Conecta cada nodo una vez para que la bóveda pueda escribir en sus CT.</p>
+
+{% if fallo %}<div class="aviso grave" role="alert">No puedo leer los nodos conectados: {{ fallo }}</div>{% endif %}
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+{% if resultado %}
+  <div class="aviso {{ 'exito' if resultado[1] else 'grave' }}" role="{{ 'status' if resultado[1] else 'alert' }}">{{ '✔' if resultado[1] else '✗' }} {{ resultado[2] }}</div>
+{% endif %}
+
+{% if ofrecidos %}
+<h2>Listos para conectar{{ ayuda("nodos.listos") }}</h2>
+<p class="suave">Comprueba que el nombre y la IP son los de tu nodo.</p>
+<div class="tabla"><table><caption class="solo-lector">Nodos listos para conectar</caption>
+<thead><tr><th scope="col">Nodo</th><th scope="col">IP</th><th scope="col">Huella{{ ayuda("glosario.huella") }}</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for nombre, o in ofrecidos.items() %}
+<tr>
+  <td><code>{{ nombre }}</code></td><td><code>{{ o.host }}</code></td><td><code>{{ o.huella[:20] }}…</code></td>
+  <td class="acciones">
+    <form method="post" action="{{ url_for('nodos_web.conectar_ofrecido', nodo=nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Conectar {{ nombre }}</button>
+    </form>
+    <form method="post" action="{{ url_for('nodos_web.descartar_ofrecido', nodo=nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Descartar</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+<h2>Conectados{{ ayuda("nodos.conectados") }}</h2>
+<div class="tabla"><table><caption class="solo-lector">Nodos conectados</caption>
+<thead><tr><th scope="col">Nodo</th><th scope="col">Dirección</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for nombre, n in nodos.items() %}
+<tr>
+  <td><code>{{ nombre }}</code></td>
+  <td><code>{{ n.host }}</code>{% if n.puerto != 22 %}:{{ n.puerto }}{% endif %}</td>
+  <td class="acciones">
+    <form method="post" action="{{ url_for('nodos_web.comprobar', nodo=nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Comprobar</button>{{ ayuda("nodos.comprobar") }}
+    </form>
+    <form method="post" action="{{ url_for('nodos_web.configurar', nodo=nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Enviar configuración</button>{{ ayuda("nodos.enviar_configuracion") }}
+    </form>
+    <form method="post" action="{{ url_for('nodos_web.quitar', nodo=nombre) }}" class="enlinea" data-confirmar="¿Quitar {{ nombre }}? La bóveda deja de escribir en sus CT.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button>
+    </form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="3" class="suave">Ningún nodo todavía. Prepara uno con el paso de abajo.</td></tr>
+{% endfor %}
+</tbody></table></div>
+
+<h2>Prepara un nodo{{ ayuda("nodos.preparar") }}</h2>
+<form method="get" action="{{ url_for('nodos_web.pagina') }}" class="caja">
+  <label for="ct">Número del CT donde está esta bóveda (en Proxmox, a la izquierda del nombre, p. ej. 140)</label>
+  <input id="ct" type="text" name="ct" value="{{ ct }}" inputmode="numeric" pattern="[1-9][0-9]{2,8}" required>
+  <button type="submit">Ver la orden</button>
+</form>
+{% if bloque %}
+<p>En Proxmox: el nodo → <strong>Shell</strong> (el nodo, no el CT). Pega esto entero y pulsa Intro:{{ ayuda("nodos.bloque") }}</p>
+<pre class="orden" id="bloque">{{ bloque }}</pre>
+<p class="suave">El nodo comprueba él mismo la firma del código (tiene que salir <code>Good "git" signature …
+SHA256:K2tCYGVWsdL5MktxxU4WgmRW3hi8vTldZ5v/QTf1+bM</code>, la del README) y acaba con <code>Listo</code>. Antes de
+pegarlo, compáralo con el de la guía (paso 10 de <code>docs/instalar/proxmox.md</code>). Después
+<strong>recarga esta página</strong>: el nodo sale arriba, en «Listos para conectar». Si creas CT nuevos en ese nodo,
+pega el bloque otra vez.</p>
+{% if huella_pub %}<p class="suave">Clave de esta bóveda para los nodos: <code>{{ huella_pub }}</code>.</p>{% endif %}
+{% endif %}
+
+<details class="avanzado">
+<summary>¿No sale tu nodo? Conéctalo a mano</summary>{{ ayuda("nodos.a_mano") }}
+<p class="suave">Con el nombre del nodo, su IP y la huella que imprime la última línea del bloque.</p>
+<form method="post" action="{{ url_for('nodos_web.escanear') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="nodo">Nombre del nodo (el de Proxmox; el bloque lo dice en «Listo: el nodo …»)</label>
+  <input id="nodo" type="text" name="nodo" required pattern="[A-Za-z0-9][A-Za-z0-9.\-]{0,62}" placeholder="pve">
+  <label for="host">IP del nodo (la que usas para entrar en la web de Proxmox, sin https ni :8006)</label>
+  <input id="host" type="text" name="host" required placeholder="192.0.2.10">
+  <button type="submit">Buscar el nodo</button>
+</form>
+</details>
+{% endblock %}

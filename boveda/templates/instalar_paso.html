@@ -1,0 +1,29 @@
+{% extends "instalar_base.html" %}
+{% block titulo %}{{ paso.titulo }}{% endblock %}
+{% block contenido %}
+<p class="migas">Paso {{ numero }} de {{ total }}</p>
+<h1>{{ paso.titulo }}</h1>
+{% if aviso %}<div class="aviso {{ 'exito' if ok else 'grave' }}" role="{{ 'status' if ok else 'alert' }}">{{ aviso }}</div>{% endif %}
+<div class="tutorial">{% include "instalar/ayuda/" ~ paso.nombre ~ ".html" ignore missing %}</div>
+{% if extra.rescate %}
+  <h2>Clave de rescate</h2>
+  <p>Imprímela o cópiala <strong>ahora</strong>. Es la única vez que se muestra: no se guarda en ningún sitio de la bóveda. Sirve para abrir el repo de datos si pierdes la frase.</p>
+  <pre class="revelado">{{ extra.rescate }}</pre>
+{% endif %}
+{% if extra.orden %}
+  <p>Clave pública a añadir: <code>{{ extra.publica }}</code></p>
+  {% if extra.publica_rescate %}<p>Y la de rescate: <code>{{ extra.publica_rescate }}</code></p>{% endif %}
+  <ol>{% for linea in extra.orden %}<li>{{ linea }}</li>{% endfor %}</ol>
+{% endif %}
+{% if bloqueado %}
+  <p>Este paso espera a los anteriores.</p>
+{% else %}
+  {% include paso.plantilla %}
+{% endif %}
+<p class="navegacion">
+  <a href="{{ url_for('instalar.pasos') }}">Volver a los pasos</a>
+  {% if siguiente and (ver.hecho or ok) %}
+    · <a class="boton" href="{{ url_for('instalar.paso', nombre=siguiente.nombre) }}">Siguiente: {{ siguiente.titulo }} →</a>
+  {% endif %}
+</p>
+{% endblock %}
