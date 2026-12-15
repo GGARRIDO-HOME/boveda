@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.5.4
+Seguridad: no
+
+- **Actualizar desde «Versiones» ya no deja la web caída.** El ayudante corre con `UMask=0077` y el instalador
+  construía la versión nueva con esa máscara: carpetas `0500` y ficheros `0400`, solo de root. La web (usuario
+  `boveda`) no podía ejecutar `boveda-web` (203/EXEC) y la URL daba 502. Pasó en el CT 140 al instalar la v0.5.3
+  el 2026-12-15. Ahora la versión se construye con `umask 022` y se deja legible (`a+rX`) antes de quitarle la
+  escritura, como las instaladas desde la consola. Prueba: `test_produccion_con_umask_077_deja_la_version_legible_para_la_web`.
+- **Para pasar de la 0.5.3 a la 0.5.4** cuenta el instalador de la versión que corre, la 0.5.3, que aún tiene el
+  fallo: instálala desde la consola del CT o, si la instalas desde la web, arregla los permisos después
+  (`chmod -R go=u,go-w /opt/boveda/versiones/v0.5.4` y `systemctl restart boveda`). A partir de la 0.5.4 ya no hace falta.
+
 ## 0.5.3
 Seguridad: no
 

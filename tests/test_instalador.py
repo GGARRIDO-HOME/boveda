@@ -276,6 +276,30 @@ def test_produccion_reinstalar_la_misma_version_no_cambia_nada(repo_firmado, tmp
     assert _arbol(x / "opt/boveda/versiones") == antes
 
 
+def test_produccion_con_umask_077_deja_la_version_legible_para_la_web(repo_firmado, tmp_path):
+    """0.5.3 en CT 140 (2026-12-15): el ayudante corre con UMask=0077 y la versión instalada desde «Versiones» quedó
+    en 0500/0400; la web (uid boveda) no podía ejecutar boveda-web (203/EXEC, 502 en la URL)."""
+    x = tmp_path / "p"
+    firmantes = repo_firmado["claves"] / "fijar"
+    firmantes.write_text(_linea_firmante(repo_firmado["a"].with_suffix(".pub")))
+    r = subprocess.run(["bash", str(repo_firmado["script"]), "--version", "v0.2.0", "--firmantes", str(firmantes),
+                        "--prefijo", str(x)], capture_output=True, text=True, timeout=300,
+                       env={**os.environ, **_ENV_PY3}, preexec_fn=lambda: os.umask(0o077))
+    assert r.returncode == 0, r.stdout + r.stderr
+    dest = x / "opt/boveda/versiones/v0.2.0"
+    for ruta in [dest, *dest.rglob("*")]:
+        if ruta.is_symlink():
+            continue
+        modo = ruta.stat().st_mode
+        assert modo & 0o004, f"otros no leen {ruta} ({oct(modo & 0o777)})"
+        if ruta.is_dir():
+            assert modo & 0o001, f"otros no entran en {ruta} ({oct(modo & 0o777)})"
+        assert modo & 0o222 == 0 or ruta.name == ".instalada", f"escribible: {ruta} ({oct(modo & 0o777)})"
+    assert os.stat(dest / "venv/bin/boveda-web").st_mode & 0o001, "la web no puede ejecutar boveda-web"
+    # El umask de quien instala se respeta en lo demás: el estado sigue cerrado.
+    assert oct((x / "var/lib/boveda").stat().st_mode & 0o777) == "0o700"
+
+
 def test_desinstalar_produccion_quita_versiones_aunque_sean_de_solo_lectura(tmp_path):
     x = tmp_path / "p"
     dest = x / "opt/boveda/versiones/v0.2.0"

@@ -410,6 +410,10 @@ elif [ "$MODO" = produccion ]; then
     etapa "Instalando $V (sus dependencias, con hashes comprobados; uno o dos minutos)"
     # Se construye en la carpeta final (un venv no se puede mover después) y se marca como incompleto hasta el final.
     [ -e "$VENV" ] && { chmod -R u+w "$VENV" 2>/dev/null || true; rm -rf "$VENV"; }
+    # La versión la lee el usuario de la web: se construye con umask 022 aunque quien instala tenga otra. El ayudante
+    # corre con UMask=0077, y desde «Versiones» la 0.5.3 quedó en 0500/0400 y la web no arrancaba (203/EXEC).
+    UMASK_ANTES="$(umask)"
+    umask 022
     mkdir -p "$VENV/fuente"
     touch "$VENV/.instalando"
     # Un clon local CON .git (la web comprueba el commit con git), sin plantillas ni hooks, en el commit verificado.
@@ -450,8 +454,10 @@ elif [ "$MODO" = produccion ]; then
     # Solo lectura para la web, de root cuando lo es el instalador. Un fichero plantado por el usuario de
     # la web tendría que cambiar los permisos de un directorio que ya no es suyo.
     if [ -z "$PREFIJO" ]; then chown -R root:root "$VENV"; fi
+    chmod -R a+rX "$VENV"
     chmod -R a-w "$VENV/fuente" "$VENV/venv" "$VENV/VERIFICADO"
     chmod a-w "$VENV"
+    umask "$UMASK_ANTES"
   fi
 else
   if [ "$SIN_RED" = 1 ]; then
