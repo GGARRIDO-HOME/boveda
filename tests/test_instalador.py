@@ -194,7 +194,8 @@ def test_instalador_instala_con_hashes_y_sin_configuracion_de_pip():
 
 
 def test_etiqueta_sin_firmar_no_instala_aunque_el_usuario_confie(repo_firmado, tmp_path):
-    subprocess.run(["git", "-C", str(repo_firmado["repo"]), "tag", "v0.3.0", "-m", "sin firma"], check=True)
+    subprocess.run(["git", "-C", str(repo_firmado["repo"]), "-c", "user.name=prueba", "-c", "user.email=prueba@ejemplo.invalido",
+                    "tag", "v0.3.0", "-m", "sin firma"], check=True)
     x = tmp_path / "p"
     firmantes = repo_firmado["claves"] / "a.pub.firmantes"
     firmantes.write_text(_linea_firmante(repo_firmado["a"].with_suffix(".pub")))

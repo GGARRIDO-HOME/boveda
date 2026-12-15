@@ -226,7 +226,7 @@ def buscar_por_orden(t, secretos: dict, solo: set | None = None) -> tuple:
             if g["tipo"] == "vm" and g.get("agente") != "responde":
                 sin_mirar.append(f"VM{g['id']} (sin agente de QEMU)")
                 continue
-            mirar(_op.Lugar(n, g["id"]), f"CT{g['id']}")
+            mirar(_op.Lugar(n, g["id"]), f"{'VM' if g['tipo'] == 'vm' else 'CT'}{g['id']}")
     return hallazgos, sin_mirar
 
 
@@ -284,7 +284,7 @@ def main(argv=None) -> int:
             if (ya[0] != nombre) if ya else (valor not in texto):
                 continue
             # ¿Esta ubicacion esta declarada para este secreto?
-            guest = ubic.split(":")[0].replace("CT", "").split(" ")[0]
+            guest = ubic.split(":")[0].replace("CT", "").replace("VM", "").split(" ")[0]
             if guest in ok:
                 continue
             sospechas += 1

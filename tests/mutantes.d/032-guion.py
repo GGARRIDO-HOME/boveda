@@ -1,7 +1,14 @@
 # Mutantes de la 0.3.2 para el guion de arranque (032-guion): cada arreglo del ensayo del 18-11 tiene el suyo.
 # Misma forma que tests/mutantes.py: (nombre, fichero, texto original, texto mutado, pruebas que tienen que fallar).
+import pathlib
+import re
+
 G = "tests/test_032_guion.py::"
 GU = "empaquetado/arranque-proxmox.sh"
+
+# La etiqueta por defecto del guion es la versión del paquete: se lee de pyproject.toml para que el mutante
+# no caduque en cada versión.
+_VERSION = re.search(r'(?m)^version = "([^"]+)"', (pathlib.Path(__file__).resolve().parents[2] / "pyproject.toml").read_text()).group(1)
 
 MUTANTES = [
     # ── 1. ct_sops escribía en una carpeta que ct_preparar crea después ──────────────────────────────────────────
@@ -22,7 +29,7 @@ MUTANTES = [
 
     # ── 4. la etiqueta por defecto no es la del paquete ──────────────────────────────────────────────────────────
     ("032-guion-4: ETIQUETA por defecto vuelve a v0.3.0", GU,
-     "\nETIQUETA=v0.3.2\n", "\nETIQUETA=v0.3.0\n",
+     f"\nETIQUETA=v{_VERSION}\n", "\nETIQUETA=v0.3.0\n",
      f"{G}test_etiqueta_por_defecto_es_la_version_del_paquete"),
 
     # ── 5. git sin init.defaultBranch: el bundle sin HEAD imprime «hint:» ────────────────────────────────────────

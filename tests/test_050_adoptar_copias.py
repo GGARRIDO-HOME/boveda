@@ -80,4 +80,5 @@ def test_buscar_copias_por_la_orden():
     hall, sin = CO.buscar_por_orden(t, {"UNO": "secreto-uno", "DOS": "secreto-dos"})
     assert ("UNO", "CT199:/opt/a/.env") in hall and ("DOS", "nodo5 (ficheros del nodo):/etc/postfix/sasl_passwd") in hall
     assert t.pedidos == ["nodo", "199", "130"]                       # ni excluidos ni parados
-    assert any("VM100" in s for s in sin) and any("CT130" in s for s in sin)
+    assert any("VM100" in s for s in sin) and any("VM130" in s for s in sin)
+    assert not any("CT130" in s for s in sin), "una VM no se llama CT"

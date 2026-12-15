@@ -13,7 +13,7 @@ MUTANTES = [
      "if F.hay_funnel(serve) or F.hay_funnel(fun):", "if F.hay_funnel(serve):",
      f"{T}test_funnel_activo_para_sin_escribir_la_url"),
     ("046-03: una aprobación fallida sigue adelante", INS,
-     '    || fallo "Tailscale no quedó aprobado. Repite esta misma orden: sale un enlace nuevo"', "    || true",
+     '    fallo "Tailscale no quedó aprobado. Repite esta misma orden: sale un enlace nuevo"', "    true",
      f"{T}test_aprobacion_fallida_dice_que_se_repita"),
     ("046-04: se vuelve a pedir la aprobación aunque ya esté", INS,
      'if [ "$estado" = Running ]; then detalle "Tailscale ya estaba aprobado."; return 0; fi', ":",
@@ -50,7 +50,7 @@ MUTANTES = [
     ("046-14: --solo-nodo pide Tailscale", GUION,
      'if [ "$SOLO_NODO" = 0 ]; then\n# ── Tailscale', 'if true; then\n# ── Tailscale',
      f"{P}test_solo_nodo_no_toca_el_ct_y_prepara_el_nodo"),
-    ("046-15: raíces por defecto con /etc", GUION,
-     "RAICES=/opt,/srv\n", "RAICES=/opt,/srv,/etc/postfix\n",
+    ("046-15: raíces por defecto distintas de las decididas (D2: /opt, /srv, /etc/postfix, /etc/ssl/private)", GUION,
+     "RAICES=/opt,/srv,/etc/postfix,/etc/ssl/private\n", "RAICES=/opt,/srv,/etc\n",
      f"{P}test_instalar_nodo_recibe_el_contrato"),
 ]

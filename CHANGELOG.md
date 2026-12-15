@@ -22,6 +22,12 @@ nodo: no hace falta volver a pegar el bloque.
   limpio. Las guías descargan con `git clone` sin cuenta; `gh` solo hace falta para conectar un repo de datos
   privado. La CI corre en los runners de GitHub, no en una máquina propia. Los ejemplos usan nombres genéricos de
   nodos (`nodo1`, `nodo2`, `nodo5`).
+- **CI en verde en los runners de GitHub**: el instalador ya no deja que shellcheck lea el `/etc/os-release` de la
+  máquina (en Ubuntu 24.04 define `VERSION`), y las pruebas no dependen de la configuración global de git del
+  runner (filtros LFS, identidad sin poner).
+- «Buscar copias» llama VM a las VM (`VM130`), no `CT130`.
+- Mutantes al día con el código (9 tenían un texto que ya no estaba); el de la etiqueta por defecto del guion lee la
+  versión de `pyproject.toml` y no caduca en cada versión.
 
 ## 0.5.2
 Seguridad: no

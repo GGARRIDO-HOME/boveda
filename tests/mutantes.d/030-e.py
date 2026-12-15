@@ -13,7 +13,7 @@ MUTANTES = [
      '"-n", of.ESPACIO_FIRMA, ruta_msg', '"-n", "otro-espacio", ruta_msg',
      f"{N}::test_punta_a_punta_la_boveda_firma_y_el_nodo_acepta {N}::test_el_transporte_ssh_manda_el_verbo_y_lee_la_confirmacion"),
     ("E3: el CT no se comprueba contra los límites", "boveda/conectores/orden_forzada.py",
-     '        if ct not in l["cts"]:', "        if False:",
+     '        if not guest_en_limites(l, ct):', "        if False:",
      f"{T}::test_ct_fuera_de_los_limites_se_rechaza"),
     ("E4: la raíz se compara por cadena, no por directorio", "boveda/conectores/orden_forzada.py",
      'if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") for r in raices):', 'if not ruta_ok(ruta) or not any(ruta.startswith(r) for r in raices):',

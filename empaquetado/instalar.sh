@@ -696,9 +696,9 @@ ts_instalar() {
   if command -v tailscale >/dev/null 2>&1; then return 0; fi
   [ -z "$PREFIJO" ] || fallo "falta tailscale en el PATH (--prefijo: no se instala)"
   local id codename
-  # shellcheck disable=SC1091
+  # shellcheck source=/dev/null
   id=$(. /etc/os-release && printf '%s' "${ID:-}")
-  # shellcheck disable=SC1091
+  # shellcheck source=/dev/null
   codename=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
   case "$id" in
     debian|ubuntu) ;;

@@ -53,7 +53,7 @@ origen=""; paq=""
 while [ $# -gt 0 ]; do case "$1" in --origen) origen="$2"; shift 2;; --paquetes) paq="$2"; shift 2;; *) shift;; esac; done
 [ -n "$paq" ] && rm -rf "{m.dir}/paquetes.visto" && cp -r "$paq" "{m.dir}/paquetes.visto"
 echo "$origen" > "{m.dir}/origen.ruta"
-git --git-dir "$origen" config --list > "{m.dir}/origen.config"
+git --git-dir "$origen" config --local --list > "{m.dir}/origen.config"
 git --git-dir "$origen" rev-parse -q --verify refs/tags/v0.3.0 >/dev/null || {{ echo "instalar.sh: sin etiqueta" >&2; exit 1; }}
 exit "$(cat "{m.dir}/instalar.rc" 2>/dev/null || echo 0)"
 """)

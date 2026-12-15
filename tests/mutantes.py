@@ -122,7 +122,7 @@ MUTANTES = [
     ('Python usa el __pycache__ del checkout', 'boveda/motor/paquete.py', '        env["PYTHONPYCACHEPREFIX"] = str(self.cfg.estado / "pycache")', '        pass', 'tests/test_driver.py::test_entorno_sin_pycache_en_el_hijo_y_git_desarmado'),
     ('Ancla ciega a skip-worktree', 'boveda/motor/paquete.py', '            if l[:1] == "S" or l[:1].islower():', '            if False:', 'tests/test_driver.py::test_ancla_estricta_ignorados_skip_worktree_y_pycache'),
     ('La demo copia lo no versionado', 'boveda/demo.py', '["git", "-C", str(motor), "ls-files", "-z", "--", "ops", "services/*/.env.template"]', '["git", "-C", str(motor), "ls-files", "-z", "--cached", "--others", "--", "ops", "services"]', 'tests/test_servidor.py::test_demo_no_copia_lo_que_no_esta_versionado'),
-    ('Aceptar el motor sin atarlo al HEAD revisado', 'boveda/app.py', 'nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))', 'nuevo = motor().aceptar_motor(motor().estado_motor().head, motor().estado_motor().datos_head)', 'tests/test_web_seguridad.py::test_salud_ensena_el_diff_y_aceptar_mueve_el_ancla'),
+    ('Aceptar el motor sin atarlo al HEAD revisado', 'boveda/app.py', '# revisión y el clic no se cuela (CambiadoPorOtro -> 409).\n        nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))', '# revisión y el clic no se cuela (CambiadoPorOtro -> 409).\n        nuevo = motor().aceptar_motor(motor().estado_motor().head, motor().estado_motor().datos_head)', 'tests/test_web_seguridad.py::test_salud_ensena_el_diff_y_aceptar_mueve_el_ancla'),
     ('Aplicar aunque el estado cambió desde el ensayo', 'boveda/app.py', '    if motor().huella_estado() != p.datos.get("estado"):', '    if False:', 'tests/test_web_flujos.py::test_entregar_se_para_si_el_estado_cambio_desde_el_ensayo'),
     ('Redirección abierta tras desbloquear', 'boveda/app.py', 're.fullmatch(r"/(?!/)[a-z0-9/_-]*", siguiente or "")', 're.match(r"^/[a-z0-9/_-]*$", siguiente or "")', 'tests/test_web_flujos.py::test_desbloquear_no_redirige_fuera'),
     ('Unidad que empieza por guion', 'boveda/seguridad.py', 'UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_][A-Za-z0-9@_.-]*$")', 'UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_.-]+$")', 'tests/test_web_seguridad.py::test_unidad_no_empieza_por_guion'),
@@ -352,8 +352,8 @@ MUTANTES = [
      "        print(f\"  {ROJO}'{a.secreto}' no esta en services.sops.env{FIN}\")\n            return 0",
      'tests/test_motor_adopcion.py::test_secreto_que_no_esta_en_el_vault_sale_1'),
     ('Copias: la cosecha se ignora', 'boveda/motor/copias.py',
-     '        for ubic, texto in cosecha:\n            if valor not in texto:',
-     '        for ubic, texto in []:\n            if valor not in texto:',
+     '        for ubic, texto, *ya in cosecha:',
+     '        for ubic, texto, *ya in []:',
      'tests/test_motor_adopcion.py::test_copia_fuera_del_registro_sale_1_y_no_imprime_el_valor'),
     ("verificar-vivo: un DISTINTO no hace fallar", "boveda/motor/verificacion/vivo.py",
      "    if mal or not ficheros_ok or no_responde:", "    if not ficheros_ok or no_responde:",
@@ -1554,7 +1554,7 @@ MUTANTES = [
 # MUTANTES y la misma forma. Así dos ramas en paralelo no chocan en esta lista. Van detrás de la
 # principal, por orden alfabético de fichero: los números de los de aquí no cambian.
 for _extra in sorted((RAIZ / "tests" / "mutantes.d").glob("*.py")):
-    _ns: dict = {}
+    _ns: dict = {"__file__": str(_extra)}
     exec(compile(_extra.read_text(encoding="utf-8"), str(_extra), "exec"), _ns)
     MUTANTES.extend(_ns["MUTANTES"])
 

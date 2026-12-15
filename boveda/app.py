@@ -897,7 +897,7 @@ def copias_vigentes(nombre: str) -> tuple:
         return False, ("El mapa, una plantilla, el vault o el motor cambiaron desde la búsqueda de copias: "
                        "búscalas otra vez.")
     if c["rc"] == 2:
-        return False, "La búsqueda de copias quedó INCOMPLETA: algún CT no respondió. Eso no autoriza a rotar."
+        return False, "La búsqueda de copias quedó INCOMPLETA: algún CT o VM no respondió. Eso no autoriza a rotar."
     if c["rc"] == 1:
         return False, "Hay copias fuera del mapa: decláralas como destinos antes de rotar."
     if c["rc"] != 0:
@@ -2032,7 +2032,7 @@ def _registrar(app: Flask) -> None:
         auditar("buscar-copias", secreto=nombre, rc=r.rc)
         return render_template("resultado.html", titulo=f"Copias no declaradas de {nombre}", ok=r.rc == 0,
                                texto={0: "Ninguna copia fuera de lo declarado.", 1: "Hay copias fuera del mapa: "
-                                      "declara esos destinos antes de rotar.", 2: "INCOMPLETO: algún CT no respondió;"
+                                      "declara esos destinos antes de rotar.", 2: "INCOMPLETO: algún CT o VM no respondió;"
                                       " no autoriza a rotar."}.get(r.rc, "La búsqueda falló."),
                                salida=r.texto, volver=url_for("rotar", nombre=nombre))
 
