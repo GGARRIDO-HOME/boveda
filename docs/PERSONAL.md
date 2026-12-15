@@ -38,6 +38,11 @@ boveda acceso enlace ana       # imprime un enlace de un solo uso
 | macOS | `~/Library/LaunchAgents/org.boveda.web.plist` | registro en `~/Library/Logs/boveda.log` |
 | WSL sin systemd | nada | dice cómo activarlo (`/etc/wsl.conf`) o cómo arrancarla a mano en tmux |
 
+Al acabar comprueba que la web responde en `http://127.0.0.1:PUERTO/`. Si no, no dice «Hecho»: lo más común es que
+otro programa use el puerto (en WSL, también uno de Windows: `netstat -ano | findstr 8470`). Para usar otro,
+`--puerto 8471 --url http://localhost:8471` en la primera instalación; si `boveda.env` ya existe y dice otro puerto
+u otra URL, la orden se niega y dice qué cambiar.
+
 `--comprobar` enseña lo que haría sin cambiar nada. `boveda servicio estado` y `boveda servicio quitar` (deja la
 configuración y los datos). La consola (`boveda acceso …`) lee el mismo `boveda.env` si no hay `BOVEDA_MODO` en el
 entorno, así que habla con la misma bóveda que el servicio.
@@ -50,6 +55,7 @@ Sin configurar nada más, todo vive en `BOVEDA_ESTADO` (por defecto `~/.local/sh
 |---|---|---|
 | `identidad.age` | La identidad age, cifrada con tu frase | `BOVEDA_IDENTIDAD` |
 | `datos/` | El repo git de datos, cifrado con sops | `BOVEDA_DATOS` |
+| `pimienta-huellas` | La pimienta de las huellas (0600). La crea el arranque; no abre ningún secreto | `BOVEDA_PIMIENTA` |
 | `acceso.json` | Usuarios, passkeys y sesiones de la web | — |
 | `auditoria.jsonl`, `motor-anclado`, diario | Lo de siempre | — |
 

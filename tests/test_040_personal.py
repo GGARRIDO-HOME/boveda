@@ -31,7 +31,8 @@ def _entorno(monkeypatch, **vars_):
 
 
 def personal(base, **kw):
-    kw = {"modo": "personal", "acceso": "clave", "estado": base / "estado", "cookie_segura": False, **kw}
+    kw = {"modo": "personal", "acceso": "clave", "estado": base / "estado", "cookie_segura": False,
+          "pimienta": base / "estado" / "pimienta-huellas", **kw}
     cfg = Config(**kw)
     if cfg.identidad is None:
         cfg.identidad = cfg.estado / "identidad.age"
@@ -182,3 +183,84 @@ def test_la_consola_no_crea_el_estado_en_produccion(monkeypatch, tmp_path):
     _entorno(monkeypatch, BOVEDA_ESTADO=str(estado))
     assert cli_acceso(["enlace", "ana"]) != 0
     assert not estado.exists()
+
+
+# ── 0.5.5: lo que sacó la prueba en WSL con una bóveda personal recién creada ────────────────────────────────
+def _texto(r) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.get_data(as_text=True)))
+
+
+def test_sin_boveda_el_aviso_lleva_a_arranque(tmp_path):
+    cfg = personal(tmp_path)
+    app = create_app(cfg, reloj=Reloj())
+    app.extensions["boveda"]["acceso"].crear_usuario("ana", CONTRA)
+    c = Cliente(app)
+    c.entrar()
+    html = c.get("/arranque").get_data(as_text=True)
+    assert 'href="/arranque"' in html and "Todavía no hay bóveda" in html
+    assert "créala en Arranque" not in html                 # el aviso de antes, sin enlace
+
+
+@pytest.mark.skipif(not _motor_importable(), reason="el motor corre con `python -I`: hace falta la bóveda instalada "
+                                                    "en este Python (pip install -e .)")
+def test_personal_recien_creada_sale_sana_y_con_fecha(tmp_path):
+    import datetime
+    import stat
+    cfg = personal(tmp_path)
+    app = create_app(cfg, reloj=Reloj())
+    app.extensions["boveda"]["acceso"].crear_usuario("ana", CONTRA)
+    c = Cliente(app)
+    c.entrar()
+    c.post("/arranque", {"frase": FRASE, "frase2": FRASE}, "/arranque")
+    # La pimienta la crea el arranque (antes, Salud: «Las huellas no están al día»), 0600 y junto a la identidad.
+    assert stat.S_IMODE(cfg.pimienta.stat().st_mode) == 0o600 and len(cfg.pimienta.read_text().strip()) == 64
+    assert "Todavía no hay bóveda" not in c.get("/salud").get_data(as_text=True)
+    assert c.post("/desbloquear", {"frase": FRASE}, "/desbloquear").status_code == 302
+    salud = _texto(c.get("/salud"))
+    assert "cosa(s) que revisar" not in salud and "Las listas cuadran." in salud, salud[:1500]
+    r = c.post("/secretos/nuevo", {"nombre": "eeeee", "seccion": "services", "modo": "interna", "panel": "",
+                                   "nota": "", "origen": "pegado", "valor": "un valor de prueba largo"},
+               "/secretos/nuevo")
+    alta = _texto(r)
+    assert r.status_code == 200 and "Hecho." in alta and "no se regeneraron" not in alta, alta[:900]
+    assert "cosa(s) que revisar" not in _texto(c.get("/salud"))
+    lista = _texto(c.get("/secretos"))
+    assert "Sin cambiar hace más de un año (0)" in lista, lista[:900]
+    assert datetime.date.today().isoformat() in _texto(c.get("/secretos/eeeee"))
+
+
+@pytest.mark.skipif(not _motor_importable(), reason="el motor corre con `python -I`: hace falta la bóveda instalada "
+                                                    "en este Python (pip install -e .)")
+def test_bovedas_de_antes_sin_pimienta_la_crean_al_dar_de_alta(tmp_path):
+    cfg = personal(tmp_path)
+    app = create_app(cfg, reloj=Reloj())
+    app.extensions["boveda"]["acceso"].crear_usuario("ana", CONTRA)
+    c = Cliente(app)
+    c.entrar()
+    c.post("/arranque", {"frase": FRASE, "frase2": FRASE}, "/arranque")
+    cfg.pimienta.unlink()                                   # como una bóveda creada con la 0.5.4
+    c.post("/desbloquear", {"frase": FRASE}, "/desbloquear")
+    alta = _texto(c.post("/secretos/nuevo", {"nombre": "otro", "seccion": "services", "modo": "interna",
+                                             "origen": "generado", "longitud": "32", "alfabeto": "alnum"},
+                         "/secretos/nuevo"))
+    assert "Bitwarden" not in alta and "no se regeneraron" not in alta, alta[:900]
+    assert cfg.pimienta.exists()
+    assert "cosa(s) que revisar" not in _texto(c.get("/salud"))
+
+
+def test_la_pimienta_de_personal_va_junto_a_la_identidad(monkeypatch, tmp_path):
+    _entorno(monkeypatch, BOVEDA_MODO="personal", BOVEDA_ESTADO=str(tmp_path / "e"))
+    assert Config.desde_entorno().pimienta == tmp_path / "e/pimienta-huellas"
+    _entorno(monkeypatch, BOVEDA_MODO="personal", BOVEDA_ESTADO=str(tmp_path / "e"), BOVEDA_PIMIENTA=str(tmp_path / "p"))
+    assert Config.desde_entorno().pimienta == tmp_path / "p"
+    _entorno(monkeypatch)
+    assert Config.desde_entorno().pimienta is None          # producción: la pone el asistente de instalación
+
+
+def test_coherencia_que_se_para_dice_por_que():
+    from boveda.motor import interpretes as I
+    d = I.coherencia("  \x1b[31mEl registro de despliegues no es válido: algo\x1b[0m\n", 1)
+    assert not d["ok"] and d["fallos"] == ["El registro de despliegues no es válido: algo"]
+    assert I.coherencia("", 1)["fallos"] == ["la comprobación terminó con el código 1 sin decir por qué"]
+    assert I.coherencia("OK  algo\nLas listas cuadran.\n", 0) == {"ok": True, "lineas": ["algo"], "fallos": [],
+                                                                    "avisos": []}

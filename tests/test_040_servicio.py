@@ -26,6 +26,8 @@ def entorno(tmp_path, monkeypatch):
     web.write_text("#!/bin/sh\n")
     web.chmod(0o755)
     monkeypatch.setattr(SV, "ejecutable", lambda: str(web))
+    # Las pruebas no arrancan la web: por defecto «responde». Las de 0.5.5 cambian esto donde hace falta.
+    monkeypatch.setattr(SV, "web_responde", lambda puerto, segundos=20.0: True)
     antes = {k: v for k, v in os.environ.items() if k.startswith("BOVEDA_")}
     yield casa, binarios, rastro, web
     # cargar_env_personal escribe en os.environ (es su trabajo): lo que dejó no puede llegar a otras pruebas.
@@ -146,3 +148,76 @@ def test_con_boveda_modo_no_se_carga(entorno, monkeypatch):
     monkeypatch.setenv("BOVEDA_MODO", "produccion")
     monkeypatch.delenv("BOVEDA_PUERTO", raising=False)
     assert not SV.cargar_env_personal() and "BOVEDA_PUERTO" not in os.environ
+
+
+# ── 0.5.5: lo que sacó la prueba en WSL (puerto 8470 ocupado por un programa de Windows) ──────────────────────
+def test_si_la_web_no_responde_no_dice_hecho(entorno, monkeypatch, capsys):
+    casa, binarios, rastro, _ = entorno
+    monkeypatch.setattr(SV.platform, "system", lambda: "Linux")
+    falso(binarios, rastro, "systemctl")
+    pedidos = []
+    monkeypatch.setattr(SV, "web_responde", lambda puerto, segundos=20.0: pedidos.append(puerto) or False)
+    assert cli(["servicio", "instalar", "--puerto", "8471"]) == 1
+    salida = capsys.readouterr()
+    assert pedidos == [8471]
+    assert "Hecho" not in salida.out and "no responde en http://127.0.0.1:8471/" in salida.err
+    assert "ss -ltnp | grep 8471" in salida.err
+
+
+def test_puerto_distinto_del_env_que_ya_existe_no_se_ignora(entorno, monkeypatch, capsys):
+    casa, binarios, rastro, _ = entorno
+    monkeypatch.setattr(SV.platform, "system", lambda: "Linux")
+    falso(binarios, rastro, "systemctl")
+    env = casa / ".config/boveda/boveda.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("BOVEDA_MODO=personal\nBOVEDA_PUERTO=8470\nBOVEDA_URL=http://localhost:8470\n")
+    assert cli(["servicio", "instalar", "--puerto", "8471", "--url", "http://localhost:8471"]) == 2
+    err = capsys.readouterr().err
+    assert "--puerto 8471, pero boveda.env tiene BOVEDA_PUERTO=8470" in err
+    assert "--url http://localhost:8471, pero boveda.env tiene BOVEDA_URL=http://localhost:8470" in err
+    assert not rastro.exists() or "enable" not in rastro.read_text()      # no se instala nada
+    assert env.read_text().endswith("BOVEDA_URL=http://localhost:8470\n")
+
+
+def test_mismo_puerto_que_el_env_sigue_valiendo(entorno, monkeypatch):
+    casa, binarios, rastro, _ = entorno
+    monkeypatch.setattr(SV.platform, "system", lambda: "Linux")
+    falso(binarios, rastro, "systemctl")
+    env = casa / ".config/boveda/boveda.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("BOVEDA_MODO=personal\nBOVEDA_PUERTO=8471\n")
+    assert cli(["servicio", "instalar", "--puerto", "8471"]) == 0
+
+
+def test_escucha_mira_que_el_puerto_sea_del_proceso_del_servicio():
+    import socket
+    import sys
+    # Un hijo escucha en un puerto, acepta una conexión y luego cierra la escucha (queda solo la conexión establecida).
+    hijo = subprocess.Popen([sys.executable, "-c", (
+        "import socket,sys\n"
+        "s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen()\n"
+        "print(s.getsockname()[1], flush=True)\n"
+        "c,_=s.accept(); sys.stdin.readline(); s.close()\n"
+        "print('cerrada', flush=True); sys.stdin.readline()\n")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    propio = socket.socket()
+    propio.bind(("127.0.0.1", 0))
+    propio.listen()
+    try:
+        puerto_hijo = int(hijo.stdout.readline())
+        cliente = socket.create_connection(("127.0.0.1", puerto_hijo))
+        assert SV.escucha(hijo.pid, puerto_hijo) is True
+        # Este proceso tiene sockets (su escucha y el cliente), pero el puerto es del hijo: no es «el servicio».
+        assert SV.escucha(os.getpid(), puerto_hijo) is False
+        assert SV.escucha(os.getpid(), propio.getsockname()[1]) is True
+        assert SV.escucha(0, puerto_hijo) is False                              # servicio parado
+        hijo.stdin.write("\n")
+        hijo.stdin.flush()
+        assert hijo.stdout.readline().strip() == "cerrada"
+        # Al hijo le queda la conexión establecida en ese puerto, pero ya no escucha.
+        assert SV.escucha(hijo.pid, puerto_hijo) is False
+        cliente.close()
+    finally:
+        propio.close()
+        hijo.kill()
+        hijo.wait()

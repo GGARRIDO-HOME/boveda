@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.5.5
+Seguridad: no
+
+Lo que sacó la primera prueba de la bóveda personal en WSL (2026-12-15). No cambia nada de producción ni la orden
+del nodo.
+
+- **`boveda servicio instalar` comprueba que la web responde.** Antes decía «Hecho» aunque la web muriera al abrir el
+  puerto (`Address already in use`: en WSL lo ocupaba un programa de Windows) y systemd la daba por «running».
+  Ahora pide `/entrar`, mira que conteste la bóveda y no otro programa, y si no, dice cómo ver quién usa el puerto.
+- **`--puerto` y `--url` ya no se ignoran en silencio** cuando `boveda.env` existe y dice otra cosa: la orden se niega,
+  no toca nada y dice qué cambiar.
+- **El aviso «todavía no hay bóveda» lleva a Arranque.** Antes la nombraba sin enlace y no está en el menú.
+- **Una bóveda personal recién creada sale sana en Salud.** El arranque crea la pimienta de las huellas (0600, junto a
+  la identidad: `BOVEDA_ESTADO/pimienta-huellas`); una bóveda sin secretos ya no pide `huellas.json`; y la
+  comprobación de coherencia acepta un mapa sin sección `despliegues` (sale con el primer programa), como ya hacía la
+  configuración del nodo.
+- **Salud dice por qué no cuadran las listas** cuando la comprobación se para antes de comparar (antes, la lista roja
+  salía vacía).
+- **Bóvedas personales de antes, sin pimienta:** se crea sola en el primer alta o cambio; el mensaje de antes mandaba a
+  Bitwarden y a una orden de homelab-ops.
+- **Un secreto recién creado tiene fecha.** «Último cambio» es la fecha de alta mientras no se rote; antes salía «sin
+  fecha» y contaba en «Sin cambiar hace más de un año».
+
 ## 0.5.4
 Seguridad: no
 

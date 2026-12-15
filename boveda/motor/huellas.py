@@ -357,6 +357,16 @@ class IndiceHuellas:
         return bool(self.agujas and self.pimienta)
 
 
+def _mapa_sin_secretos(d) -> bool:
+    """¿El mapa no tiene ningún secreto en `services` ni en `infrastructure`? Ante la duda (no se lee), False."""
+    import yaml
+    try:
+        mapa = yaml.safe_load(d.mapa.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return False
+    return isinstance(mapa, dict) and not any(mapa.get(sec) for sec in ("services", "infrastructure"))
+
+
 def cargar_huellas(fichero: pathlib.Path | None = None, pimienta: bytes | None = None,
                    d: _datos.Datos | None = None) -> IndiceHuellas:
     """Índice sin clave. `problemas` dice lo que falta o está viejo: quien llame
@@ -377,7 +387,10 @@ def cargar_huellas(fichero: pathlib.Path | None = None, pimienta: bytes | None =
     try:
         datos = json.loads(fichero.read_text())
     except (OSError, ValueError):
-        ind.problemas.append(f"sin {fichero.name}")
+        # 0.5.5: una bóveda recién creada aún no tiene secretos: no hay nada que indexar y el índice vacío es el
+        # correcto. Sin esto, Salud salía en rojo nada más crearla. Con algún secreto en el mapa, falta de verdad.
+        if not (d is not None and not fichero.exists() and _mapa_sin_secretos(d)):
+            ind.problemas.append(f"sin {fichero.name}")
         return ind
     if datos.get("pimienta") != hp("pimienta", ind.pimienta)[:8]:
         ind.problemas.append("la pimienta no es la que generó las huellas")

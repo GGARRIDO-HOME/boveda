@@ -25,6 +25,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 ETIQUETA_MAC = "org.boveda.web"
 UNIDAD = "boveda.service"
@@ -177,14 +178,99 @@ def plist_mac() -> pathlib.Path:
     return casa() / "Library" / "LaunchAgents" / f"{ETIQUETA_MAC}.plist"
 
 
-def instalar(puerto: int, url: str, comprobar: bool) -> int:
+def _valor_env(env: pathlib.Path, clave: str) -> str | None:
+    try:
+        for linea in env.read_text().splitlines():
+            if linea.startswith(clave + "="):
+                return linea.partition("=")[2].strip()
+    except OSError:
+        pass
+    return None
+
+
+def choques_con_env(env: pathlib.Path, puerto: int | None, url: str) -> list:
+    """0.5.5: lo que se pidió en la orden y el `boveda.env` que ya existe dice otra cosa. Antes se ignoraba sin avisar
+    (`--puerto 8471` con un env de 8470 dejaba el 8470)."""
+    choques = []
+    if puerto is not None and _puerto(env, 8470) != puerto:
+        choques.append(f"--puerto {puerto}, pero {env.name} tiene BOVEDA_PUERTO={_puerto(env, 8470)}")
+    if url and (_valor_env(env, "BOVEDA_URL") or "") != url:
+        choques.append(f"--url {url}, pero {env.name} tiene BOVEDA_URL={_valor_env(env, 'BOVEDA_URL') or '(nada)'}")
+    return choques
+
+
+def _pid_servicio() -> int:
+    """El MainPID del servicio de systemd de usuario (0 si no está en marcha o no se sabe)."""
+    try:
+        r = subprocess.run(["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIDAD],
+                           capture_output=True, text=True, timeout=10)
+        return int(r.stdout.strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def escucha(pid: int, puerto: int, proc: str = "/proc") -> bool:
+    """¿El proceso `pid` tiene un socket TCP escuchando en `puerto`? Solo lee /proc (la bóveda no importa librerías
+    de red: tests/test_web_seguridad.py). Un programa de Windows que ocupe el puerto en WSL no sale aquí."""
+    if pid <= 0:
+        return False
+    nodos = set()
+    for tabla in ("tcp", "tcp6"):
+        try:
+            lineas = pathlib.Path(proc, "net", tabla).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for l in lineas:
+            c = l.split()
+            if len(c) > 9 and c[3] == "0A" and int(c[1].rsplit(":", 1)[1], 16) == puerto:      # 0A = LISTEN
+                nodos.add(c[9])
+    if not nodos:
+        return False
+    try:
+        fds = list(pathlib.Path(proc, str(pid), "fd").iterdir())
+    except OSError:
+        return False
+    for fd in fds:
+        try:
+            enlace = os.readlink(fd)
+        except OSError:
+            continue
+        if enlace.startswith("socket:[") and enlace[8:-1] in nodos:
+            return True
+    return False
+
+
+def web_responde(puerto: int, segundos: float = 20.0) -> bool:
+    """0.5.5: ¿la bóveda, y no otro programa, escucha en el puerto? «enable --now» sale bien aunque la web muera al
+    abrirlo (Errno 98: otro programa lo usa) y systemd la reinicia y la da por «running». Se mira que el proceso
+    del servicio tenga el puerto abierto. Solo con systemd (Linux, WSL); en macOS no se comprueba."""
+    if sistema() != "systemd":
+        return True
+    fin = time.monotonic() + segundos
+    while True:
+        if escucha(_pid_servicio(), puerto):
+            return True
+        if time.monotonic() >= fin:
+            return False
+        time.sleep(0.5)
+
+
+def instalar(puerto: int | None, url: str, comprobar: bool) -> int:
     env = fichero_env()
     if env.exists():
+        choques = choques_con_env(env, puerto, url)
+        if choques:
+            print("boveda servicio: la configuración ya existe y dice otra cosa:", file=sys.stderr)
+            for c in choques:
+                print(f"  {c}", file=sys.stderr)
+            print(f"No se toca nada. Cambia {env} a mano (o bórralo para empezar de cero) y vuelve a lanzar la orden.",
+                  file=sys.stderr)
+            return 2
         print(f"Configuración: {env} (ya existe, no se toca)")
     else:
         print(f"Configuración: {env} (nueva, 0600)")
         if not comprobar:
-            _escribir(env, texto_env(puerto, url), 0o600)
+            _escribir(env, texto_env(puerto or 8470, url), 0o600)
     s = sistema()
     web = ejecutable()
     if s == "systemd":
@@ -218,7 +304,16 @@ def instalar(puerto: int, url: str, comprobar: bool) -> int:
     if rc:
         print("El servicio no arrancó: mira `boveda servicio estado`.", file=sys.stderr)
         return 1
-    print(f"Hecho. Primer usuario: boveda acceso enlace TU_NOMBRE  ·  web: http://127.0.0.1:{_puerto(env, puerto)}/")
+    p = _puerto(env, puerto or 8470)
+    if not comprobar and not web_responde(p):
+        print(f"El servicio está instalado, pero la web no responde en http://127.0.0.1:{p}/.\n"
+              f"  Lo más común: otro programa usa el puerto {p} (en WSL, también uno de Windows). Mira cuál con\n"
+              f"  `ss -ltnp | grep {p}` (en Windows: `netstat -ano | findstr {p}`) y el error con\n"
+              f"  `boveda servicio estado`. Para usar otro puerto: boveda servicio quitar, cambia BOVEDA_PUERTO\n"
+              f"  en {env} (y BOVEDA_URL si la pusiste) y vuelve a lanzar `boveda servicio instalar`.",
+              file=sys.stderr)
+        return 1
+    print(f"Hecho. Primer usuario: boveda acceso enlace TU_NOMBRE  ·  web: http://127.0.0.1:{p}/")
     return 0
 
 
@@ -259,14 +354,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="boveda servicio", description="La bóveda personal como servicio de tu usuario.")
     sub = ap.add_subparsers(dest="orden", required=True)
     p = sub.add_parser("instalar", help="crea la configuración (si falta) y el servicio, y lo arranca")
-    p.add_argument("--puerto", type=int, default=8470)
+    p.add_argument("--puerto", type=int, default=None, help="por defecto 8470")
     p.add_argument("--url", default="", help="BOVEDA_URL (para las passkeys), p. ej. http://localhost:8470")
     p.add_argument("--comprobar", action="store_true", help="dice qué haría, sin cambiar nada")
     sub.add_parser("quitar", help="para y quita el servicio; deja configuración y datos")
     sub.add_parser("estado", help="el estado del servicio")
     a = ap.parse_args(argv)
     if a.orden == "instalar":
-        if not 1024 <= a.puerto <= 65535:
+        if a.puerto is not None and not 1024 <= a.puerto <= 65535:
             print("boveda servicio: el puerto va de 1024 a 65535", file=sys.stderr)
             return 2
         if a.url:

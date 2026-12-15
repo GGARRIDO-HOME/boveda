@@ -44,7 +44,8 @@ huellas es una ruta.
     BOVEDA_SESION_MIN     minutos sin uso hasta bloquear (15)
     BOVEDA_INTENTOS       fallos de frase por login de Tailscale (o IP) y ventana (5)
     BOVEDA_VENTANA_MIN    ventana del límite de intentos (15)
-    BOVEDA_PIMIENTA       pimienta de las huellas (HOMELAB_PIMIENTA, su nombre de antes de la 0.4, sigue valiendo)
+    BOVEDA_PIMIENTA       pimienta de las huellas (HOMELAB_PIMIENTA, su nombre de antes de la 0.4, sigue valiendo;
+                          en personal, BOVEDA_ESTADO/pimienta-huellas)
     BOVEDA_PIMIENTA, BOVEDA_CERROJO, BOVEDA_DIARIO   se pasan a los hijos
 """
 import ipaddress
@@ -251,7 +252,8 @@ class Config:
             sesion_min=_int("BOVEDA_SESION_MIN", 15),
             intentos=_int("BOVEDA_INTENTOS", 5),
             ventana_min=_int("BOVEDA_VENTANA_MIN", 15),
-            pimienta=_ruta("BOVEDA_PIMIENTA") or _ruta("HOMELAB_PIMIENTA"),     # el nombre de antes de la 0.4
+            pimienta=(_ruta("BOVEDA_PIMIENTA") or _ruta("HOMELAB_PIMIENTA")       # el nombre de antes de la 0.4
+                      or (estado / "pimienta-huellas" if personal else None)),          # 0.5.5: junto a la identidad
             cerrojo=_ruta("BOVEDA_CERROJO"),
             diario=_ruta("BOVEDA_DIARIO"),
             agentes_prohibidos=agentes_prohibidos(os.environ.get("BOVEDA_AGENTES_PROHIBIDOS")),

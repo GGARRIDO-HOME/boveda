@@ -61,7 +61,9 @@
 {% if instalando %}
 <div class="aviso">Instalación en curso. Cuando hayas entrado, sigue en el <a href="/instalar/">asistente de instalación</a>.</div>
 {% endif %}
-{% if solo_lectura %}
+{% if arranque_pendiente %}
+<div class="aviso grave">Todavía no hay bóveda. <a href="{{ url_for('arranque') }}">Créala en Arranque</a>: una frase de al menos 16 caracteres y una clave de rescate que guardas tú.</div>
+{% elif solo_lectura %}
 <div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('salud') }}#motor">Revisar la versión y los datos</a></div>
 {% endif %}
 {% if modo_taller %}

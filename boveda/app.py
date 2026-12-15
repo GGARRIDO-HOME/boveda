@@ -322,7 +322,9 @@ def ficha(nombre: str, seccion: str, e, vault: dict) -> dict:
     return {
         "nombre": nombre, "seccion": seccion, "modo": str(e.get("rotacion") or "—"), "destinos": destinos,
         "servicios": sorted({str(d.get("servicio")) for d in destinos if d.get("servicio")}),
-        "rotado": str(e.get("rotado") or ""), "panel": panel_de(e.get("panel") or e.get("revocar")),
+        # 0.5.5: uno que nunca se ha rotado cambió por última vez al crearlo (antes salía «sin fecha» y contaba
+        # como «hace más de un año»).
+        "rotado": str(e.get("rotado") or e.get("creado") or ""), "panel": panel_de(e.get("panel") or e.get("revocar")),
         "panel_texto": str(e.get("panel") or ""), "revocar": str(e.get("revocar") or ""),
         "nota": str(e.get("nota") or ""), "en_vault": clave in vault.get(seccion, set()),
         "rol": str(e.get("rol") or ""), "herramienta": str(e.get("herramienta") or ""),
@@ -797,6 +799,10 @@ def _aplicar_programa(svc: str, tipo: str) -> None:
 
 def regenerar_huellas() -> str:
     r = motor().huellas_regenerar(g.sesion.clave())
+    if not r.ok and cfg().modo == "personal" and "Falta la pimienta" in r.texto and ARR.crear_pimienta(cfg()):
+        # 0.5.5: una bóveda personal creada con la 0.5.4 o antes no tiene pimienta (el arranque no la creaba). Se
+        # crea aquí, una vez, y se reintenta: el mensaje de antes mandaba a Bitwarden y a una orden de homelab-ops.
+        r = motor().huellas_regenerar(g.sesion.clave())
     return "" if r.ok else f"Las huellas no se regeneraron: {r.texto[:300]}"
 
 
@@ -1167,7 +1173,9 @@ def _registrar(app: Flask) -> None:
                 # Instalando, aún no hay bóveda: el aviso de solo lectura («créala en Arranque») confunde. En su lugar,
                 # base.html dice que se sigue en el asistente (0.4.2, visto en la primera instalación real).
                 "instalando": cfg().instalacion,
-                "solo_lectura": None if cfg().instalacion else solo_lectura_motivo()}
+                "solo_lectura": None if cfg().instalacion else solo_lectura_motivo(),
+                # 0.5.5: sin bóveda, el aviso lleva a Arranque (antes lo nombraba sin enlace y el menú no lo tiene).
+                "arranque_pendiente": not cfg().instalacion and ARR.pendiente(cfg())}
 
     @app.errorhandler(403)
     def e403(_):

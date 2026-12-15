@@ -50,6 +50,11 @@ def servicios_registro() -> dict:
     Sustituye a leer SERVICIOS de vault-ensayo.py y CT_SVC/CT_RUTA del deployer
     con expresiones regulares: esos dos ya no tienen tabla propia, la derivan.
     """
+    # 0.5.5: una bóveda recién creada aún no tiene la sección `despliegues` (sale con el primer programa): sin
+    # programas no hay destinos, como en la configuración del nodo (conectores/operaciones.py). Una sección que está
+    # pero no vale sigue fallando cerrado.
+    if "despliegues" not in (registro._leer(None) or {}):
+        return {}
     return {n: (str(ct), ruta) for n, ct, ruta in registro.servicios_ensayo()}
 
 

@@ -80,8 +80,13 @@ def coherencia(texto: str, rc: int) -> dict:
             fallos = [x.strip() for x in s[len("INCOHERENTE:"):].split(";") if x.strip()]
         elif s.startswith("AVISO"):
             avisos.append(s[len("AVISO"):].strip())
-    return {"ok": rc == 0 and "Las listas cuadran." in texto, "lineas": lineas, "fallos": fallos,
-            "avisos": avisos}
+    ok = rc == 0 and "Las listas cuadran." in texto
+    if not ok and not fallos:
+        # 0.5.5: la herramienta se paró antes de comparar (p. ej. un registro que no vale): sin esto, Salud decía
+        # «Las listas no cuadran» con la lista vacía. La última línea con texto es el motivo.
+        ultima = next((re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in reversed(texto.splitlines()) if l.strip()), "")
+        fallos = [ultima or f"la comprobación terminó con el código {rc} sin decir por qué"]
+    return {"ok": ok, "lineas": lineas, "fallos": fallos, "avisos": avisos}
 
 
 def estado_cli(texto: str, rc: int) -> dict:

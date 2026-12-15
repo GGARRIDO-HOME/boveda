@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import secrets
 import shutil
 import threading
 
@@ -130,7 +131,26 @@ def crear(config, frase: str, repetida: str) -> str:
         # Lo que se creó, fuera: la identidad también (así el asistente empieza igual la próxima vez).
         config.identidad.unlink(missing_ok=True)
         raise
+    if config.modo == "personal":
+        crear_pimienta(config)
     return rescate
+
+
+def crear_pimienta(config) -> bool:
+    """0.5.5: la pimienta de las huellas en modo personal, si falta. En producción la crea el asistente de instalación
+    (pasos_recuperacion, paso «pimienta»); en personal no hay asistente, y sin pimienta Salud salía en rojo nada más
+    crear la bóveda. Una que ya existe no se toca: cambiarla obliga a regenerar las huellas. NUNCA se enseña.
+    -> True si se creó."""
+    from .motor import huellas as H
+    ruta = config.pimienta or H.ruta_pimienta()
+    ruta.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w") as f:
+        f.write(secrets.token_hex(32) + "\n")
+    return True
 
 
 def anclar_recien_creada(motor, config) -> bool:
