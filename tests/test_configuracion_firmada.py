@@ -153,6 +153,39 @@ def test_ruta_de_hermano_con_prefijo_parecido_se_rechaza(nodo):
     assert "fuera de los límites" in err
 
 
+def cfg_compose(n, serie: int, directorio: str, ficheros=None):
+    c = json.loads(cfg_nueva(n, serie))
+    c["cts"]["201"]["directorios_compose"] = [directorio]
+    if ficheros is not None:
+        c["cts"]["201"]["ficheros"] = ficheros
+    return texto(c)
+
+
+def test_compose_que_es_la_propia_raiz_se_acepta(nodo):
+    """0.5.6: `/root/n8n-docker` es raíz (`/root` no puede serlo) y a la vez la carpeta del compose."""
+    rc, _, err = enviar(nodo, cfg_compose(nodo, 5, str(nodo["tmp"] / "r")))
+    assert rc == of.OK, err
+
+
+def test_compose_de_un_hermano_de_la_raiz_se_rechaza(nodo):
+    rc, _, err = enviar(nodo, cfg_compose(nodo, 5, str(nodo["tmp"] / "r2")))
+    assert rc == of.CONFIG_MALA
+    assert "fuera de los límites" in err
+
+
+def test_compose_padre_de_la_raiz_se_rechaza(nodo):
+    rc, _, err = enviar(nodo, cfg_compose(nodo, 5, str(nodo["tmp"])))
+    assert rc == of.CONFIG_MALA
+    assert "fuera de los límites" in err
+
+
+def test_un_fichero_que_es_la_propia_raiz_se_rechaza(nodo):
+    """Lo de «igual a la raíz» vale solo para el compose: un fichero tiene que colgar de ella."""
+    rc, _, err = enviar(nodo, cfg_compose(nodo, 5, str(nodo["tmp"] / "r/app"), {str(nodo["tmp"] / "r"): "0600"}))
+    assert rc == of.CONFIG_MALA
+    assert "fuera de los límites" in err
+
+
 def test_registro_fuera_de_los_limites_se_rechaza(nodo):
     """Un registro fuera de la raíz sería «añadir a cualquier fichero» como root: no se admite."""
     c = json.loads(cfg_nueva(nodo, 5))

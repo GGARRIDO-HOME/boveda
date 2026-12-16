@@ -820,8 +820,10 @@ def comprobar_limites(c, l):
     comprueban por su forma (raíz y `..`), no por su contenido."""
     raices, raices_nodo = l["raices"], l.get("raices_nodo", [])
 
-    def dentro(ruta: str, donde: str) -> None:
-        if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") for r in raices):
+    def dentro(ruta: str, donde: str, *, igual: bool = False) -> None:
+        # `igual`: una carpeta de compose puede ser la propia raíz (0.5.6: `/root/n8n-docker`, porque `/root` entero no
+        # puede ser raíz). Un fichero, nunca: tiene que colgar de ella.
+        if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") or (igual and ruta == r) for r in raices):
             raise ConfiguracionNoValida(f"fuera de los límites del nodo: {donde} ({ruta!r})")
         if bloqueada(ruta, nodo=False):
             raise ConfiguracionNoValida(f"ruta bloqueada: {donde} ({ruta!r})")
@@ -841,7 +843,7 @@ def comprobar_limites(c, l):
         for ruta in e.get("ficheros", {}):
             dentro(ruta, f"CT {ct}")
         for d in e.get("directorios_compose", []):
-            dentro(d, f"CT {ct}, directorio")
+            dentro(d, f"CT {ct}, directorio", igual=True)
         for cont, f in e.get("contenedores", {}).items():
             for ruta in f:
                 dentro(ruta, f"CT {ct}, contenedor {cont}")

@@ -16,7 +16,7 @@ MUTANTES = [
      '        if not guest_en_limites(l, ct):', "        if False:",
      f"{T}::test_ct_fuera_de_los_limites_se_rechaza"),
     ("E4: la raíz se compara por cadena, no por directorio", "boveda/conectores/orden_forzada.py",
-     'if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") for r in raices):', 'if not ruta_ok(ruta) or not any(ruta.startswith(r) for r in raices):',
+     'if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") or (igual and ruta == r) for r in raices):', 'if not ruta_ok(ruta) or not any(ruta.startswith(r) or (igual and ruta == r) for r in raices):',
      f"{T}::test_ruta_de_hermano_con_prefijo_parecido_se_rechaza"),
     ("E5: un enlace que sale de la raíz no se resuelve", "boveda/conectores/orden_forzada.py",
      "        real = os.path.realpath(ruta)", "        real = ruta",
@@ -24,11 +24,11 @@ MUTANTES = [
     ("E6: `..` y rutas relativas admitidas (ambas capas)", "boveda/conectores/orden_forzada.py",
      (
          "    if not ruta_ok(ruta) or not isinstance(modo, str) or not MODO_CFG.fullmatch(modo):",
-         '        if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") for r in raices):',
+         '        if not ruta_ok(ruta) or not any(ruta.startswith(r + "/") or (igual and ruta == r) for r in raices):',
      ),
      (
          "    if not isinstance(modo, str) or not MODO_CFG.fullmatch(modo):",
-         '        if not any(ruta.startswith(r + "/") for r in raices):',
+         '        if not any(ruta.startswith(r + "/") or (igual and ruta == r) for r in raices):',
      ),
      f"{T}::test_ruta_con_dotdot_o_barras_dobles_se_rechaza {T}::test_ruta_relativa_se_rechaza"),
     ("E7: el registro no se limita a los límites (escritura arbitraria como root)", "boveda/conectores/orden_forzada.py",

@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.5.6
+Seguridad: no
+
+Lo que sacó la primera entrega real a n5 con el registro de homelab-ops (2026-12-16). **Cambia la orden del nodo:**
+hay que volver a instalarla en cada nodo (`instalar_nodo.py`).
+
+- **Una carpeta de compose puede ser la propia raíz de los límites.** n5 tiene servicios con su compose en `/root`
+  (`/root/n8n-docker` en el CT 110). `/root` entero no puede ser raíz, y la raíz `/root/n8n-docker` no admitía su
+  propia carpeta, porque todo tenía que colgar de una raíz. Así, la configuración firmada del nodo, que lleva todos sus
+  CT, se rechazaba entera, y ninguna entrega a ese nodo funcionaba. Ahora el compose puede ser la raíz misma. Un
+  fichero sigue teniendo que colgar de ella, y una carpeta hermana o padre sigue fuera.
+
 ## 0.5.5
 Seguridad: no
 

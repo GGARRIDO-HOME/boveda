@@ -265,7 +265,9 @@ Una raíz de límites que cae en la lista negra se niega al instalar. Los direct
 
 **Límites duros.** El CT tiene que estar en `cts`. Cada ruta (`ficheros`, `directorios_compose`, rutas de
 contenedores, `nodo_ficheros`, `postfix_mapa`, `registro`, `cerrojo`) empieza por una de las `raices` seguida de
-`/`, y no lleva `..`, `//` ni es relativa. En las rutas que el nodo ve, la ruta RESUELTA también tiene que quedar
+`/`, y no lleva `..`, `//` ni es relativa. Desde la 0.5.6, una carpeta de `directorios_compose` puede ser también
+la raíz misma: `/root` no puede ser raíz, así que un compose en `/root/n8n-docker` necesita la raíz `/root/n8n-docker`.
+Un fichero sigue teniendo que colgar de una raíz. En las rutas que el nodo ve, la ruta RESUELTA también tiene que quedar
 dentro de una raíz: un enlace que sale de ella no pasa. `ruta_binarios` solo puede apuntar a directorios del
 sistema. `registro` va dentro de los límites: si no, sería un «añadir a cualquier fichero» como root.
 
