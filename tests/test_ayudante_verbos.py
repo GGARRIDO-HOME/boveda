@@ -185,6 +185,7 @@ def test_estado_resume_sin_valores(m):
         "instalada": False, "codigo_vigente": False, "boveda": "active",
         "tailscale": {"backend": "Running", "dns": DNS, "serve": True, "funnel": False,
                       "backend_state": "Running", "dns_name": DNS},
+        "frente": {"modo": "tailscale", "fallos": []},
         "version": {"etiqueta": "v0.2.1", "actual": "v0.2.1", "verificada": False},
     }
     assert LOGINS not in json.dumps(resultado)

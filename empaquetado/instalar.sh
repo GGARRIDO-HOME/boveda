@@ -23,6 +23,12 @@
 #   --tailscale                producción: instala Tailscale (repositorio oficial), lo aprueba (enlace, 10 min), pone
 #                              `tailscale serve` hacia la web, comprueba que no hay funnel y escribe BOVEDA_URL
 #   --hostname NOMBRE          con --tailscale: el nombre del equipo en Tailscale (boveda)
+#   --frente tailscale|proxy|local
+#                              producción (0.7.0): qué hay delante de la web. tailscale = --tailscale. proxy = un proxy
+#                              HTTPS tuyo (Caddy, nginx…) hacia http://127.0.0.1:8470, con --url https://NOMBRE.
+#                              local = solo esta máquina o un túnel ssh (http://localhost:8470). Con proxy y local, la
+#                              puerta es usuario y contraseña (BOVEDA_ACCESO=clave) y Tailscale no hace falta
+#   --url URL                  con --frente proxy: la dirección https://NOMBRE con la que abrirás la web
 #   --usuario-web NOMBRE       producción, primera vez: crea tu usuario de la web y da su enlace (sin esto, lo pregunta
 #                              al final si hay terminal)
 #   --detalle                  enseña también el detalle técnico (qué no cambia, rutas). Por defecto, en producción
@@ -61,6 +67,8 @@ DESINSTALAR=0
 REPO_ENTRADA=""
 PAQUETES=""
 TAILSCALE=0
+FRENTE=""
+URL_FRENTE=""
 TS_HOST=boveda
 DETALLE=0
 USUARIO_WEB=""
@@ -84,6 +92,8 @@ while [ $# -gt 0 ]; do
     --motor) MOTOR="${2:-}"; shift 2 ;;
     --arrancar) ARRANCAR=1; shift ;;
     --tailscale) TAILSCALE=1; shift ;;
+    --frente) FRENTE="${2:-}"; shift 2 ;;
+    --url) URL_FRENTE="${2:-}"; shift 2 ;;
     --detalle) DETALLE=1; shift ;;
     --usuario-web) USUARIO_WEB="${2:-}"; shift 2 ;;
     --usuario-web=*) USUARIO_WEB="${1#--usuario-web=}"; shift ;;
@@ -93,7 +103,7 @@ while [ $# -gt 0 ]; do
     --sin-red) SIN_RED=1; shift ;;
     --comprobar) COMPROBAR=1; shift ;;
     --desinstalar) DESINSTALAR=1; shift ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
     *) fallo "opción desconocida: $1" ;;
   esac
 done
@@ -107,6 +117,26 @@ if [ "$MODO" = produccion ] && [ "$PERMITIR_SIN_FIRMA" = 1 ]; then fallo "--perm
 if [ "$TAILSCALE" = 1 ]; then
   [ "$MODO" = produccion ] || fallo "--tailscale solo vale en producción"
   [ -z "$REPO_ENTRADA" ] || fallo "--tailscale no va con --origen: es para la consola, no para el ayudante"
+fi
+# 0.7.0: --frente. La forma de --url es la de boveda/frente.py (url_valida): https con nombre, sin ruta ni IP.
+case "$FRENTE" in
+  "") if [ "$TAILSCALE" = 1 ]; then FRENTE=tailscale; fi ;;
+  tailscale) TAILSCALE=1 ;;
+  proxy|local) [ "$TAILSCALE" = 0 ] || fallo "--tailscale es --frente tailscale: no va con --frente $FRENTE" ;;
+  *) fallo "--frente tiene que ser tailscale, proxy o local" ;;
+esac
+if [ -n "$FRENTE" ] && [ "$MODO" != produccion ]; then fallo "--frente solo vale en producción"; fi
+if [ -n "$FRENTE" ] && [ -n "$REPO_ENTRADA" ]; then fallo "--frente no va con --origen: es para la consola"; fi
+if [ "$FRENTE" = proxy ]; then
+  if ! [[ "$URL_FRENTE" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] \
+     || [[ "$URL_FRENTE" =~ ^https://[0-9.]+(:[0-9]+)?$ ]]; then
+    fallo "--frente proxy pide --url https://NOMBRE (sin ruta ni IP): la dirección con la que abrirás la web"
+  fi
+elif [ "$FRENTE" = local ]; then
+  URL_FRENTE="${URL_FRENTE:-http://localhost:8470}"
+  [[ "$URL_FRENTE" =~ ^http://localhost(:[0-9]{1,5})?$ ]] || fallo "--frente local: --url tiene que ser http://localhost:PUERTO"
+elif [ -n "$URL_FRENTE" ]; then
+  fallo "--url solo va con --frente proxy o local (con Tailscale la pone el propio Tailscale)"
 fi
 [[ "$TS_HOST" =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fallo "--hostname: solo minúsculas, cifras y guiones"
 # Salida (0.4.2): quien instala a mano en producción ve solo los pasos y un resumen. El detalle técnico (qué no
@@ -512,6 +542,23 @@ else
   fi
 fi
 
+# ── Delante de la web (0.7.0, --frente proxy|local): BOVEDA_FRENTE, BOVEDA_URL y la puerta de usuario y contraseña ──
+# Se escribe aunque boveda.env ya exista: lo ha pedido quien instala. Cada variable se quita y se pone una vez.
+poner_env() {
+  sed -i "/^$1=/d" "$ENVF" || fallo "no pude escribir $1 en $ENVF"
+  printf '%s=%s\n' "$1" "$2" >> "$ENVF" || fallo "no pude escribir $1 en $ENVF"
+}
+if [ "$FRENTE" = proxy ] || [ "$FRENTE" = local ]; then
+  if [ "$COMPROBAR" = 1 ]; then
+    echo "haría: BOVEDA_FRENTE=$FRENTE, BOVEDA_URL=$URL_FRENTE y BOVEDA_ACCESO=clave en $ENVF"
+  else
+    poner_env BOVEDA_FRENTE "$FRENTE"
+    poner_env BOVEDA_URL "$URL_FRENTE"
+    poner_env BOVEDA_ACCESO clave
+    detalle "Delante de la web: $FRENTE ($URL_FRENTE), con usuario y contraseña."
+  fi
+fi
+
 # ── El repo de datos (0.4): la carpeta de BOVEDA_DATOS y el permiso de escribirla ─────────────────────────────
 # La web corre con ProtectSystem=strict: sin esto, «Datos» del asistente acaba en «Read-only file system» (ensayo del
 # 24-11). La carpeta se crea vacía y de `boveda` solo si no existe (un clon que ya esté ahí no se toca), y entra en
@@ -848,8 +895,14 @@ else
   echo
   echo "✔ Bóveda $V instalada (firma comprobada)."
   if [ -n "$TS_DNS" ]; then echo "✔ Tailscale: https://$TS_DNS, solo dentro de tu red (sin funnel)."; fi
+  if [ "$FRENTE" = proxy ]; then
+    echo "✔ Detrás de tu proxy: $URL_FRENTE. El proxy tiene que mandar ese nombre, con HTTPS, a http://127.0.0.1:8470"
+    echo "  (ejemplos de Caddy y nginx en docs/ACCESO.md)."
+  elif [ "$FRENTE" = local ]; then
+    echo "✔ Solo local: $URL_FRENTE (desde otro equipo: ssh -L 8470:127.0.0.1:8470 esta-maquina)."
+  fi
   if [ ! -e "$ETC/instalada" ]; then
-    WEB="https://${TS_DNS:-<este equipo>.<tu red>.ts.net}"
+    WEB="${URL_FRENTE:-https://${TS_DNS:-<este equipo>.<tu red>.ts.net}}"
     CONSOLA="$PREFIJO/usr/local/bin/boveda-ayudante"
     ENLACE=""
     # Sin ningún usuario con contraseña (ninguno, o solo pendientes de una vez anterior), se crea o se renueva el enlace.

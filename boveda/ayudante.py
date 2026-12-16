@@ -38,6 +38,7 @@ import time
 from dataclasses import dataclass
 
 from . import ayudante_protocolo as P
+from . import frente as FR
 from . import funnel as F
 
 ETC = pathlib.Path("/etc/boveda")
@@ -504,8 +505,25 @@ class Ayudante:
             "codigo_vigente": self._codigo_vigente(),
             "boveda": self._estado_unidad(UNIDAD_WEB),
             "tailscale": self._tailscale_resumen(),
+            "frente": self._frente(),
             "version": self._version_actual(),
         }
+
+    def _frente(self) -> dict:
+        """0.7.0: cómo se llega a la web (boveda/frente.py) y lo que le falta. Con Tailscale, su serve y su funnel; sin
+        él (proxy o local), Tailscale no es obligatorio: si no está o no contesta, no cuenta. Falla cerrado en lo que
+        importa: con «tailscale», lo que no se sabe es «sin serve» y «con funnel»."""
+        env = self._leer_env()
+        modo = FR.modo(env.get("BOVEDA_FRENTE"))
+        serve = funnel = None
+        try:
+            serve, funnel = self._estado_serve()
+        except ErrorVerbo:
+            if modo == "tailscale":
+                serve, funnel = False, True
+        return {"modo": modo,
+                "fallos": FR.fallos(modo, url=env.get("BOVEDA_URL", "").strip().rstrip("/"),
+                                    acceso=FR.acceso_de(env), serve=serve, funnel=funnel)}
 
     def _estado_unidad(self, nombre: str) -> str:
         try:
@@ -637,11 +655,17 @@ class Ayudante:
         if not identidad.is_file():
             raise ErrorVerbo("falta la identidad de la bóveda: créala en el asistente antes de terminar")
         self._exigir_quien_entra(env)
-        serve, funnel = self._estado_serve()
-        if not serve:
-            raise ErrorVerbo("tailscale serve no manda el 443 a la web (127.0.0.1:8470)")
-        if funnel:
-            raise ErrorVerbo("tailscale tiene funnel activo: no se marca como instalada")
+        if FR.modo(env.get("BOVEDA_FRENTE")) == "tailscale":
+            serve, funnel = self._estado_serve()
+            if not serve:
+                raise ErrorVerbo("tailscale serve no manda el 443 a la web (127.0.0.1:8470)")
+            if funnel:
+                raise ErrorVerbo("tailscale tiene funnel activo: no se marca como instalada")
+        else:
+            # 0.7.0: detrás de un proxy propio o solo en local, Tailscale no hace falta (boveda/frente.py).
+            fallos = self._frente()["fallos"]
+            if fallos:
+                raise ErrorVerbo("no se marca como instalada: " + "; ".join(fallos))
         try:
             fd = os.open(self.r.marca, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:

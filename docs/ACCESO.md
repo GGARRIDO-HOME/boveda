@@ -58,14 +58,66 @@ La cookie `boveda_acceso` lleva `HttpOnly`, `SameSite=Strict`, `Secure` (salvo c
 `Max-Age` de `BOVEDA_ACCESO_DIAS` (30 días). Los intentos fallidos se limitan por usuario y por origen, con
 `BOVEDA_INTENTOS` y `BOVEDA_VENTANA_MIN`.
 
+## Qué hay delante de la web (0.7.0)
+
+La web solo escucha en `127.0.0.1:8470`. `BOVEDA_FRENTE`, en `boveda.env`, dice qué la publica:
+
+| `BOVEDA_FRENTE` | Qué hay delante | `BOVEDA_URL` | Puerta |
+|---|---|---|---|
+| `tailscale` (o nada) | `tailscale serve`, nunca funnel | `https://equipo.tu-red.ts.net` (la pone el instalador) | `clave` o `tailscale` |
+| `proxy` | Tu proxy HTTPS (Caddy, nginx, Traefik…) en **esta misma máquina** | `https://nombre` | Solo `clave` |
+| `local` | Nada: el navegador de esta máquina o un túnel SSH | `http://localhost:8470` | Solo `clave` |
+
+Con `proxy` y `local` la web **no arranca** con `BOVEDA_ACCESO=tailscale`, ni con `BOVEDA_LOGINS` sin
+`BOVEDA_ACCESO=clave`: detrás de un proxy que da a Internet, la cabecera `Tailscale-User-Login` la puede mandar
+cualquiera. Tampoco arranca si `BOVEDA_URL` no tiene la forma de la tabla. El criterio está en `boveda/frente.py`, y lo
+usan la web al arrancar y el ayudante al terminar la instalación.
+
+El instalador lo deja escrito:
+
+```bash
+sudo ./empaquetado/instalar.sh --version vX.Y.Z --firmantes allowed_signers --frente proxy --url https://boveda.ejemplo.org
+sudo ./empaquetado/instalar.sh --version vX.Y.Z --firmantes allowed_signers --frente local
+```
+
+**Caddy** (pide y renueva el certificado solo):
+
+```
+boveda.ejemplo.org {
+    reverse_proxy 127.0.0.1:8470
+}
+```
+
+**nginx** (con un certificado que ya tengas, por ejemplo de certbot):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name boveda.ejemplo.org;
+    ssl_certificate     /etc/letsencrypt/live/boveda.ejemplo.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/boveda.ejemplo.org/privkey.pem;
+    client_max_body_size 2m;
+    location / {
+        proxy_pass http://127.0.0.1:8470;
+        proxy_set_header Host $host;
+    }
+}
+```
+
+Si la bóveda queda en Internet, la contraseña es lo único que separa la web del mundo: usa una larga, añade una
+passkey y considera limitar el acceso por IP en el proxy. Recuerda que la frase de la identidad sigue siendo la única
+que descifra.
+
+**Solo local, desde otro equipo:** `ssh -L 8470:127.0.0.1:8470 usuario@servidor` y abre `http://localhost:8470`.
+
 ## Límites
 
 - **La web sigue escuchando solo en loopback.** Delante tiene que ir algo que ponga HTTPS: `tailscale serve`, un proxy
   inverso o un túnel SSH (`ssh -L 8470:127.0.0.1:8470`, con `BOVEDA_URL=http://localhost:8470`).
 - **Detrás de un proxy, todas las peticiones llegan desde 127.0.0.1**, así que el límite por origen es uno solo para
   todos. El límite por usuario sigue siendo el que protege cada cuenta.
-- **El asistente `/instalar` de producción** (CT con ayudante root) sigue pidiendo `tailscale serve` en sus
-  comprobaciones. Sin Tailscale ni root, usa el modo personal ([`PERSONAL.md`](PERSONAL.md)).
+- **El asistente `/instalar` de producción** comprueba lo que hay delante según `BOVEDA_FRENTE` (abajo). Sin root,
+  usa el modo personal ([`PERSONAL.md`](PERSONAL.md)).
 - **En producción**, el usuario de la web (`boveda`) no puede leer `/etc/boveda/boveda.env`, y `boveda` no está en
   el PATH de root. Las órdenes de esta página se lanzan como root con `boveda-ayudante acceso …` (por ejemplo
   `boveda-ayudante acceso enlace ana`), que las ejecuta como `boveda` con las variables de ese fichero.

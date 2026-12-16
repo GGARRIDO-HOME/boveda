@@ -141,7 +141,7 @@ def main() -> int:
                 if n in presentes or any(x.startswith(n + "__") for x in presentes):
                     continue
                 # Los que necesitan la clave 'infra' NO se pueden capturar desde
-                # la VM 111: esa clave vive solo en Bitwarden, y es a proposito.
+                # la bóveda: esa clave vive fuera de la instalación, y es a propósito.
                 # Que falten aqui no es incoherencia, es la segmentacion
                 # funcionando. Se informan, pero no hacen fallar.
                 (esperando_clave if ent.get("requiere_clave_infra") else sin_capturar).append((sec, n))

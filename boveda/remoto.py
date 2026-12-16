@@ -23,11 +23,14 @@ todo va por los programas `git`, `ssh`, `ssh-keygen` y `ssh-keyscan`.
 """
 from __future__ import annotations
 
+import errno
 import os
 import pathlib
+import pwd
 import re
 import shlex
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 
 
@@ -319,6 +322,10 @@ def conectar(cfg, raiz, texto_url: str, huella: str = "") -> Resultado:
         fijar_servidor(cfg, url, huella)
     elif not (pathlib.Path(url.texto) / "HEAD").exists() and not (pathlib.Path(url.texto) / ".git").exists():
         return Resultado(False, f"En {url.texto} no hay un repo git. Créalo con: git init --bare {url.texto}")
+    else:
+        motivo = _no_escribible(pathlib.Path(url.texto))
+        if motivo:
+            return Resultado(False, motivo)
     orden = "set-url" if url_actual(cfg, raiz) else "add"
     r = _git(cfg, raiz, "remote", orden, NOMBRE, url.texto, tiempo=15)
     if r.returncode != 0:
@@ -327,6 +334,29 @@ def conectar(cfg, raiz, texto_url: str, huella: str = "") -> Resultado:
     if not p.ok:
         return Resultado(False, "Remoto guardado, pero todavía no entro: " + p.texto, p.datos)
     return Resultado(True, "Remoto guardado y comprobado. " + p.texto, p.datos)
+
+
+def _no_escribible(ruta: pathlib.Path) -> str:
+    """0.7.0: una carpeta local tiene que admitir escritura de verdad, no solo existir. En producción la web corre con
+    `ProtectSystem=strict` y solo escribe en su estado y en sus datos: sin esto, «Conectar» decía que sí y «Subir»
+    fallaba con un error de git (visto en el ensayo de la 0.7.0). Prueba a crear un fichero en `objects/` y lo borra."""
+    objetos = ruta / "objects" if (ruta / "objects").is_dir() else ruta / ".git" / "objects"
+    try:
+        fd, nombre = tempfile.mkstemp(prefix=".boveda-prueba-", dir=objetos)
+        os.close(fd)
+        os.unlink(nombre)
+        return ""
+    except OSError as e:
+        if e.errno == errno.EROFS:
+            return (f"La bóveda no puede escribir en {ruta}: el servicio solo escribe en sus propias carpetas. Para "
+                    f"permitirlo, como root: crea /etc/systemd/system/boveda.service.d/copia.conf con las líneas "
+                    f"«[Service]» y «ReadWritePaths={ruta}», y luego systemctl daemon-reload y systemctl restart boveda.")
+        try:
+            usuario = pwd.getpwuid(os.getuid()).pw_name
+        except KeyError:
+            usuario = str(os.getuid())
+        return (f"La bóveda no puede escribir en {ruta}: tiene que ser del usuario de la bóveda "
+                f"(chown -R {usuario} {ruta}).")
 
 
 def probar(cfg, raiz) -> Resultado:

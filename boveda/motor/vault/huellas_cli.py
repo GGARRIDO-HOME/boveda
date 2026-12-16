@@ -12,7 +12,7 @@ de la VM 111 (D10, opción 3) mientras `colados.py` y la verificación necesiten
 descifrar. Con este fichero buscan por huella HMAC, sin valores. El detalle, en
 `ops/lib/huellas.py` (sección «Sin la clave»).
 
-    python3 ops/vault-huellas.py --crear-pimienta   # una vez por máquina nueva; luego a Bitwarden
+    python3 ops/vault-huellas.py --crear-pimienta   # una vez por máquina nueva; luego guárdala fuera
     python3 ops/vault-huellas.py --regenerar        # tras cambiar el vault (necesita la clave)
     python3 ops/vault-huellas.py --comprobar        # ¿está al día? (sin clave)
     python3 ops/vault-huellas.py --comprobar-indice # pre-commit: ¿van juntos vault y huellas?
@@ -43,14 +43,14 @@ def crear_pimienta() -> int:
     fd = os.open(_pimienta(), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(secrets.token_hex(32) + "\n")
-    print(f"Creada {_pimienta()} (0600). Guárdala en Bitwarden como «pimienta de huellas de la instalación».")
+    print(f"Creada {_pimienta()} (0600). Guarda una copia fuera de esta máquina (un gestor de contraseñas) como «pimienta de huellas de la instalación».")
     return 0
 
 
 def regenerar() -> int:
     pimienta = huellas.cargar_pimienta()
     if not pimienta:
-        print(f"Falta la pimienta ({_pimienta()}): --crear-pimienta o tráela de Bitwarden.")
+        print(f"Falta la pimienta ({_pimienta()}): --crear-pimienta o tráela de tu copia.")
         return 1
     previo = None
     if _d().huellas.exists():

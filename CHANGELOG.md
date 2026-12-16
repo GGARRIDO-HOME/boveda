@@ -1,5 +1,36 @@
 # Cambios
 
+## 0.7.0
+Seguridad: no
+
+Primera parte de la 0.7 (`docs/DISENO-0.7.md`): **la bóveda se instala en cualquier servidor sin Tailscale** y deja de
+llevar dentro nada de quien la escribió. Incluye la 0.6.0.
+
+- **Qué hay delante de la web: `BOVEDA_FRENTE`** (`boveda/frente.py`, `docs/ACCESO.md`). `tailscale` (lo de siempre,
+  y lo que vale si no se dice nada), `proxy` (tu proxy HTTPS en la misma máquina: Caddy, nginx, Traefik…, con
+  `BOVEDA_URL=https://nombre`) o `local` (`http://localhost:8470`, o un túnel SSH). El asistente y el ayudante ya no
+  exigen `tailscale serve` con proxy o local; con Tailscale, todo sigue igual.
+- **Con proxy y local, la puerta es usuario y contraseña** (passkeys opcionales). La web no arranca, y el ayudante no
+  marca la instalación, con `BOVEDA_ACCESO=tailscale` o con `BOVEDA_LOGINS` sin `BOVEDA_ACCESO=clave`: detrás de un
+  proxy que da a Internet, la cabecera de Tailscale la puede poner cualquiera.
+- **`instalar.sh --frente proxy --url https://NOMBRE`** y **`--frente local`** lo dejan escrito en `boveda.env`.
+  `--tailscale` es `--frente tailscale`. Ejemplos de Caddy y nginx en `docs/ACCESO.md`.
+- **El firmante de las versiones ya no va en el código.** El bloque que se pega en un nodo Proxmox lleva el firmante
+  que el instalador fijó en `/etc/boveda/allowed_signers` (de root, solo lectura para la web), todas sus líneas si hay
+  varias. Quien publica su propia versión firma con su clave. Sin ese fichero, o con una línea rara, no hay bloque.
+- Los mensajes ya no mandan a `ops/instalar-motor.sh` ni a Bitwarden.
+- **Copia remota en una carpeta local: «Conectar» comprueba que se puede escribir** (ensayo real de la 0.7.0). El
+  servicio solo escribe en sus carpetas (`ProtectSystem=strict`): «Conectar» decía que sí y «Subir» fallaba con
+  «unable to create temporary object directory». Ahora no se guarda el remoto y se dice cómo permitirlo
+  (`ReadWritePaths` en un drop-in de `boveda.service`, o el dueño de la carpeta).
+- `tests/mutantes.py`: la comprobación final («Restaurado») va por tandas. De golpe, en un proceso, el sistema la
+  mataba por memoria y decía «NO PASAN» sin que fallara ninguna prueba.
+
+**En una instalación existente.** Nada cambia: sin `BOVEDA_FRENTE` es Tailscale. Para pasar a un proxy propio: pon
+`BOVEDA_FRENTE=proxy`, `BOVEDA_URL=https://nombre` y `BOVEDA_ACCESO=clave` en `/etc/boveda/boveda.env` (o repite
+`instalar.sh` con `--frente proxy --url …`), crea tu usuario si no lo tienes (`boveda-ayudante acceso enlace NOMBRE`)
+y reinicia `boveda.service`.
+
 ## 0.6.0
 Seguridad: no
 

@@ -26,6 +26,8 @@ OTRA = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(r
 
 # ── lo guardado ─────────────────────────────────────────────────────────────────────────────────────
 
+FIRMANTES_PUBLICADOS = pathlib.Path(__file__).resolve().parent.parent / "empaquetado/allowed_signers"
+
 def test_guardar_cargar_y_quitar(tmp_path):
     NC.guardar(tmp_path, "nodo5", "192.0.2.10", 22, "ssh-ed25519", ED)
     NC.guardar(tmp_path, "pve", "192.0.2.11", 2222, "ssh-ed25519", OTRA)
@@ -92,26 +94,47 @@ def test_escanear_sin_respuesta_lo_dice(tmp_path):
 
 
 def test_la_orden_del_nodo_lleva_el_ct_y_la_huella_al_final():
-    b = NC.orden_para_el_nodo("140")
+    b = NC.orden_para_el_nodo("140", FIRMANTES_PUBLICADOS)
     assert b.startswith("CT=140\n") and "verify-tag" in b and "--solo-nodo" in b
     assert b.splitlines()[-1] == "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
     for malo in ("14", "140; rm -rf /", "abc", ""):
         with pytest.raises(NC.ErrorNodos):
-            NC.orden_para_el_nodo(malo)
+            NC.orden_para_el_nodo(malo, FIRMANTES_PUBLICADOS)
 
 
 def test_el_bloque_fija_el_firmante_y_no_lo_lee_del_clon():
-    raiz = pathlib.Path(__file__).resolve().parent.parent
-    assert NC.FIRMANTE_VERSIONES == (raiz / "empaquetado/allowed_signers").read_text().strip()
-    b = NC.orden_para_el_nodo("140")
-    assert f"echo '{NC.FIRMANTE_VERSIONES}' > \"$T/firmantes\"" in b
+    linea = FIRMANTES_PUBLICADOS.read_text().strip()
+    b = NC.orden_para_el_nodo("140", FIRMANTES_PUBLICADOS)
+    assert f"printf '%s\\n' '{linea}' > \"$T/firmantes\"" in b
     assert "empaquetado/allowed_signers" not in b, "el firmante del clon lo pondría quien prepara el bundle"
     assert b.index("firmantes") < b.index("verify-tag") < b.index("arranque-proxmox.sh")
 
 
+def test_el_bloque_lleva_el_firmante_fijado_en_esta_instalacion(tmp_path):
+    """0.7.0: quien publica su propia versión firma con su clave; el bloque lleva la del fichero fijado, no una del
+    código. Con varias (rotación), todas."""
+    f = tmp_path / "allowed_signers"
+    otra = 'yo@ejemplo.org namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtraClaveDePruebaQueNoEsLaDelAutor0'
+    f.write_text("# comentario\n" + otra + "\n" + FIRMANTES_PUBLICADOS.read_text())
+    b = NC.orden_para_el_nodo("140", f)
+    assert f"'{otra}' '{FIRMANTES_PUBLICADOS.read_text().strip()}' > \"$T/firmantes\"" in b
+
+
+@pytest.mark.parametrize("contenido", ["", "# solo comentario\n", "x namespaces=\"git\" ssh-ed25519 AAAA'; rm -rf / #\n",
+                                       'x namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtraClave\'x\n',
+                                       'x namespaces="git,file" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtraClaveDePrueba\n'])
+def test_un_firmante_raro_no_da_bloque(tmp_path, contenido):
+    f = tmp_path / "allowed_signers"
+    f.write_text(contenido)
+    with pytest.raises(NC.ErrorNodos):
+        NC.orden_para_el_nodo("140", f)
+    with pytest.raises(NC.ErrorNodos):
+        NC.orden_para_el_nodo("140", tmp_path / "no-existe")
+
+
 def test_la_orden_del_nodo_es_la_de_la_guia():
     guia = (pathlib.Path(__file__).resolve().parent.parent / "docs/instalar/proxmox.md").read_text()
-    for linea in NC.orden_para_el_nodo("140").splitlines()[1:-1]:
+    for linea in NC.orden_para_el_nodo("140", FIRMANTES_PUBLICADOS).splitlines()[1:-1]:
         assert linea.strip() in guia, linea
 
 
@@ -267,7 +290,13 @@ def test_la_pagina_pide_desbloquear(nav):
     assert "Prepara el nodo" not in r.get_data(as_text=True)
 
 
-def test_la_pagina_enseña_la_orden_con_el_ct(abierto):
+def test_la_pagina_enseña_la_orden_con_el_ct(abierto, monkeypatch):
+    import dataclasses
+    from boveda import app as APP
+    sin_fijar = abierto.get("/nodos?ct=140").get_data(as_text=True)
+    assert "CT=140" not in sin_fijar and "firmante" in sin_fijar, "sin firmante fijado no hay bloque (0.7.0)"
+    original = APP.cfg
+    monkeypatch.setattr(APP, "cfg", lambda: dataclasses.replace(original(), firmantes=FIRMANTES_PUBLICADOS))
     html = abierto.get("/nodos?ct=140").get_data(as_text=True)
     assert "CT=140" in html and "--solo-nodo" in html and "Ningún nodo todavía" in html
     assert 'href="/nodos"' in abierto.get("/salud").get_data(as_text=True), "el menú lleva a Nodos"

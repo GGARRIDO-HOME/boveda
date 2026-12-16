@@ -1,5 +1,5 @@
 {% if ver.hecho %}
-  <p>Todo en orden: serve activo, sin funnel y versión verificada.</p>
+  <p>Todo en orden: {{ ver.resumen or "serve activo, sin funnel" }} y versión verificada.</p>
 {% else %}
   <ul>{% for f in ver.fallos %}<li>{{ f }}</li>{% endfor %}</ul>
 {% endif %}

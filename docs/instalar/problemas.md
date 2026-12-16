@@ -23,6 +23,8 @@
 | `vzdump`: `backup owner check failed` | Ese número de CT lo copió antes otro nodo en el mismo Proxmox Backup Server. Usa otro número o, en el PBS, cambia el dueño del grupo `ct/<número>` (o bórralo si esas copias ya no sirven) |
 | No veo «Versiones» en el menú | Sale solo con la bóveda desbloqueada: pulsa «Desbloquear» y escribe tu frase |
 | «Versiones» no encuentra versiones nuevas | Puede que no haya versión nueva o que esta máquina no llegue a GitHub. Comprueba que tenga salida a Internet; si no la tiene, actualiza desde la consola (abajo) |
+| Repositorio: `La bóveda no puede escribir en /ruta…` (una carpeta de esta máquina como copia remota) | El servicio solo escribe en sus propias carpetas. Como root: `/etc/systemd/system/boveda.service.d/copia.conf` con `[Service]` y `ReadWritePaths=/ruta`, luego `systemctl daemon-reload` y `systemctl restart boveda`. Si dice `chown`, la carpeta tiene que ser del usuario de la bóveda |
+| La web no arranca: `con BOVEDA_FRENTE=proxy la puerta es usuario y contraseña` | Detrás de un proxy no vale la cabecera de Tailscale: pon `BOVEDA_ACCESO=clave` en `/etc/boveda/boveda.env` (y quita `BOVEDA_LOGINS` o déjalo junto a `BOVEDA_ACCESO=clave`) |
 | Cualquier otra cosa | `journalctl -u boveda -n 50` y pégalo cuando pidas ayuda. Para ver todo lo que hace el instalador, repítelo con `--detalle` |
 
 ## Actualizar a una versión nueva desde la consola

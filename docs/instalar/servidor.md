@@ -2,9 +2,9 @@
 
 [Tu ordenador](ordenador.md) · **▸ Un servidor Linux** · [Proxmox](proxmox.md) · [Si algo falla](problemas.md)
 
-En un servidor Linux tuyo (una VM, una máquina o un CT), como `root`. Probado en Debian 13 con systemd. Necesitas una
-cuenta de Tailscale en la que puedas aprobar equipos. Copia cada orden tal cual; cambia solo lo que está en
-MAYÚSCULAS.
+En un servidor Linux tuyo (una VM, una máquina, un VPS o un CT), como `root`. Probado en Debian 13 con systemd. La
+guía usa Tailscale para llegar a la web; si prefieres tu propio proxy HTTPS (Caddy, nginx) o solo acceso local, mira
+el recuadro del paso 5. Copia cada orden tal cual; cambia solo lo que está en MAYÚSCULAS.
 
 1. **Entra en el servidor como `root`** (`ssh root@TU_SERVIDOR`, o su consola).
 
@@ -64,6 +64,11 @@ MAYÚSCULAS.
    ```
 
    Si se corta (por ejemplo, no aprobaste a tiempo), repite la misma orden: lo ya hecho no se repite.
+
+   > **Sin Tailscale (0.7.0).** Con tu proxy HTTPS en este mismo servidor, cambia `--tailscale` por
+   > `--frente proxy --url https://TU_NOMBRE`, y apunta el proxy a `http://127.0.0.1:8470`. Para usarla solo desde
+   > aquí o por un túnel SSH, `--frente local`. En los dos casos se entra con usuario y contraseña. Ejemplos de Caddy y
+   > nginx en [`ACCESO.md`](../ACCESO.md#qué-hay-delante-de-la-web-070).
 
 6. **Pon tu contraseña y entra en el asistente.** Todo seguido, en el navegador de un equipo de tu Tailscale:
 

@@ -187,15 +187,15 @@ nodo» de la portada; sale al **desbloquear**): la bóveda nunca te pide la cont
     ![Nodos: la orden para el nodo](img/10-nodos-orden.png)
 
     El bloque copia el código desde el CT a una carpeta temporal, comprueba **en el nodo** que la firma es buena (el
-    nodo no se fía del CT: la clave del autor va escrita en el propio bloque, no se lee del código copiado), prepara
-    el nodo y borra la carpeta: no queda ninguna copia del repo en el nodo. **Compara el bloque de la web con este de
+    nodo no se fía del CT: la clave del firmante que fijaste al instalar va escrita en el propio bloque, no se lee del
+    código copiado), prepara el nodo y borra la carpeta: no queda ninguna copia del repo en el nodo. **Compara el bloque de la web con este de
     la guía antes de pegarlo**: si la bóveda estuviera comprometida, podría enseñarte otro. Es este:
 
     ```bash
     CT=140
     command -v git >/dev/null || apt-get install -y git
     T=$(mktemp -d) && cd "$T" \
-      && echo 'firma-boveda namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEEQW8NiO7wSG/V2Cn7KMeAqsRVZvmATwHNK9Lfcx7xp firma boveda' > "$T/firmantes" \
+      && printf '%s\n' 'firma-boveda namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEEQW8NiO7wSG/V2Cn7KMeAqsRVZvmATwHNK9Lfcx7xp firma boveda' > "$T/firmantes" \
       && pct exec "$CT" -- git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C /opt/boveda/actual/fuente bundle create /root/boveda.bundle --all \
       && pct pull "$CT" /root/boveda.bundle "$T/boveda.bundle" && pct exec "$CT" -- rm -f /root/boveda.bundle \
       && git -c init.defaultBranch=main -c advice.detachedHead=false clone -q "$T/boveda.bundle" b && cd b \

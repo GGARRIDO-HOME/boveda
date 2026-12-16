@@ -2,6 +2,7 @@
 
 Con git de verdad y remotos en carpetas (repos «bare»): lo de SSH se prueba en su forma (la orden de ssh, la clave
 del servidor fijada) sin red."""
+import os
 import pathlib
 import subprocess
 
@@ -224,6 +225,33 @@ def test_una_carpeta_que_no_es_repo_no_se_conecta(cfg, tmp_path):
     r = REM.conectar(cfg, datos, str(tmp_path / "vacia"))
     assert not r.ok and "git init --bare" in r.texto
     assert REM.url_actual(cfg, datos) is None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root escribe aunque no tenga permiso")
+def test_una_carpeta_donde_no_se_puede_escribir_no_se_conecta(cfg, tmp_path):
+    """0.7.0 (ensayo real): con ProtectSystem=strict la carpeta existía y se leía, «Conectar» decía que sí y «Subir»
+    fallaba con «unable to create temporary object directory». Ahora se prueba a escribir antes de guardar el remoto."""
+    datos, remoto = repo(tmp_path / "datos"), bare(tmp_path / "remoto.git")
+    (remoto / "objects").chmod(0o555)
+    try:
+        r = REM.conectar(cfg, datos, str(remoto))
+    finally:
+        (remoto / "objects").chmod(0o755)
+    assert not r.ok and "no puede escribir" in r.texto and "chown" in r.texto
+    assert REM.url_actual(cfg, datos) is None
+    assert not list((remoto / "objects").glob(".boveda-prueba-*")), "la prueba de escritura no deja restos"
+
+
+def test_una_carpeta_de_solo_lectura_del_sistema_explica_readwritepaths(cfg, tmp_path, monkeypatch):
+    import errno
+    import tempfile
+    datos, remoto = repo(tmp_path / "datos"), bare(tmp_path / "remoto.git")
+
+    def solo_lectura(*a, **k):
+        raise OSError(errno.EROFS, "Read-only file system")
+    monkeypatch.setattr(tempfile, "mkstemp", solo_lectura)
+    r = REM.conectar(cfg, datos, str(remoto))
+    assert not r.ok and f"ReadWritePaths={remoto}" in r.texto
 
 
 def test_cambiar_y_quitar_el_remoto(cfg, tmp_path):

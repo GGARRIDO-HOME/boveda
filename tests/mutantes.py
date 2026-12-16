@@ -1575,6 +1575,23 @@ def comprobar_pruebas() -> list:
     return [] if r.returncode == 0 else [l for l in (r.stdout + r.stderr).splitlines() if "not found" in l]
 
 
+def restaurado(tanda: int = 8) -> int:
+    """Corre todas las pruebas vigilantes, agrupadas por fichero en tandas. 0 si pasan todas; si no, el primer código
+    distinto de 0 (un -9 es que el sistema mató el proceso, no que fallara una prueba: se dice)."""
+    por_fichero: dict = {}
+    for p in sorted({p for m in MUTANTES for p in m[4].split()}):
+        por_fichero.setdefault(p.split("::")[0], []).append(p)
+    ficheros = sorted(por_fichero)
+    for i in range(0, len(ficheros), tanda):
+        ids = [p for f in ficheros[i:i + tanda] for p in por_fichero[f]]
+        rc = correr(" ".join(ids))
+        if rc != 0:
+            print(f"  falla la tanda {', '.join(ficheros[i:i + tanda])} (código {rc}"
+                  + (": el sistema mató el proceso, ¿memoria?" if rc < 0 else "") + ")")
+            return rc
+    return 0
+
+
 def main(elegidos) -> int:
     faltan = comprobar_pruebas()
     if faltan:
@@ -1604,8 +1621,9 @@ def main(elegidos) -> int:
         muerto = rc != 0
         vivos += not muerto
         print(f"{i:2} {'MUERTO ' if muerto else 'VIVO   '} {nombre}  ←  {pruebas.split('::')[-1]}")
-    # Con todo restaurado, las mismas pruebas pasan
-    rc = correr(" ".join(sorted({p for m in MUTANTES for p in m[4].split()})))
+    # Con todo restaurado, las mismas pruebas pasan. Por tandas de ficheros: las ~900 de golpe, en un proceso, llegan a
+    # quedarse sin memoria (el sistema las mata con -9 y salía «NO PASAN» sin que fallara ninguna).
+    rc = restaurado()
     print(f"Restaurado: las pruebas vigilantes {'pasan' if rc == 0 else 'NO PASAN'}")
     return 1 if vivos or rc else 0
 

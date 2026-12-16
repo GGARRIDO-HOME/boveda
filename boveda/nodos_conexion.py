@@ -35,10 +35,13 @@ CT = re.compile(r"^[1-9][0-9]{2,8}\Z")
 LINEA_CLAVE = re.compile(r"^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) ([A-Za-z0-9+/]{20,1000}={0,3})\Z")
 TIPOS = ("ed25519", "ecdsa", "rsa")
 TOPE_KEYSCAN = 64 * 1024
-# El firmante de las versiones, FIJO en el bloque del nodo: el nodo no lo lee del código que le da el CT (si lo
-# leyera del clon, un bundle con su propio firmante se daría por bueno). Igual que empaquetado/allowed_signers
-# (lo vigila tests/test_050_nodos.py).
-FIRMANTE_VERSIONES = 'firma-boveda namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEEQW8NiO7wSG/V2Cn7KMeAqsRVZvmATwHNK9Lfcx7xp firma boveda'
+# 0.7.0: el firmante de las versiones ya no va escrito aquí. Es el que fijó el instalador en /etc/boveda/allowed_signers
+# (BOVEDA_FIRMANTES), de root y de solo lectura para la web, y lo que el bloque del nodo lleva ESCRITO: el nodo no lo
+# lee del clon (si lo leyera, un bundle con su propio firmante se daría por bueno). Quien publica su propia versión
+# firma con su clave. Cada línea, con esta forma cerrada: cabe entre comillas simples sin escaparla.
+LINEA_FIRMANTE = re.compile(r'^[A-Za-z0-9._@-]{1,64} namespaces="git" (ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) '
+                            r'[A-Za-z0-9+/]{20,1000}={0,3}( [A-Za-z0-9 ._@-]{0,64})?\Z')
+TOPE_FIRMANTES = 8
 
 
 class ErrorNodos(Exception):
@@ -289,15 +292,29 @@ def escanear(host: str, puerto: int = 22, keyscan: str = "ssh-keyscan") -> list:
     return sorted(claves, key=lambda c: orden[c[0]])
 
 
-def orden_para_el_nodo(ct: str) -> str:
-    """El bloque que se pega en la Shell del nodo: copia el código del CT, comprueba la firma en el nodo e instala
-    la orden forzada. El mismo de docs/instalar/proxmox.md."""
+def firmantes_de(ruta) -> list:
+    """Las líneas del fichero de firmantes fijado (allowed_signers), validadas una a una. Sin fichero, vacío o con una
+    línea que no tenga la forma de LINEA_FIRMANTE, no hay bloque: falla cerrado."""
+    try:
+        texto = pathlib.Path(ruta).read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError):
+        raise ErrorNodos(f"no puedo leer el firmante de las versiones ({ruta}): lo fija el instalador") from None
+    lineas = [l.strip() for l in texto.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    if not lineas or len(lineas) > TOPE_FIRMANTES or not all(LINEA_FIRMANTE.match(l) for l in lineas):
+        raise ErrorNodos(f"el firmante de las versiones ({ruta}) no tiene la forma de allowed_signers que espero")
+    return lineas
+
+
+def orden_para_el_nodo(ct: str, firmantes) -> str:
+    """El bloque que se pega en la Shell del nodo: copia el código del CT, comprueba la firma en el nodo (con el
+    firmante de `firmantes`, escrito en el propio bloque) e instala la orden forzada. El de docs/instalar/proxmox.md."""
     if not CT.match(str(ct)):
         raise ErrorNodos("el número del CT de la bóveda: tres cifras o más (p. ej. 140)")
+    lineas = " ".join(f"'{l}'" for l in firmantes_de(firmantes))
     return f"""CT={ct}
 command -v git >/dev/null || apt-get install -y git
 T=$(mktemp -d) && cd "$T" \\
-  && echo '{FIRMANTE_VERSIONES}' > "$T/firmantes" \\
+  && printf '%s\\n' {lineas} > "$T/firmantes" \\
   && pct exec "$CT" -- git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C /opt/boveda/actual/fuente bundle create /root/boveda.bundle --all \\
   && pct pull "$CT" /root/boveda.bundle "$T/boveda.bundle" && pct exec "$CT" -- rm -f /root/boveda.bundle \\
   && git -c init.defaultBranch=main -c advice.detachedHead=false clone -q "$T/boveda.bundle" b && cd b \\

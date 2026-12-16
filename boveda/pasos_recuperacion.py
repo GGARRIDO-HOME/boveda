@@ -401,7 +401,7 @@ def _leeme(fecha: str, firma: bool) -> str:
     lineas += [
         "4. Clave de rescate: NO está en este kit. Se mostró una sola vez al crear la bóveda; guárdala aparte.",
         "",
-        "Guarda este kit fuera de la instalación (Bitwarden, un USB...). Quien tenga el kit y la frase puede",
+        "Guarda este kit fuera de la instalación (un gestor de contraseñas, un USB...). Quien tenga el kit y la frase puede",
         "descifrar la pimienta.",
         "",
     ]

@@ -33,7 +33,7 @@ def _pagina(codigo: int = 200, **extra):
     bloque = ""
     if ct:
         try:
-            bloque = NC.orden_para_el_nodo(ct)
+            bloque = NC.orden_para_el_nodo(ct, A.cfg().firmantes)
         except NC.ErrorNodos as e:
             extra.setdefault("aviso", str(e))
     pub = NC.publica(_estado())

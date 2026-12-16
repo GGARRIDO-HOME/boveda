@@ -7,7 +7,7 @@ huellas es una ruta.
     BOVEDA_MODO           produccion (por defecto), personal (una persona en su máquina, sin root ni ayudante:
                           docs/PERSONAL.md) o taller (código sin firmar, datos de juguete)
     BOVEDA_MOTOR          instalación VERIFICADA del motor (venv/, fuente/, VERIFICADO), la de
-                          ops/instalar-motor.sh. Solo en producción; en taller el motor es este código
+                          empaquetado/instalar.sh. Solo en producción; en taller el motor es este código
     BOVEDA_DATOS          raíz del repo de datos (en la v1, un checkout de las herramientas de antes; en personal, BOVEDA_ESTADO/datos)
     BOVEDA_ESTADO         auditoría, diario, cerrojo, ancla (por defecto ~/.local/share/boveda)
     BOVEDA_IDENTIDAD      identidad age cifrada con frase (scrypt; en personal, BOVEDA_ESTADO/identidad.age)
@@ -17,6 +17,9 @@ huellas es una ruta.
                           (solo la cabecera de Tailscale; por defecto con BOVEDA_LOGINS, como antes de la 0.4)
     BOVEDA_URL            URL pública de la web (https://…, o http://localhost:puerto). Fija el origen y el RP
                           ID de las passkeys y los enlaces de `boveda acceso enlace`. Sin ella, no hay passkeys
+    BOVEDA_FRENTE         0.7.0: qué hay delante de la web. tailscale (por defecto: `tailscale serve`), proxy (un
+                          proxy HTTPS propio, con BOVEDA_URL=https://…) o local (http://localhost:puerto). Con
+                          proxy y local, BOVEDA_ACCESO tiene que ser clave (boveda/frente.py)
     BOVEDA_ACCESO_DIAS    días sin uso que dura una sesión de acceso (30)
     BOVEDA_LOGINS         logins de Tailscale permitidos, separados por comas. Obligatorio con
                           BOVEDA_ACCESO=tailscale; con clave es opcional y se exige ADEMÁS de la contraseña
@@ -170,6 +173,8 @@ class Config:
     # desde_entorno() elige «clave» cuando no hay BOVEDA_LOGINS.
     acceso: str = "tailscale"
     url: str = ""
+    # 0.7.0: qué hay delante de la web (boveda/frente.py). Vacío = tailscale, lo de antes.
+    frente: str = ""
     acceso_dias: int = 30
     sin_tailscale: bool = False
     cookie_segura: bool = True
@@ -246,6 +251,7 @@ class Config:
             acceso=(os.environ.get("BOVEDA_ACCESO", "").strip().lower()
                     or ("tailscale" if logins or _bool("BOVEDA_SIN_TAILSCALE", False) else "clave")),
             url=os.environ.get("BOVEDA_URL", "").strip().rstrip("/"),
+            frente=os.environ.get("BOVEDA_FRENTE", "").strip().lower(),
             acceso_dias=_int("BOVEDA_ACCESO_DIAS", 30),
             sin_tailscale=_bool("BOVEDA_SIN_TAILSCALE", False),
             cookie_segura=_bool("BOVEDA_COOKIE_SEGURA", True),
@@ -324,7 +330,7 @@ class Config:
             if self.sin_tailscale:
                 raise ErrorConfig("Producción no arranca con BOVEDA_SIN_TAILSCALE: ese modo es del taller.")
             if not self.motor:
-                raise ErrorConfig("Falta BOVEDA_MOTOR: la instalación verificada del motor (ops/instalar-motor.sh). "
+                raise ErrorConfig("Falta BOVEDA_MOTOR: la instalación verificada del motor (empaquetado/instalar.sh). "
                                   "Sin ella, producción no ejecuta nada.")
 
     def comprobar_acceso(self) -> None:
@@ -338,6 +344,13 @@ class Config:
                                   f"no {self.url!r}.")
         if not 1 <= self.acceso_dias <= 365:
             raise ErrorConfig("BOVEDA_ACCESO_DIAS va de 1 a 365.")
+        # 0.7.0: detrás de un proxy propio (que puede dar a Internet) la cabecera de Tailscale la podría poner
+        # cualquiera: ahí, y en local, la puerta solo puede ser usuario y contraseña. No se arranca de otra forma.
+        from . import frente as FR
+        modo = FR.modo(self.frente)
+        fallos = [] if modo == "tailscale" else FR.fallos(modo, url=self.url, acceso=self.acceso)
+        if fallos:
+            raise ErrorConfig("; ".join(fallos) + ".")
 
     def comprobar_logins(self) -> None:
         """Sin BOVEDA_LOGINS, cualquier equipo de la tailnet que llegue a `tailscale
@@ -357,4 +370,4 @@ class Config:
         (plan D7: «solo por Tailscale»)."""
         if self.escucha not in LOOPBACK:
             raise ErrorConfig(f"La bóveda solo escucha en 127.0.0.1 o ::1 (se pidió {self.escucha!r}); "
-                              "se publica con `tailscale serve`. No arranco.")
+                              "se publica con `tailscale serve`, un proxy HTTPS o un túnel SSH (docs/ACCESO.md). No arranco.")

@@ -47,6 +47,7 @@ from werkzeug.exceptions import HTTPException
 import pyrage
 
 from . import arranque as ARR
+from . import frente as FR
 from . import ayudante_cliente as AY
 from . import ayudante_protocolo as P
 from . import nuevo as N
@@ -493,6 +494,17 @@ def ejecutar_paso(ctx: Ctx, p: Paso) -> Resultado:
 def _fallos_de_estado(e: dict) -> list:
     """Lo que falla en `estado` para poder instalar. Textos para la persona, sin valores."""
     fallos = []
+    fr = e.get("frente") if isinstance(e, dict) else None
+    if isinstance(fr, dict) and fr.get("modo") in FR.FRENTES and fr.get("modo") != "tailscale":
+        # 0.7.0: detrás de un proxy propio o solo en local; los fallos los calcula el ayudante con boveda/frente.py.
+        lista = fr.get("fallos")
+        if not isinstance(lista, list) or not all(isinstance(x, str) for x in lista):
+            return ["el ayudante no dio el estado del acceso a la web"]
+        fallos.extend(lista)
+        ver = e.get("version")
+        if not isinstance(ver, dict) or ver.get("verificada") is not True:
+            fallos.append("la versión instalada no está verificada")
+        return fallos
     ts = e.get("tailscale") if isinstance(e, dict) else None
     if not isinstance(ts, dict):
         return ["el ayudante no dio el estado de Tailscale"]
@@ -525,12 +537,19 @@ def _hacer_comprobaciones(ctx: Ctx) -> Resultado:
     fallos = _fallos_de_estado(e)
     if fallos:
         return Resultado(False, "No puedo seguir: " + "; ".join(fallos) + ".")
-    return Resultado(True, "Comprobaciones correctas: serve activo, sin funnel y versión verificada.")
+    return Resultado(True, f"Comprobaciones correctas: {FR.resumen(_frente_de(e))} y versión verificada.")
+
+
+def _frente_de(e) -> str:
+    fr = e.get("frente") if isinstance(e, dict) else None
+    modo = fr.get("modo") if isinstance(fr, dict) else None
+    return modo if modo in FR.FRENTES else "tailscale"
 
 
 def _vista_comprobaciones(ctx: Ctx) -> dict:
     e = _estado(ctx)
-    return {"fallos": ["el ayudante no contesta"] if e is None else _fallos_de_estado(e)}
+    return {"fallos": ["el ayudante no contesta"] if e is None else _fallos_de_estado(e),
+            "resumen": FR.resumen(_frente_de(e))}
 
 
 def _logins_de(texto: str) -> list:

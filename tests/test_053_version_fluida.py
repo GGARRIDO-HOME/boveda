@@ -138,7 +138,7 @@ def test_sin_instalacion_no_hay_aviso(app):
 
 # ── el bloque del nodo, del código instalado ─────────────────────────────────
 def test_el_bloque_del_nodo_sale_del_codigo_instalado():
-    bloque = NC.orden_para_el_nodo("140")
+    bloque = NC.orden_para_el_nodo("140", pathlib.Path(__file__).resolve().parent.parent / "empaquetado/allowed_signers")
     fuente = pathlib.Path(NC.__file__).read_text()
     assert "-C /opt/boveda/actual/fuente bundle create" in fuente and "git -C /root/boveda" not in fuente
     guia = (pathlib.Path(NC.__file__).parents[1] / "docs/instalar/proxmox.md").read_text()
@@ -159,4 +159,4 @@ def test_con_datos_cambiados_el_desbloqueo_ensena_el_parche_entero(nav, doble, m
 
 
 def test_el_bloque_del_nodo_empaqueta_sin_hooks():
-    assert "-c core.fsmonitor=false -c core.hooksPath=/dev/null -C /opt/boveda/actual/fuente" in NC.orden_para_el_nodo("140")
+    assert "-c core.fsmonitor=false -c core.hooksPath=/dev/null -C /opt/boveda/actual/fuente" in NC.orden_para_el_nodo("140", pathlib.Path(__file__).resolve().parent.parent / "empaquetado/allowed_signers")

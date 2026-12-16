@@ -28,7 +28,7 @@ El fichero se DEDUCE de donde vive la clave, igual que en vault-poner.py: los
 dos ficheros del vault no son intercambiables y elegir mal no da error.
 
 Para infrastructure hace falta la clave 'infra'. No vive en ninguna máquina
-(Bitwarden + papel): se copia a un fichero en memoria solo para la operación
+(gestor de contraseñas + papel): se copia a un fichero en memoria solo para la operación
 y se borra al acabar.
     SOPS_AGE_KEY_FILE=/dev/shm/.infra.key python3 ops/vault-sacar.py ...
     shred -u /dev/shm/.infra.key

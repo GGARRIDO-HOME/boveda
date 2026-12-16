@@ -188,7 +188,7 @@ def test_no_ancla_si_el_motor_no_esta_verificado(tmp_path, monkeypatch):
     from boveda import propio as PR
     cfg = Config(modo="taller", estado=tmp_path, diario=tmp_path, datos=tmp_path / "d")
     monkeypatch.setattr(PR, "heads_escritos", lambda diario, raiz: {"a" * 40})
-    m = _MotorFalso("el motor no está verificado (falta VERIFICADO): lo instala ops/instalar-motor.sh")
+    m = _MotorFalso("el motor no está verificado (falta VERIFICADO): lo instala empaquetado/instalar.sh")
     assert ARR.anclar_recien_creada(m, cfg) is False
     assert m.aceptado == []
 

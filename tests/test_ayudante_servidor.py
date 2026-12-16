@@ -69,7 +69,7 @@ def test_estado_por_el_socket(m, tmp_path):
     with servidor_en_hilo(ayu, _ruta(tmp_path)) as ruta:
         r = P.decodificar_respuesta(hablar(ruta, P.codificar_peticion("estado")))
     assert r["ok"] is True and r["resultado"]["instalada"] is False
-    assert set(r["resultado"]) == {"instalada", "codigo_vigente", "boveda", "tailscale", "version"}
+    assert set(r["resultado"]) == {"instalada", "codigo_vigente", "boveda", "tailscale", "frente", "version"}
 
 
 def test_uid_ajeno_se_corta_sin_leer_la_peticion(m, tmp_path, monkeypatch):

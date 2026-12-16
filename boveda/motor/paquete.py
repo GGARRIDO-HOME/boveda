@@ -7,7 +7,7 @@ de la bóveda completa). Reglas (decisión A):
     La web no importa ni una línea del motor (tests/test_motor_nucleo.py vigila el AST).
   - DOS MODOS (BOVEDA_MODO):
       produccion  el motor es una instalación VERIFICADA (BOVEDA_MOTOR: venv/, fuente/ y VERIFICADO,
-                  lo instala ops/instalar-motor.sh). El ancla es el commit de VERIFICADO aceptado por
+                  lo instala empaquetado/instalar.sh). El ancla es el commit de VERIFICADO aceptado por
                   el dueño en la web. fuente/ es de solo lectura. Un motor no verificado no ejecuta
                   nada: MotorDesanclado (409 en la web).
       taller      el motor es el código de este checkout (sys.executable), SIN firma. La interfaz lo
@@ -221,7 +221,7 @@ class MotorPaquete(Motor):
         else:
             if not config.motor:
                 raise ErrorConfig("Falta BOVEDA_MOTOR: la carpeta de la instalación verificada del motor "
-                                  "(la instala ops/instalar-motor.sh).")
+                                  "(la instala empaquetado/instalar.sh).")
             self.motor_dir = pathlib.Path(config.motor).resolve()
             self.python = str(self.motor_dir / "venv" / "bin" / "python")
         self.raiz = raiz
@@ -373,7 +373,7 @@ class MotorPaquete(Motor):
             return "", ""
         v = self._verificado()
         if v is None:
-            return "", "el motor no está verificado (falta VERIFICADO): lo instala ops/instalar-motor.sh"
+            return "", "el motor no está verificado (falta VERIFICADO): lo instala empaquetado/instalar.sh"
         commit = v["commit"]
         if not os.access(self.python, os.X_OK):
             return commit, f"falta el intérprete del motor ({self.python})"

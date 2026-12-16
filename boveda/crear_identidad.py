@@ -48,7 +48,7 @@ def main(argv=None) -> int:
     fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(cifrada)
-    print(f"Escrita {destino} (0600). Guarda una copia en Bitwarden. Se abre con: age -d {destino}")
+    print(f"Escrita {destino} (0600). Guarda una copia fuera de esta máquina (un gestor de contraseñas, un USB). Se abre con: age -d {destino}")
     return 0
 
 
