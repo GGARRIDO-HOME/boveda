@@ -1,0 +1,206 @@
+# Diseño 0.7: destinos por SSH, nodos Proxmox que descubren y claves SSH como secreto
+
+Estado: **propuesta**, pendiente de aprobar. No hay código todavía.
+
+## Objetivo
+
+La bóveda es un gestor de secretos que **se instala en cualquier sitio** (un servidor Debian o Ubuntu, un VPS, WSL, un
+contenedor Docker, un CT de Proxmox) y **entrega los valores a cualquier máquina Linux a la que llegue por SSH**. No
+depende de la infraestructura de quien la escribió ni de ningún servicio externo: ni Tailscale, ni GitHub, ni Proxmox
+son obligatorios.
+
+Quien la instala asume un riesgo: quien entra en la bóveda llega a todos los destinos. El diseño acepta ese riesgo,
+pero intenta que llegar a un destino **no sea lo mismo que tener una consola en él** (modo restringido, más abajo).
+
+## De dónde partimos
+
+| Pieza | Desde | Qué hace hoy | Qué le falta |
+|---|---|---|---|
+| Transporte por operaciones (`conectores/operaciones.py`, `Operaciones`, `Guiones`) | 0.4 | Las operaciones (leer, escribir con huella previa, recrear, reiniciar…) son fijas; cada transporte solo dice cómo llegar | Nada: es la base de todo lo demás |
+| Nodos conectados (`nodos_conexion.py`, `elegir.OrdenFirmada`) | 0.5 | Clave propia de la bóveda, huella confirmada, orden forzada en el nodo, límites y configuración firmada, `inventario`, `buscar`, `huellas_copias` | Solo nodos Proxmox |
+| Máquinas con nombre (`topologia.maquinas`, `docs/MAQUINAS.md`) | 0.4 | Destino por SSH o local | Usa el SSH **del sistema** (agente, `~/.ssh/config`, `known_hosts`); se declaran a mano en `boveda.yaml`; consola completa en el destino; no se pueden adoptar |
+| Repo de datos con copia remota (`remoto.py`, página Repositorio) | 0.6.0 | Clave propia, huella confirmada, Traer y Subir desde la web | — |
+
+La 0.7 **une las dos primeras ideas**: todas las máquinas se dan de alta como las de un nodo (clave propia, huella
+confirmada y receptor con límites), y el nodo Proxmox pasa a ser *un tipo* de destino más.
+
+## El modelo: tres tipos de destino
+
+Un **destino** es una máquina a la que la bóveda entra con su clave. Dentro de él se escribe en un fichero, o en un
+fichero dentro de un contenedor Docker de esa máquina (`docker exec`, como ya hace `Local`).
+
+| Tipo | Cómo entra | Qué alcanza | Descubre máquinas |
+|---|---|---|---|
+| **Máquina SSH** | `ssh` directo con la clave de la bóveda | Esa máquina y sus contenedores Docker | No: la dirección la das tú |
+| **Nodo Proxmox** | `ssh` al nodo; el nodo hace `pct exec` / `qm guest exec` | El nodo, sus CT y sus VM con agente de QEMU, y los Docker de dentro | Sí: `inventario` |
+| **Esta máquina** | Sin SSH (`Local`) | La propia máquina de la bóveda, con los límites de `docs/MAQUINAS.md` | — |
+
+Un guest de Proxmox **no necesita SSH propio**: se llega a él por el nodo, sin `sshd`, sin puertos abiertos y aunque
+esté en una red aislada. Eso es lo normal.
+
+**«Darle acceso directo»** (botón en la ficha de un guest): para un guest que vas a sacar del nodo o que quieres que
+sea independiente. La bóveda, **por el nodo**, instala en el guest el receptor y una clave propia para ese guest, y
+desde entonces el guest pasa a ser una *máquina SSH*. Exige que el guest tenga `sshd` y `python3` y que la bóveda
+llegue a él por red; si no, el botón explica qué falta y no hace nada.
+
+### En el mapa
+
+`ct:` sigue valiendo para los guests de Proxmox (número) y para las máquinas con nombre, como hoy. Se añade
+`destino:` como nombre largo y equivalente. Nada de lo que ya hay en un `vault-mapa.yaml` cambia de significado.
+
+```yaml
+destinos:
+  - {destino: vps-web, fichero: /srv/web/.env, formato: env_linea}          # máquina SSH
+  - {ct: 142, fichero: /opt/panel/.env, formato: env_linea}                  # guest de un nodo
+  - {destino: vps-web, contenedor: app, fichero: /run/app/clave, formato: fichero}
+```
+
+## El receptor: la orden forzada fuera de Proxmox
+
+El receptor es **el mismo programa** que la orden forzada (`conectores/orden_forzada.py`, solo biblioteca estándar),
+con un modo más: **`maquina`**. En ese modo:
+
+- el objetivo de cada operación es siempre `local` (la propia máquina): no hay `pct exec` ni `qm`;
+- `inventario` devuelve los contenedores Docker en vez de los CT;
+- los límites (`/etc/boveda/orden-forzada-limites.json`) tienen raíces de la máquina, la misma lista negra que el
+  nodo (`LISTA_NEGRA_NODO`) y el mismo ancla de firmante;
+- `cerrojo_*` usa un cerrojo local.
+
+Se instala en `authorized_keys` del usuario que elijas (root por defecto, porque los ficheros de los servicios
+suelen ser de root) con la misma línea cerrada que hoy (`LINEA_AK`): `command="…orden_forzada.py …",restrict,from="IP"`.
+
+**Requisitos en el destino:** `sshd` y `python3` (3.9 o más). Debian, Ubuntu, Fedora, Rocky y Alpine con `python3`
+valen. Si no hay `python3`, el destino solo puede ir en *modo libre* o por un nodo.
+
+### Modo restringido y modo libre
+
+| | Restringido (por defecto) | Libre (opcional) |
+|---|---|---|
+| Qué hay en `authorized_keys` | La clave con `command=` y `restrict` | La clave sin `command=` |
+| Qué puede hacer quien robe la clave | Las operaciones de la lista, dentro de las raíces | Todo, como ese usuario |
+| Qué hay que instalar en el destino | El receptor y sus límites | Nada (solo `sh`) |
+| Descubrir y adoptar | Dentro de las raíces | Donde diga la persona |
+
+El modo libre es el transporte de las máquinas con nombre de la 0.4, pero con la clave y el `known_hosts` de la
+bóveda. La interfaz lo marca en rojo en cada destino que lo use y lo explica al darlo de alta.
+
+## Alta de un destino: una línea que pega la persona
+
+La bóveda **nunca recibe una contraseña de root ni una clave de la persona**. El alta es así, igual para una
+máquina SSH que para un nodo Proxmox:
+
+1. **Destinos → Añadir.** Nombre, dirección, puerto, tipo (máquina o nodo Proxmox), modo, raíces.
+2. La bóveda prepara el alta y enseña **una línea para pegar en la consola del destino**:
+
+   ```sh
+   curl -fsS https://BOVEDA/alta/CODIGO -o /tmp/boveda-alta && \
+   echo "SHA256  /tmp/boveda-alta" | sha256sum -c - && python3 -I /tmp/boveda-alta
+   ```
+
+   - El fichero es un solo programa con el receptor, el instalador (`instalar_nodo.py` generalizado), la clave
+     pública de la bóveda, sus raíces y su IP (`from=`). La **huella del fichero va en la propia línea**, así que
+     un intermediario no puede cambiar lo que se ejecuta.
+   - El `CODIGO` es de un solo uso y caduca en 15 minutos. La URL solo sirve ese fichero, que no contiene secretos.
+   - **Si el destino no llega a la web de la bóveda** (red aislada, la web solo está en Tailscale): botón
+     «Descargar el fichero» y una segunda línea que solo comprueba la huella y lo ejecuta.
+3. Al terminar, el programa imprime **la huella de la clave de servidor** del destino. La persona la compara con la
+   que enseña la web tras su `ssh-keyscan` y la confirma (como en Nodos y en Repositorio).
+4. La bóveda prueba la conexión (`inventario`) y el destino queda listo. En un nodo, aparecen sus CT y VM.
+
+Quitar un destino: la bóveda deja de usarlo y enseña la línea de `--retirar-clave-ssh HUELLA` para pegar en él.
+
+## Descubrir servicios y secretos
+
+Dos cosas distintas:
+
+- **Descubrir máquinas** solo lo hace un nodo Proxmox (`inventario`). Una máquina SSH se da de alta a mano.
+- **Descubrir lo que hay dentro** es igual en cualquier destino, porque usa las mismas operaciones: **Explorar**
+  (`buscar` y `huellas_copias`, que ya existen) más una operación nueva de solo lectura, `servicios`, que lista los
+  proyectos de `docker compose` (etiqueta `com.docker.compose.project.config_files`) y las unidades de systemd
+  activas. Con eso, la bóveda **propone** («en `vps-web`, `/srv/web/.env` tiene `SMTP_PASSWORD`: ¿lo gestiono?»), y
+  la persona confirma. Lo confirmado se escribe en el mapa y se adopta (`leer_adoptar`, que en la 0.7 vale para
+  cualquier destino).
+
+La exploración nunca devuelve valores: rutas, nombres de variable y huellas. Siempre la lanza la persona.
+
+## Claves SSH como secreto
+
+Un tipo de secreto nuevo, **clave SSH**:
+
+- **Crear**: `ssh-keygen -t ed25519` en la bóveda; la privada se cifra en el repo como cualquier valor y la pública
+  se guarda junto a ella.
+- **Entregar**: la privada como fichero (`formato: fichero`, modo 0600) a uno o varios destinos, y la pública como
+  una línea gestionada de `authorized_keys` en otros (formato nuevo `authorized_keys`: añade o sustituye solo la
+  línea con el comentario de esa clave; no toca las demás).
+- **Rotar**: crear una nueva, añadirla a los `authorized_keys`, entregar la privada nueva, verificar y quitar la
+  vieja. Usa los pasos de rotación que ya existen (`motor/rotacion`).
+- **Ver**: huellas y dónde está instalada cada una.
+
+Lo mismo para otros tipos con generador propio: claves de WireGuard (`wg genkey`), contraseñas Wi-Fi y tokens
+aleatorios con longitud y alfabeto elegidos.
+
+La **clave con la que la bóveda entra en los destinos** no es un secreto del repo: vive en el estado de la bóveda
+(como hoy `id_ed25519_nodos`) y se rota desde Destinos (nueva clave por la conexión que ya hay, y después
+`--retirar-clave-ssh` con la vieja).
+
+## Instalación de la bóveda
+
+| Dónde | Cómo |
+|---|---|
+| Debian o Ubuntu (servidor, VPS, VM) | `empaquetado/instalar.sh`, como hoy |
+| Proxmox | `empaquetado/arranque-proxmox.sh`: crea el CT y deja hecha el alta del propio nodo |
+| Docker | Imagen nueva: la web, el ayudante y el motor en un contenedor, con un volumen para el estado y los datos |
+| WSL o un ordenador | Modo personal (`docs/PERSONAL.md`), como hoy |
+
+El asistente web pasa a tener estos pasos: contraseña maestra, repo de datos (local nuevo o traído de una copia
+remota, 0.6.0), **cómo se llega a la web** y el primer destino (opcional).
+
+**Cómo se llega a la web (arregla el bloqueo A1).** Hoy la instalación de producción exige `tailscale serve`. En la
+0.7 hay tres opciones:
+
+1. **Tailscale** (`serve`, nunca `funnel`), como hoy.
+2. **Un proxy HTTPS propio** (Caddy, nginx, Traefik) delante de `127.0.0.1:8470`. La bóveda comprueba que le llega
+   por HTTPS (cabecera del proxy de confianza y origen configurado) y exige acceso con contraseña y passkey
+   (`docs/ACCESO.md`).
+3. **Solo local** (`127.0.0.1`, para un túnel SSH o para WSL).
+
+## Lo que deja de depender del autor
+
+- **El firmante de las versiones** (`FIRMANTE_VERSIONES` en `nodos_conexion.py`) deja de estar fijo en el código: se
+  fija al instalar, desde el `allowed_signers` que la persona comprobó, y se guarda en el estado. Quien publique su
+  propia versión firma con su clave.
+- **Los mensajes** que mandan a `ops/instalar-motor.sh` o hablan de Bitwarden y de CT donde vale cualquier destino.
+- **Rutas fijas** de los ficheros gestionados y del mapa: respetan la disposición de `boveda.yaml`.
+- **El nombre del cerrojo** (`homelab-secrets.lock`) pasa a `boveda.lock`, aceptando el viejo durante una versión.
+- **Rotar una contraseña de base de datos** (`rotar_clave_bd.py`) y **adoptar** (`adopcion.py`) usan las operaciones
+  y no `pct exec`, así que valen para cualquier destino (bloqueos A2 y A3).
+
+## Qué se pierde y qué no
+
+- **No se pierde nada de Proxmox:** nodos, inventario, guests sin SSH, límites firmados y orden forzada siguen igual.
+- **Se retira** el transporte de la 0.4 que usa el SSH del sistema (`proxmox.ProxmoxSsh` para máquinas con nombre y
+  el `ssh` sin clave propia). Las máquinas ya declaradas en `topologia.maquinas` se ofrecen para **migrar** en
+  Destinos (alta con línea, mismo nombre); hasta migrarlas siguen funcionando una versión más, con aviso.
+- **Coste:** un receptor que mantener en cada máquina SSH. La bóveda sabe qué versión tiene cada una
+  (`inventario` la devuelve) y avisa cuando hay que reinstalar con una nueva línea.
+
+## Fases
+
+| Versión | Contenido |
+|---|---|
+| 0.7.0 | Acceso por proxy HTTPS o solo local (A1). Firmante configurable. Mensajes neutros |
+| 0.7.1 | Receptor en modo `maquina`, página Destinos, alta con línea, transporte SSH directo, migración de las máquinas de la 0.4 |
+| 0.7.2 | Explorar (`servicios`), adoptar en cualquier destino, rotar contraseña de base de datos por operaciones (A2, A3) |
+| 0.7.3 | Claves SSH como secreto (crear, entregar, `authorized_keys`, rotar), WireGuard y generadores |
+| 0.7.4 | «Darle acceso directo» a un guest por el nodo. Imagen Docker |
+
+Cada fase con sus pruebas y mutantes, como hasta ahora. Las pruebas del receptor en modo `maquina` corren contra un
+`sshd` de verdad en un contenedor de la CI.
+
+## Decisiones abiertas
+
+1. **Usuario en el destino:** root por defecto o un usuario `boveda` con `sudo` limitado. Root es más simple y,
+   con el receptor, ya está acotado; `sudo` añade una pieza más que puede fallar.
+2. **¿Se permite el modo libre?** Propuesta: sí, por destino, con aviso y marcado en rojo.
+3. **Imagen Docker:** ¿en la 0.7 o más adelante?
+4. **El orden de las fases:** propuesta, el acceso sin Tailscale primero, porque sin él nadie más puede instalarla.
