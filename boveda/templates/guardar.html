@@ -13,7 +13,12 @@
   <button type="submit">Guardar los cambios</button>{{ ayuda("guardar.commit") }}
 </form>
 {% else %}<p class="ok">No hay cambios sin guardar.</p>{% endif %}
+<h2>Copia remota</h2>
+<p class="suave">Dónde está y cómo cambiarla: <a href="{{ url_for('repositorio_web.pagina') }}">Repositorio</a>.</p>
 <form method="post" action="{{ url_for('guardar_subir') }}" data-confirmar="¿Subir lo guardado a la copia remota?">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Subir a la copia remota</button>{{ ayuda("guardar.subir") }}
+</form>
+<form method="post" action="{{ url_for('repositorio_web.traer') }}" data-confirmar="¿Traer lo nuevo de la copia remota? Lo que no escribió esta bóveda tendrás que aceptarlo en Salud.">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Traer de la copia remota</button>{{ ayuda("repositorio.traer") }}
 </form>
 {% endblock %}

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block titulo %}Repositorio{% endblock %}
+{% block contenido %}
+<h1>Dónde se guardan tus secretos{{ ayuda("repositorio.que_es") }}</h1>
+
+{% if mensaje %}<div class="aviso exito" role="status">{{ mensaje }}</div>{% endif %}
+{% if error %}<div class="aviso grave" role="alert">{{ error }}</div>{% endif %}
+
+<section class="caja" id="local">
+  <h2>En este servidor</h2>
+  {% if info.hay_repo %}
+    <p>Repo de datos (cifrado) en <code>{{ info.datos }}</code>, rama <code>{{ info.rama }}</code>.</p>
+  {% else %}
+    <p class="mal">Todavía no hay repo de datos en <code>{{ info.datos or "(BOVEDA_DATOS sin definir)" }}</code>.
+      Créalo en <a href="{{ url_for('arranque') }}">Arranque</a> o en el asistente de instalación.</p>
+  {% endif %}
+</section>
+
+<section class="caja" id="remoto">
+  <h2>Copia remota</h2>
+  {% if info.url %}
+    <p>Se sube a <code>{{ info.url }}</code>{% if info.tipo == "local" %} (una carpeta de esta máquina){% endif %}.</p>
+    {% if info.tipo == "ajena" %}<p class="ojo">Esta dirección se puso a mano con una forma que la bóveda no gestiona: se usa tal cual con el <code>ssh</code> del sistema.</p>{% endif %}
+    {% if info.tipo == "ssh" %}
+      {% if info.clave_propia %}
+        <p>Entra con la clave de la bóveda. Huella del servidor fijada:
+          {% for h in info.huellas %}<code>{{ h }}</code>{% if not loop.last %}, {% endif %}{% else %}<span class="mal">ninguna (vuelve a elegir el remoto)</span>{% endfor %}.</p>
+      {% else %}
+        <p class="ojo">Entra con la configuración SSH del sistema (de una instalación anterior). Para que no dependa de
+          nada de esta máquina, vuelve a elegir el remoto abajo: la bóveda creará su propia clave.</p>
+      {% endif %}
+    {% endif %}
+    {% if info.cuentas %}
+      <p>Desde la última vez que se habló con el remoto: {{ info.cuentas[0] }} commit(s) por subir y {{ info.cuentas[1] }} por traer.</p>
+    {% endif %}
+    <div class="acciones">
+      <form method="post" action="{{ url_for('repositorio_web.probar') }}"><input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="secundario">Probar la conexión</button></form>
+      <form method="post" action="{{ url_for('repositorio_web.traer') }}" data-confirmar="¿Traer lo nuevo de la copia remota? Lo que no escribió esta bóveda tendrás que aceptarlo en Salud.">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Traer</button>{{ ayuda("repositorio.traer") }}</form>
+      <form method="post" action="{{ url_for('guardar_subir') }}" data-confirmar="¿Subir lo guardado a la copia remota?">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Subir</button></form>
+      <form method="post" action="{{ url_for('repositorio_web.quitar') }}" data-confirmar="¿Dejar de usar esta copia remota? No se borra nada, ni allí ni aquí.">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Dejar de usarla</button></form>
+    </div>
+  {% else %}
+    <p class="ojo">No hay copia remota: si se pierde este servidor, se pierden los secretos. Elige una abajo.</p>
+  {% endif %}
+</section>
+
+{% if propuesta %}
+<section class="caja" id="confirmar">
+  <h2>Confirmar la copia remota</h2>
+  <p>Dirección: <code>{{ propuesta.url }}</code></p>
+  {% if propuesta.tipo == "ssh" %}
+    <h3>1. Registra la clave de la bóveda en ese repo{{ ayuda("repositorio.clave") }}</h3>
+    <p>En tu proveedor, en el repo: <em>Settings → Deploy keys → Add deploy key</em> (GitHub, Gitea, Forgejo, Codeberg) o
+      <em>Settings → Repository → Deploy keys</em> (GitLab), marcando <strong>permiso de escritura</strong>. En un
+      servidor propio, en el <code>authorized_keys</code> del usuario de git.</p>
+    <pre class="revelado">{{ propuesta.publica }}</pre>
+    <h3>2. Comprueba la huella del servidor {{ propuesta.host }}{{ ayuda("repositorio.huella") }}</h3>
+    <form method="post" action="{{ url_for('repositorio_web.conectar') }}"
+          {% if info.url %}data-confirmar="La copia remota pasa de {{ info.url }} a {{ propuesta.url }}. ¿Seguir?"{% endif %}>
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="url" value="{{ propuesta.url }}">
+      <fieldset><legend>Elige la que coincide con la que publica tu proveedor</legend>
+      {% for c in propuesta.claves %}
+        <label><input type="radio" name="huella" value="{{ c.huella }}" required{% if c.publicada and loop.first %} checked{% endif %}>
+          {{ c.tipo }} <code>{{ c.huella }}</code>
+          {% if c.publicada %}<span class="ok">✔ coincide con la que publica {{ propuesta.host }}</span>
+          {% elif c.publicada is sameas false %}<span class="mal">✗ NO es la que publica {{ propuesta.host }}: no la elijas</span>{% endif %}</label>
+      {% endfor %}
+      </fieldset>
+      <h3>3. Conectar</h3>
+      <p>Guarda el remoto y prueba que la clave entra. No sube nada: eso es «Subir», después.</p>
+      <button type="submit">Conectar</button>
+    </form>
+  {% else %}
+    <form method="post" action="{{ url_for('repositorio_web.conectar') }}"
+          {% if info.url %}data-confirmar="La copia remota pasa de {{ info.url }} a {{ propuesta.url }}. ¿Seguir?"{% endif %}>
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="url" value="{{ propuesta.url }}">
+      <p>Una carpeta de esta máquina (por ejemplo, otro disco montado). Tiene que ser un repo git «bare»
+        (<code>git init --bare {{ propuesta.url }}</code>) y el usuario de la bóveda tiene que poder escribir en ella.</p>
+      <button type="submit">Conectar</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if info.hay_repo %}
+<section class="caja" id="elegir">
+  <h2>{% if info.url %}Cambiar la copia remota{% else %}Elegir una copia remota{% endif %}</h2>
+  <ol>
+    <li>Crea un repo <strong>privado y vacío</strong> donde quieras: GitHub, GitLab, Codeberg, tu Gitea o Forgejo, un
+      servidor tuyo por SSH, o una carpeta en otro disco.</li>
+    <li>Copia su dirección <strong>SSH</strong> (<code>git@servidor:cuenta/repo.git</code>), o la ruta de la carpeta.</li>
+    <li>Pégala aquí. La bóveda te enseña su clave para que la registres y la huella del servidor para que la compruebes.</li>
+  </ol>
+  <form method="post" action="{{ url_for('repositorio_web.escanear') }}" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label for="url">Dirección del repo</label>
+    <input id="url" type="text" name="url" required maxlength="320" value="{{ url_escrita or '' }}"
+           placeholder="git@servidor:cuenta/boveda-datos.git" spellcheck="false">
+    <button type="submit">Siguiente</button>
+  </form>
+  {% if info.publica %}
+    <details><summary>La clave de la bóveda{{ ayuda("repositorio.clave") }}</summary><pre class="revelado">{{ info.publica }}</pre></details>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

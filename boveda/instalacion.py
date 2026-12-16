@@ -50,6 +50,7 @@ from . import arranque as ARR
 from . import ayudante_cliente as AY
 from . import ayudante_protocolo as P
 from . import nuevo as N
+from . import remoto as REM
 from . import seguridad as S
 from .ayudante_cliente import ErrorAyudante
 
@@ -656,10 +657,15 @@ def _hacer_datos(ctx: Ctx) -> Resultado:
         except ARR.ErrorArranque as e:
             return Resultado(False, str(e))
         return Resultado(True, "Bóveda nueva: repo de datos vacío, en esquema 1, cifrado para la identidad y el rescate.")
+    if modo in ("remoto-ver", "remoto-clonar"):
+        return _datos_desde_remoto(ctx, modo)
     if modo != "conectar":
         return Resultado(False, "Elige «bóveda nueva» o «conectar».")
     if not ARR._hay_datos(cfg.datos):
         return Resultado(False, "No hay repo de datos en BOVEDA_DATOS: elige «bóveda nueva».")
+    if REM.url_actual(cfg, cfg.datos):
+        # 0.6.0: lo que quien ya tiene acceso subió (las claves nuevas en .sops.yaml), sin ir a la consola.
+        REM.traer(cfg, cfg.datos)
     if _acceso_al_vault(cfg):
         return Resultado(True, "Conectado: la identidad abre el vault.")
     pub = leer_claves(cfg)
@@ -668,12 +674,41 @@ def _hacer_datos(ctx: Ctx) -> Resultado:
                             "orden": _orden_de_acceso()})
 
 
+def _datos_desde_remoto(ctx: Ctx, modo: str) -> Resultado:
+    """0.6.0: traer desde la web un repo de datos que ya existe, en cualquier servidor git por SSH o en una carpeta.
+    «remoto-ver»: la clave de la bóveda y la huella del servidor, para registrar y comprobar. «remoto-clonar»: con la
+    huella confirmada, fija el servidor y clona en BOVEDA_DATOS. Nada de `gh` ni de cuentas: una clave de despliegue."""
+    cfg, texto = ctx.cfg, str(ctx.form.get("url", ""))
+    if ARR._hay_datos(cfg.datos):
+        return Resultado(False, "Ya hay un repo de datos aquí: pulsa «Comprobar acceso».")
+    try:
+        url = REM.analizar(texto)
+        if modo == "remoto-ver":
+            claves = REM.escanear(url) if url.tipo == "ssh" else []
+            publica = REM.asegurar_clave(cfg) if url.tipo == "ssh" else None
+            return Resultado(False, "Registra la clave de la bóveda en ese repo y comprueba la huella del servidor; "
+                                    "después, «Traer el repo».",
+                             extra={"remoto": {"url": url.texto, "tipo": url.tipo, "host": url.host,
+                                               "claves": claves, "publica": publica}})
+        r = REM.clonar(cfg, cfg.datos, texto, str(ctx.form.get("huella", "")))
+    except REM.ErrorRemoto as e:
+        return Resultado(False, str(e))
+    if not r.ok:
+        return Resultado(False, r.texto)
+    if _acceso_al_vault(cfg):
+        return Resultado(True, r.texto + " Tu identidad lo abre.")
+    pub = leer_claves(cfg)
+    return Resultado(False, r.texto + " Pero tu identidad todavía no puede abrirlo. Quien ya tiene acceso lo añade así:",
+                     extra={"publica": pub["humana"] if pub else "", "publica_rescate": (pub or {}).get("rescate") or "",
+                            "orden": _orden_de_acceso()})
+
+
 def _orden_de_acceso() -> list:
     return ["En el repo de datos, añade las claves públicas de arriba a .sops.yaml (creation_rules de los dos ficheros).",
             "Luego, en ese repo: sops updatekeys vault/sops/services.sops.env",
             "y: sops updatekeys vault/sops/infrastructure.sops.yaml",
-            "Sube el cambio. Aquí, en la consola: runuser -u boveda -- git -C <carpeta de datos> pull",
-            "Vuelve aquí y pulsa «Comprobar acceso»."]
+            "Sube el cambio a la copia remota.",
+            "Vuelve aquí y pulsa «Comprobar acceso»: la bóveda trae el cambio sola."]
 
 
 def _vista_datos(ctx: Ctx) -> dict:

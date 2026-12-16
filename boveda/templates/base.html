@@ -17,7 +17,8 @@
   {# 0.4.15: cuatro entradas y «Más»; lo demás cuelga de la infraestructura (nodo → máquina → programa). #}
   {% macro enlace(endpoint, texto) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ texto }}</a>{% endmacro %}
   {% set en_mas = request.endpoint in ("lista_programas", "agentes_web.propuestas_lista", "agentes_web.agentes_lista",
-                                        "adoptar_lista", "nodos_web.pagina", "versiones_web.pagina", "guardar") %}
+                                        "adoptar_lista", "nodos_web.pagina", "versiones_web.pagina", "guardar",
+                                        "repositorio_web.pagina") %}
   <nav aria-label="Principal">
     {{ enlace("inicio", "Infraestructura") }}
     {{ enlace("lista_secretos", "Secretos") }}
@@ -34,6 +35,7 @@
         {{ enlace("adoptar_lista", "Adoptar") }}
         {{ enlace("versiones_web.pagina", "Versiones") }}
         {{ enlace("guardar", "Guardar") }}
+        {{ enlace("repositorio_web.pagina", "Repositorio") }}
         {% endif %}
       </div>
     </details>

@@ -219,6 +219,11 @@ done
 if [ "$MODO" = produccion ] && [ -n "$VERSION" ]; then
   command -v ssh-keygen >/dev/null 2>&1 || fallo "falta 'ssh-keygen' (git verify-tag de firmas SSH lo necesita)"
 fi
+# 0.6.0: la copia remota de los datos va por SSH (boveda/remoto.py). Sin esto, la bóveda funciona, pero «Repositorio»
+# solo admite carpetas de esta máquina: se avisa, no se para.
+for b in ssh ssh-keygen ssh-keyscan; do
+  command -v "$b" >/dev/null 2>&1 || echo "aviso: falta '$b' (paquete openssh-client): la copia remota por SSH no funcionará" >&2
+done
 if [ "$MODO" = produccion ] && [ -z "$PREFIJO" ] && [ "$(id -u)" != 0 ] && [ "$COMPROBAR" = 0 ]; then
   fallo "producción se instala como root (o usa --prefijo para pruebas)"
 fi

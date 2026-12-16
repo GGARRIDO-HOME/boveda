@@ -199,6 +199,11 @@ class Motor(abc.ABC):
 
     @abc.abstractmethod
     def subir(self) -> Resultado: ...
+    # 0.6.0: al remoto que se eligió en «Repositorio» (boveda/remoto.py). Rechazado si el remoto va por delante.
+
+    @abc.abstractmethod
+    def traer(self) -> Resultado: ...
+    # 0.6.0: lo nuevo del remoto, solo si avanza (fast-forward). Lo que no escribió esta bóveda queda por aceptar.
 
     # ── Escrituras del repo y un solo escritor ───────────────────────────────
     @abc.abstractmethod

@@ -4,7 +4,7 @@
   <details class="opcion" open>
     <summary>1. Empezar de cero</summary>
     <p>Crea un repo vacío en <code>{{ ver.datos }}</code>, cifrado para tu identidad y tu clave de rescate. Es lo
-      normal si es tu primera bóveda. Más adelante podrás subirlo a un repo privado de GitHub como copia.</p>
+      normal si es tu primera bóveda. Después, en «Repositorio», eliges dónde guardar su copia remota (cualquier servidor git o una carpeta).</p>
     <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="modo" value="nueva">
@@ -12,14 +12,41 @@
     </form>
   </details>
 
-  <details class="opcion">
-    <summary>2. Ya tengo un repo de datos de la bóveda en GitHub</summary>
-    <p>Por ejemplo, de otra instalación, o uno importado con la opción 3. En la consola de este servidor, como root,
-      desde la carpeta <code>boveda</code> que descargaste al instalar, cambiando <code>TU_CUENTA/TU_REPO</code>:</p>
-    <pre>cd ~/boveda && bash empaquetado/conectar-datos.sh TU_CUENTA/TU_REPO</pre>
-    <p>Entra en GitHub con un código (si no lo estabas), crea una clave que <strong>solo</strong> sirve para ese repo,
-      la registra en él, clona el repo en <code>{{ ver.datos }}</code> y vuelve a cerrar la sesión de GitHub. Después,
-      vuelve a cargar esta página: saldrá «Comprobar acceso».</p>
+  <details class="opcion"{% if extra.remoto %} open{% endif %}>
+    <summary>2. Ya tengo un repo de datos de la bóveda en otro sitio</summary>
+    <p>Por ejemplo, la copia remota de otra instalación (GitHub, GitLab, Codeberg, Gitea, un servidor tuyo por SSH) o
+      una carpeta en otro disco. Pega su dirección SSH (<code>git@servidor:cuenta/repo.git</code>) o la ruta.</p>
+    {% if not extra.remoto %}
+    <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="modo" value="remoto-ver">
+      <label for="url-datos">Dirección del repo</label>
+      <input id="url-datos" type="text" name="url" required maxlength="320" spellcheck="false"
+             placeholder="git@servidor:cuenta/boveda-datos.git">
+      <button type="submit">Siguiente</button>
+    </form>
+    {% else %}
+    <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="modo" value="remoto-clonar">
+      <input type="hidden" name="url" value="{{ extra.remoto.url }}">
+      <p>Repo: <code>{{ extra.remoto.url }}</code></p>
+      {% if extra.remoto.tipo == "ssh" %}
+        <p><strong>1.</strong> Registra esta clave en ese repo como <em>clave de despliegue con escritura</em> (solo ese
+          repo, nunca tu cuenta):</p>
+        <pre class="revelado">{{ extra.remoto.publica }}</pre>
+        <fieldset><legend><strong>2.</strong> Elige la huella de {{ extra.remoto.host }} que coincide con la que publica
+          tu proveedor (o la de tu servidor)</legend>
+        {% for c in extra.remoto.claves %}
+          <label><input type="radio" name="huella" value="{{ c.huella }}" required{% if c.publicada and loop.first %} checked{% endif %}>
+            {{ c.tipo }} <code>{{ c.huella }}</code>
+            {% if c.publicada %}✔ coincide con la publicada{% elif c.publicada is sameas false %}✗ NO es la publicada: no la elijas{% endif %}</label>
+        {% endfor %}
+        </fieldset>
+      {% endif %}
+      <button type="submit">Traer el repo</button>
+    </form>
+    {% endif %}
   </details>
 
   <details class="opcion">
@@ -31,7 +58,7 @@
   --destinatarios {{ ver.pub.rescate if ver.pub and ver.pub.rescate else "TU_CLAVE_DE_RESCATE" }} \
   ./boveda-datos</pre>
     <p>Crea un repo nuevo, cifrado ya para tu identidad y tu clave de rescate, sin descifrar nada y sin tocar el
-      viejo. Súbelo a un repo <strong>privado</strong> de GitHub y sigue la opción 2.</p>
+      viejo. Súbelo a un repo <strong>privado</strong> (en el servidor git que quieras) y sigue la opción 2.</p>
   </details>
 {% else %}
   <form method="post" action="{{ accion or url_for('instalar.paso_post', nombre=paso.nombre) }}" class="caja">

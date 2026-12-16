@@ -1,5 +1,33 @@
 # Cambios
 
+## 0.6.0
+Seguridad: no
+
+La bóveda no depende de ninguna máquina ni de ninguna cuenta concreta para guardar su copia: **dónde se guardan los
+secretos se elige y se cambia desde la interfaz.** Incluye la 0.5.6 (la orden del nodo cambia: vuelve a instalarla
+en cada nodo).
+
+- **«Repositorio» (Más → Repositorio).** Enseña dónde está el repo de datos cifrado y su copia remota, y deja elegirla,
+  cambiarla, probarla, traer de ella, subir a ella o dejar de usarla. Vale cualquier servidor git por SSH (GitHub,
+  GitLab, Codeberg, Gitea, Forgejo, uno propio con puerto) o una carpeta de la máquina (un repo «bare» en otro disco).
+  https no: obligaría a guardar una contraseña o un token de la cuenta.
+- **La bóveda tiene su propia clave SSH** (`BOVEDA_ESTADO/remoto/clave`, 0600) y la enseña para registrarla como clave
+  de despliegue con escritura de ESE repo. Usa `ssh -F /dev/null`, sin agente, con su propio `known_hosts`: nada de
+  la configuración SSH de la máquina. Las instalaciones de antes, sin clave propia, siguen con el `ssh` del sistema
+  hasta que elijas el remoto en «Repositorio».
+- **La clave del servidor no se acepta a ciegas.** Se enseña su huella, la persona la confirma, y se vuelve a leer al
+  confirmar: si cambió entre medias, no se guarda nada. La de github.com se compara con la que publica GitHub.
+- **«Traer»** (en Repositorio y en Guardar) trae lo nuevo del remoto solo si avanza, también con cambios sin guardar
+  en otros ficheros. Si las dos copias se separaron, no las mezcla: lo dice. Lo que no escribió esta bóveda queda en
+  solo lectura hasta aceptarlo en Salud, como siempre. **«Subir»** rechazado porque el remoto va por delante dice que
+  hay que traer antes (antes salía el error de git).
+- **En el asistente de instalación, «Ya tengo un repo de datos en otro sitio» se hace en la web**: dirección, clave,
+  huella y «Traer el repo». Ya no hace falta `gh`, ni una cuenta de GitHub abierta en el servidor, ni la consola.
+  «Comprobar acceso» trae solo lo que se subió para dar acceso a la identidad nueva.
+- Los hooks de `.git/hooks` no se ejecutan al traer ni al subir (solo los de `ops/hooks`, vigilados por el ancla,
+  como en el motor). git solo habla SSH y carpetas locales (`protocol.allow=never` para lo demás).
+- `instalar.sh` avisa si falta `openssh-client`.
+
 ## 0.5.7
 Seguridad: no
 

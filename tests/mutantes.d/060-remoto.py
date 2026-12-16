@@ -1,0 +1,51 @@
+# Mutantes de la 0.6.0: la copia remota del repo de datos, gestionada desde la bóveda (boveda/remoto.py).
+# Misma forma que tests/mutantes.py: (nombre, fichero, texto original, texto mutado, pruebas que tienen que fallar).
+R = "tests/test_060_remoto.py::"
+F = "boveda/remoto.py"
+
+# «Un clon fallido deja restos» no va: git ya limpia lo que creó al fallar, y el barrido de remoto.clonar solo cuenta
+# cuando el clon se corta por tiempo (no se puede provocar en una prueba sin esperar 300 s).
+MUTANTES = [
+    ("060: el ssh de la bóveda lee la configuración del sistema", F,
+     '    opciones = ["ssh", "-F", "/dev/null", "-i",', '    opciones = ["ssh", "-i",',
+     f"{R}test_con_clave_propia_no_usa_nada_del_sistema"),
+    ("060: se acepta cualquier clave de servidor", F,
+     '"-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",', '"-o", "StrictHostKeyChecking=no", "-o", "BatchMode=yes",',
+     f"{R}test_con_clave_propia_no_usa_nada_del_sistema"),
+    ("060: se usa el agente SSH del sistema", F,
+     '"-o", "IdentityAgent=none", ', '',
+     f"{R}test_con_clave_propia_no_usa_nada_del_sistema"),
+    ("060: la clave del servidor no se vuelve a leer al confirmar", F,
+     "    elegida = next((c for c in claves if c[\"huella\"] == huella), None)",
+     "    elegida = next((c for c in claves), None)",
+     f"{R}test_si_el_servidor_cambia_de_clave_entre_ver_y_confirmar_no_se_fija"),
+    ("060: una clave distinta de la publicada se acepta", F,
+     '    if elegida["publicada"] is False:', '    if False:',
+     f"{R}test_una_clave_distinta_de_la_publicada_no_se_acepta"),
+    ("060: fijar el servidor borra las claves de los demás", F,
+     'if l.split(" ", 1)[0] != url.host_conocido]\n    except OSError:\n        previas = []',
+     'if False]\n    except OSError:\n        previas = []',
+     f"{R}test_fijar_otra_vez_sustituye_la_del_mismo_servidor_y_deja_las_demas"),
+    ("060: escanear admite líneas de otro servidor", F,
+     '        if len(partes) < 3 or partes[0] != url.host_conocido:', '        if len(partes) < 3:',
+     f"{R}test_escanear_solo_admite_lineas_del_servidor_pedido"),
+    ("060: https se admite", F,
+     '    if t.startswith(("https://", "http://")):\n        raise', '    if False:\n        raise',
+     f"{R}test_https_dice_que_use_ssh"),
+    ("060: «..» se admite en la dirección", F,
+     '    if ".." in re.split(r"[/:]", t) or', '    if False or',
+     f"{R}test_direcciones_que_no_se_admiten"),
+    ("060: traer mezcla dos copias separadas", F,
+     "    if delante:\n        return Resultado(False, f\"Las dos copias", "    if False:\n        return Resultado(False, f\"Las dos copias",
+     f"{R}test_conectar_subir_y_traer_de_punta_a_punta"),
+    ("060: los hooks de .git/hooks se ejecutan", F,
+     "core.hooksPath={hooks if hooks.is_dir() else '/dev/null'}", "core.fsmonitor=false",
+     f"{R}test_los_hooks_del_repo_no_se_ejecutan_si_no_son_los_vigilados"),
+    ("060: clonar pisa una carpeta llena", F,
+     '    if destino.exists() and (not destino.is_dir() or any(destino.iterdir())):\n        return Resultado(False, f"{destino} no está vacía',
+     '    if False:\n        return Resultado(False, f"{destino} no está vacía',
+     f"{R}test_clonar_trae_un_repo_a_una_carpeta_vacia_y_no_pisa_una_llena"),
+    ("060: la clave de la bóveda queda legible", F,
+     "    os.chmod(ruta_clave(cfg), 0o600)", "    os.chmod(ruta_clave(cfg), 0o644)",
+     f"{R}test_con_clave_propia_no_usa_nada_del_sistema"),
+]

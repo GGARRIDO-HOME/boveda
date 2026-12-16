@@ -564,6 +564,12 @@ class MotorDoble(Motor):
         self._anotar("subir")
         return self._fallo("subir") or Resultado(0, "subido")
 
+    def traer(self):
+        self._exigir_anclado()
+        self._exigir_escritor()
+        self._anotar("traer")
+        return self._fallo("traer") or Resultado(0, "traído")
+
     def copia(self):
         return copy.deepcopy(self)
 

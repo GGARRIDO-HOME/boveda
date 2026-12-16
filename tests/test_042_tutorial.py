@@ -42,7 +42,8 @@ def test_datos_sin_repo_ofrece_las_tres_opciones_con_tus_claves(app, ayudante, c
     html = _html(c, "datos")
     claves = INS.leer_claves(cfg)
     assert "1. Empezar de cero" in html and "Crear bóveda nueva" in html
-    assert "2. Ya tengo un repo de datos" in html and "conectar-datos.sh" in html and str(cfg.datos) in html
+    # 0.6.0: la opción 2 se hace en la web (dirección, clave de la bóveda y huella), sin consola ni conectar-datos.sh.
+    assert "2. Ya tengo un repo de datos" in html and 'value="remoto-ver"' in html and "conectar-datos.sh" not in html
     assert "3. Vengo de un vault" in html and "boveda importar" in html
     assert claves["humana"] in html and claves["rescate"] in html, "importar cifra para la identidad y el rescate"
     assert "name=\"modo\" value=\"conectar\"" not in html
@@ -65,7 +66,8 @@ def test_sin_acceso_enseña_tambien_la_clave_de_rescate(app, ayudante, cfg):
     html = paso(c, "datos", modo="conectar").get_data(as_text=True)
     claves = INS.leer_claves(cfg)
     assert claves["humana"] in html and claves["rescate"] in html
-    assert "git -C" in html and "pull" in html
+    # 0.6.0: el cambio se sube a la copia remota y «Comprobar acceso» lo trae solo: sin `git -C … pull` en consola.
+    assert "sops updatekeys" in html and "Sube el cambio a la copia remota" in html and "git -C" not in html
 
 
 def test_instalando_no_sale_el_aviso_de_solo_lectura_sino_el_del_asistente(base, ayudante):

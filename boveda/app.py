@@ -91,7 +91,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
             _barrido_seguro(todas=False)
     # La API de agentes y sus pantallas van en módulos aparte (paso 6): dependen de los
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
-    from . import agentes_web, nodos_web, versiones_web
+    from . import agentes_web, nodos_web, repositorio_web, versiones_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
         from .acceso_web import bp as bp_acceso
@@ -103,6 +103,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(bp_api)
     app.register_blueprint(agentes_web.bp)
     app.register_blueprint(nodos_web.bp)
+    app.register_blueprint(repositorio_web.bp)   # 0.6.0: dónde se guarda la copia remota
     app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
     return app
 

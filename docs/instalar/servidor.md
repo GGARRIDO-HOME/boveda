@@ -96,21 +96,12 @@ MAYÚSCULAS.
 
    2. **Tus datos.** Dónde se guardan tus secretos cifrados. Elige **una** opción:
       - «Empezar de cero»: pulsa **«Crear bóveda nueva»**.
-      - «Ya tengo un repo de datos» (en GitHub). Tu repo de datos es privado, así que antes instala `gh`, el programa
-        de GitHub (en la consola, una sola vez):
-
-        ```bash
-        curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-          -o /usr/share/keyrings/githubcli-archive-keyring.gpg
-        echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-          > /etc/apt/sources.list.d/github-cli.list
-        apt-get update && apt-get install -y gh
-        ```
-
-        Después, en la consola, una orden conecta el repo: `cd ~/boveda && bash empaquetado/conectar-datos.sh TU_CUENTA/TU_REPO`.
-        El guion te pide entrar en GitHub: elige «Login with a web browser», abre la dirección que sale en tu ordenador
-        y pega el código. Al acabar, el guion cierra la sesión de GitHub sola. Después recarga la página y pulsa
-        **«Comprobar acceso»**. Si tu identidad aún no abre ese repo, la página te dice cómo darle acceso.
+      - «Ya tengo un repo de datos de la bóveda en otro sitio». Pega la dirección **SSH** del repo
+        (`git@servidor:cuenta/repo.git`, de GitHub, GitLab, Codeberg, Gitea o un servidor tuyo) o la ruta de una carpeta.
+        La página te enseña la clave de la bóveda: regístrala en ese repo como **clave de despliegue con escritura**
+        (solo ese repo, nunca tu cuenta). También te enseña la huella del servidor: compárala con la que publica tu
+        proveedor. Después, **«Traer el repo»**. Si tu identidad aún no abre ese repo, la página te dice cómo darle
+        acceso. No hace falta `gh` ni entrar en ninguna cuenta desde el servidor.
       - «Vengo de un vault cifrado con sops»: la página te da la orden para importarlo con tus claves.
 
       ![Las tres opciones de Datos](img/05-datos.png)

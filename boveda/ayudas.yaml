@@ -465,6 +465,24 @@ guardar.subir:
   que: "Envía el historial a la copia remota del repositorio, fuera de tu equipo."
   cuidado: "Hazlo cuando estés seguro de lo que has guardado."
 
+repositorio.que_es:
+  titulo: "Dónde se guardan tus secretos"
+  que: "Tus secretos se guardan cifrados en un repositorio git de este servidor. Aquí eliges una copia remota (un repo privado en GitHub, GitLab, Codeberg, Gitea, un servidor tuyo o una carpeta en otro disco) para no perderlos si se pierde este servidor."
+  cuidado: "En la copia remota solo hay datos cifrados, pero usa un repo PRIVADO: el historial dice qué secretos hay y cuándo cambiaron."
+
+repositorio.clave:
+  titulo: "La clave de la bóveda"
+  que: "Una clave SSH que solo sirve para que esta bóveda entre en ESE repo. Regístrala en el repo como clave de despliegue (deploy key) con permiso de escritura, nunca en tu cuenta: así no abre tus otros repos."
+
+repositorio.huella:
+  titulo: "La huella del servidor"
+  que: "Es la marca de la clave del servidor git. Compárala con la que publica tu proveedor en su web (o con la de tu servidor: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub). Si coincide, nadie está en medio."
+  cuidado: "Si no coincide, no sigas."
+
+repositorio.traer:
+  titulo: "Traer de la copia remota"
+  que: "Trae lo que haya en el remoto y aquí no esté, solo si avanza (sin mezclar). Lo que no escribió esta bóveda queda en solo lectura hasta que lo aceptes en Salud."
+
 versiones.que_es:
   titulo: "Versiones de la bóveda"
   que: "Muestra qué versión está activa y permite instalar otra o volver a una ya instalada. Al cambiar, la web se corta unos segundos."

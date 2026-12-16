@@ -41,6 +41,7 @@ import time
 import yaml
 
 from .. import propio as PR
+from .. import remoto as REM
 from .. import seguridad as S
 from ..config import Config, ErrorConfig
 from . import interpretes as I
@@ -928,4 +929,10 @@ class MotorPaquete(Motor):
 
     def subir(self) -> Resultado:
         self._exigir_escritor()
-        return self._correr(["git", *self._git_cfg(), "push"], tiempo=300)
+        r = REM.subir(self.cfg, self.raiz)
+        return Resultado(0 if r.ok else 1, r.texto)
+
+    def traer(self) -> Resultado:
+        self._exigir_escritor()
+        r = REM.traer(self.cfg, self.raiz)
+        return Resultado(0 if r.ok else 1, r.texto)
