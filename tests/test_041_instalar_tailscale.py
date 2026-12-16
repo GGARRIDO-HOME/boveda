@@ -14,7 +14,7 @@ PROXY = "http://127.0.0.1:8470"
 
 
 def _tailscale(carpeta: pathlib.Path, *, aprobado=False, serve=False, funnel=False, up_falla=False,
-              dns=DNS) -> pathlib.Path:
+              dns=DNS, tun=True) -> pathlib.Path:
     """Un `tailscale` de prueba con estado en ficheros: `up` lo pone en Running y `serve` apunta la web."""
     carpeta.mkdir(parents=True, exist_ok=True)
     (carpeta / "estado").write_text("Running" if aprobado else "NeedsLogin")
@@ -26,7 +26,7 @@ def _tailscale(carpeta: pathlib.Path, *, aprobado=False, serve=False, funnel=Fal
 d="{carpeta}"
 echo "$*" >> "$d/diario"
 case "$*" in
-  "status --json") printf '{{"BackendState": "%s", "Self": {{"DNSName": "{dns}."}}}}' "$(cat "$d/estado")" ;;
+  "status --json") printf '{{"BackendState": "%s", "TUN": {"true" if tun else "false"}, "Self": {{"DNSName": "{dns}."}}}}' "$(cat "$d/estado")" ;;
   "serve status --json") cat "$d/serve.json" ;;
   "funnel status --json") cat "$d/funnel.json" ;;
   "serve --bg --https=443 {PROXY}") printf '%s' '{json.dumps(web)}' > "$d/serve.json" ;;
@@ -60,7 +60,7 @@ def test_tailscale_aprueba_sirve_y_escribe_la_url(repo_firmado, tmp_path):
     r = _instalar(repo_firmado, x, ts, "--tailscale")
     assert r.returncode == 0, r.stdout + r.stderr
     diario = _diario(ts)
-    assert "up --hostname=boveda --timeout=10m" in diario
+    assert "up --hostname=boveda --accept-dns=false --timeout=10m" in diario, "el DNS del equipo se queda como estaba"
     assert f"serve --bg --https=443 {PROXY}" in diario
     assert not any("funnel" in l and "status" not in l for l in diario), "nunca se pide funnel"
     assert f"BOVEDA_URL=https://{DNS}\n" in _env(x)
@@ -93,7 +93,7 @@ def test_hostname_propio(repo_firmado, tmp_path):
     ts = _tailscale(tmp_path / "ts")
     r = _instalar(repo_firmado, tmp_path / "p", ts, "--tailscale", "--hostname", "secretos-casa")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "up --hostname=secretos-casa --timeout=10m" in _diario(ts)
+    assert "up --hostname=secretos-casa --accept-dns=false --timeout=10m" in _diario(ts)
 
 
 @pytest.mark.parametrize("nombre", ["Boveda", "-boveda", "bóveda", "a b", "x" * 64, ""])
@@ -170,3 +170,30 @@ def test_un_nombre_dns_raro_no_se_escribe(repo_firmado, tmp_path):
     r = _instalar(repo_firmado, x, ts, "--tailscale")
     assert r.returncode != 0 and "no sé el nombre de este equipo" in r.stderr
     assert not [l for l in _env(x).splitlines() if l.startswith("BOVEDA_URL=")]
+
+
+# ── 0.5.7: en espacio de usuario el canal de agentes no puede abrir: el instalador lo dice ──
+def test_tailscale_en_userspace_avisa_del_canal_de_agentes(repo_firmado, tmp_path):
+    ts = _tailscale(tmp_path / "ts", tun=False)
+    r = _instalar(repo_firmado, tmp_path / "p", ts, "--tailscale")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "modo userspace" in r.stdout and "canal de agentes" in r.stdout and "Tailscale con TUN" in r.stdout
+    assert "NO abrirá" not in r.stdout, "sin canal configurado, el aviso es solo informativo"
+
+
+def test_tailscale_en_userspace_con_canal_configurado_lo_dice_claro(repo_firmado, tmp_path):
+    ts = _tailscale(tmp_path / "ts", tun=False)
+    x = tmp_path / "p"
+    assert _instalar(repo_firmado, x).returncode == 0
+    env = x / "etc/boveda/boveda.env"
+    env.write_text(env.read_text() + "BOVEDA_AGENTES_NODOS=tag:agentes\nBOVEDA_AGENTES_ESCUCHA=100.64.1.2:8472\n")
+    r = _instalar(repo_firmado, x, ts, "--tailscale")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "BOVEDA_AGENTES_ESCUCHA" in r.stdout and "NO abrirá" in r.stdout
+
+
+def test_tailscale_con_tun_no_avisa(repo_firmado, tmp_path):
+    ts = _tailscale(tmp_path / "ts", tun=True)
+    r = _instalar(repo_firmado, tmp_path / "p", ts, "--tailscale")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "userspace" not in r.stdout + r.stderr

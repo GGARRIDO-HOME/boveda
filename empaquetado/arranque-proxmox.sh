@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Arranque de la bóveda en un nodo Proxmox. Se ejecuta como root en el nodo (shell web o consola).
 #
-#   bash arranque-proxmox.sh --firmante allowed_signers                       CT nuevo, etiqueta v0.5.6
+#   bash arranque-proxmox.sh --firmante allowed_signers                       CT nuevo, etiqueta v0.5.7
 #   bash arranque-proxmox.sh --firmante allowed_signers --ct-existente 140   retoma un CT ya creado
 #   bash arranque-proxmox.sh --firmante allowed_signers --fuente /root/boveda --solo-nodo --ct-existente 140
 #                                                       solo el nodo, con la bóveda ya instalada dentro del CT (ruta B)
@@ -10,7 +10,7 @@
 #   --ctid N (140)                  --ip dhcp|A.B.C.D/NN (dhcp)     --gw A.B.C.D (solo con --ip fija)
 #   --puente vmbrN (vmbr0)          --almacen NOMBRE (local)        --memoria MiB (2048)
 #   --disco GiB (16)                --hostname NOMBRE (boveda)
-#   --etiqueta vX.Y.Z (v0.5.6)      --fuente URL-GIT (el repo de la bóveda)  o  --bundle FICHERO
+#   --etiqueta vX.Y.Z (v0.5.7)      --fuente URL-GIT (el repo de la bóveda)  o  --bundle FICHERO
 #   --firmante FICHERO              obligatorio: el allowed_signers que publica la release
 #   --ct-existente N                no crea el CT: retoma uno ya creado
 #   --solo-nodo                     con --ct-existente: no toca el CT; solo prepara este nodo (copias y orden forzada)
@@ -41,7 +41,7 @@ ALMACEN=local
 MEMORIA=2048
 DISCO=16
 HOST_CT=boveda
-ETIQUETA=v0.5.6
+ETIQUETA=v0.5.7
 FUENTE=https://github.com/GGARRIDO-HOME/boveda.git
 FUENTE_DADA=0
 BUNDLE=""
@@ -208,7 +208,7 @@ ct_sops() {  # $1 = versión, $2 = sha256 fijado. El temporal es propio (mktemp)
   install -m 0755 "$t" "${BOVEDA_RAIZ_CT:-}/usr/local/bin/sops"
   rm -f "$t"
 }
-ct_tailscale() {  # repositorio apt firmado de Tailscale, y tailscaled en espacio de usuario
+ct_tailscale() {  # repositorio apt firmado de Tailscale; el modo (TUN o espacio de usuario) lo pone ct_ts_modo
   export DEBIAN_FRONTEND=noninteractive
   curl -fsSL -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
     https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
@@ -216,13 +216,20 @@ ct_tailscale() {  # repositorio apt firmado de Tailscale, y tailscaled en espaci
     > /etc/apt/sources.list.d/tailscale.list
   apt-get update -qq
   apt-get install -y -qq tailscale
-  local flags='FLAGS="--tun=userspace-networking"'
-  if [ "$(grep '^FLAGS=' /etc/default/tailscaled 2>/dev/null || true)" != "$flags" ]; then
-    sed -i '/^FLAGS=/d' /etc/default/tailscaled 2>/dev/null || true
-    echo "$flags" >> /etc/default/tailscaled
+  ct_ts_modo
+  systemctl enable --now tailscaled
+}
+# 0.5.7: con /dev/net/tun (el CT se crea con dev0 desde Proxmox VE 8.1), Tailscale con TUN: hay interfaz tailscale0 con la
+# IP de la tailnet y el canal de agentes puede escuchar en ella. Sin él, en espacio de usuario: la web va igual (tailscale
+# serve), pero ninguna interfaz tiene esa IP y BOVEDA_AGENTES_ESCUCHA no puede abrir (docs/API-AGENTES.md).
+ct_ts_modo() {
+  local f="${BOVEDA_RAIZ_CT:-}/etc/default/tailscaled" flags='FLAGS="--tun=userspace-networking"'
+  if [ -c "${BOVEDA_RAIZ_CT:-}/dev/net/tun" ]; then flags='FLAGS=""'; fi
+  if [ "$(grep '^FLAGS=' "$f" 2>/dev/null || true)" != "$flags" ]; then
+    sed -i '/^FLAGS=/d' "$f" 2>/dev/null || true
+    echo "$flags" >> "$f"
     systemctl restart tailscaled
   fi
-  systemctl enable --now tailscaled
 }
 # $1 = URL o bundle. `init.defaultBranch` fijado: un bundle sin HEAD hace que git clone avise con «hint:» (ensayo 18-11).
 ct_clonar() { git -c init.defaultBranch=main clone --quiet --no-checkout --template= "$1" "${BOVEDA_RAIZ_CT:-}/opt/boveda-src"; }
@@ -262,9 +269,12 @@ ct_oferta() {  # 0.4.9: el nodo se ofrece a la bóveda. $1 nodo, $2 IP, $3 tipo,
 ct_ip() { ip -4 -o addr show dev eth0 | awk '/scope global/ { print $4 }' | sed -n 1p; }
 ct_ts_estado() { tailscale status --json 2>/dev/null | grep -o '"BackendState": *"[A-Za-z]*"' || true; }
 ct_ts_arrancar() {  # $1 = hostname. Sale en segundo plano; la URL de aprobación queda en un fichero 0600
+  # --accept-dns=false (0.5.7): con TUN, Tailscale se quedaría el /etc/resolv.conf que pone Proxmox. La bóveda no usa
+  # MagicDNS (llega a los nodos por IP y su nombre lo lee de `tailscale status`).
   umask 077
-  nohup tailscale up --hostname="$1" >/run/boveda-ts.salida 2>&1 </dev/null &
+  nohup tailscale up --hostname="$1" --accept-dns=false >/run/boveda-ts.salida 2>&1 </dev/null &
 }
+ct_ts_tun() { tailscale status --json 2>/dev/null | grep -o '"TUN": *[a-z]*' || true; }
 ct_ts_url() { grep -o 'https://login\.tailscale\.com/[^[:space:]]*' /run/boveda-ts.salida 2>/dev/null | sed -n 1p || true; }
 ct_ts_parar() { pkill -x tailscale || true; rm -f /run/boveda-ts.salida; }
 ct_serve() { tailscale serve --bg --https=443 http://127.0.0.1:8470 >/dev/null; }
@@ -383,6 +393,29 @@ ajustar_exclusiones() {
 }
 
 
+# 0.5.7: `devN` (pasar un dispositivo al CT) llegó con Proxmox VE 8.1. Con él, el CT nuevo lleva /dev/net/tun.
+pve_da_dispositivos() {
+  local v mayor menor
+  v=$(pveversion 2>/dev/null | sed -n 's#^pve-manager/\([0-9]\{1,3\}\)\.\([0-9]\{1,3\}\).*#\1 \2#p' | sed -n 1p)
+  [ -n "$v" ] || return 1
+  read -r mayor menor <<<"$v"
+  [ "$mayor" -gt 8 ] || { [ "$mayor" = 8 ] && [ "$menor" -ge 1 ]; }
+}
+ct_con_tun() { grep -Eq '^dev[0-9]+: (path=)?/dev/net/tun(,|$)' <<<"$(pct config "$CTID")"; }
+AVISO_TS=""
+aviso_userspace() {  # Tailscale en espacio de usuario: la web va, el canal de agentes no puede abrir
+  AVISO_TS="Aviso: Tailscale va en modo userspace en el CT $CTID. La web funciona, pero el canal de agentes"
+  AVISO_TS+=" (BOVEDA_AGENTES_ESCUCHA) no podrá abrir: ninguna interfaz tiene la IP de la tailnet."
+  if ct_con_tun; then
+    AVISO_TS+=$'\n  El CT ya tiene /dev/net/tun: pásalo a TUN como dice docs/API-AGENTES.md («Tailscale con TUN»).'
+  elif pve_da_dispositivos; then
+    AVISO_TS+=$'\n'"  Para el canal: pct set $CTID --dev0 /dev/net/tun, reinicia el CT y sigue docs/API-AGENTES.md («Tailscale con TUN»)."
+  else
+    AVISO_TS+=$'\n  Este Proxmox no pasa dispositivos a un CT (hace falta 8.1 o posterior): sin canal de agentes en este CT.'
+  fi
+  echo "$AVISO_TS"
+}
+
 ts_aprobar() {  # la aprobación tiene 10 minutos; el enlace se enseña una vez
   local i url="" estado="" re_url='^https://login\.tailscale\.com/a/[A-Za-z0-9]{1,64}$'
   en_ct ct_ts_arrancar "$HOST_CT"
@@ -459,10 +492,24 @@ else
   fi
   plantilla_asegurar
   if [ "$IP" = dhcp ]; then RED="ip=dhcp"; else RED="ip=$IP,gw=$GW"; fi
+  # /dev/net/tun para Tailscale con TUN (y el canal de agentes en la IP de la tailnet). Sin Proxmox 8.1, o si el nodo
+  # no lo tiene (pct start fallaría con un dispositivo que no existe), sin él.
+  TUN=()
+  if ! pve_da_dispositivos; then
+    SIN_TUN="este Proxmox no pasa dispositivos a un CT: hace falta 8.1 o posterior"
+  elif [ ! -c "${RAIZ_NODO%/}/dev/net/tun" ]; then
+    SIN_TUN="este nodo no tiene /dev/net/tun: modprobe tun"
+  else
+    TUN=(--dev0 /dev/net/tun)
+  fi
   pct create "$CTID" "local:vztmpl/$PLANTILLA" --hostname "$HOST_CT" --ostype debian \
     --unprivileged 1 --features nesting=1 --cores 2 --memory "$MEMORIA" --swap 512 \
-    --rootfs "$ALMACEN:$DISCO" --net0 "name=eth0,bridge=$PUENTE,$RED" --onboot 1
-  echo "CT $CTID creado."
+    --rootfs "$ALMACEN:$DISCO" --net0 "name=eth0,bridge=$PUENTE,$RED" "${TUN[@]}" --onboot 1
+  if [ "${#TUN[@]}" = 0 ]; then
+    echo "CT $CTID creado, sin /dev/net/tun ($SIN_TUN)."
+  else
+    echo "CT $CTID creado (con /dev/net/tun para Tailscale)."
+  fi
 fi
 pct status "$CTID" | grep -q 'status: running' || pct start "$CTID"
 IP_CIDR=""
@@ -554,6 +601,9 @@ paso "Tailscale"
 case "$(en_ct ct_ts_estado || true)" in
   *'"Running"'*) echo "Tailscale ya estaba aprobado." ;;
   *) ts_aprobar ;;
+esac
+case "$(en_ct ct_ts_tun || true)" in
+  *false*) aviso_userspace ;;
 esac
 paso "tailscale serve hacia la web (sin funnel)"
 rc=0; serve_estado >/dev/null || rc=$?
@@ -657,4 +707,5 @@ if [ -z "$FIRMANTE_NODOS" ]; then
   echo "Los nodos aceptan SSH y límites, pero aún no configuraciones firmadas: falta el firmante."
   echo "Cuando el asistente tenga su clave de firma, repite este comando con --firmante-nodos FICHERO."
 fi
+if [ -n "$AVISO_TS" ]; then echo "$AVISO_TS"; fi
 echo "Listo: la bóveda queda en modo instalación, detrás de Tailscale."

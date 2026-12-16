@@ -201,6 +201,39 @@ de personas, que exige el login de Tailscale. Entra por un **segundo listener**,
 - Solo producción. El puerto no puede ser el de la web (`BOVEDA_PUERTO`).
 - Sin `tailscale whois` que funcione para el usuario de la web, el canal rechaza **todo** (`403`):
   falla cerrado. Es un requisito del despliegue, no de la app.
+- **Tailscale con TUN.** El canal escucha en la IP de la tailnet, y esa IP solo está en una interfaz (`tailscale0`) si
+  Tailscale va con TUN. En espacio de usuario (`--tun=userspace-networking`, lo que se usa en un CT sin
+  `/dev/net/tun`) no hay ninguna interfaz con esa IP y el canal **no puede abrir**. Ver «Tailscale con TUN» abajo.
+
+**Si no puede escuchar (0.5.7).** El canal va en su propio hilo y nunca muere en silencio:
+
+- Si al arrancar la IP aún no está en `tailscale0`, reintenta durante 2 minutos (pausas de 1, 2, 4, 8 y luego 10 s), con
+  un aviso en el diario por cada intento: `canal de agentes: aún no puedo escuchar en IP:puerto (motivo); reintento…`.
+- Si no lo consigue, deja **un** ERROR: `canal de agentes CERRADO: no puedo escuchar en IP:puerto (motivo) tras 120 s.
+  La web sigue; los agentes no entran…`, con lo que hay que mirar. Después sigue probando cada minuto, sin más avisos.
+  En cuanto la IP llega, abre solo: no hace falta reiniciar la web.
+- Solo cuando escucha de verdad dice `canal de agentes abierto en IP:puerto (nodos …)`.
+- Si el servidor del canal se cae ya abierto, lo dice con su traza y lo vuelve a abrir.
+- La web de las personas no espera al canal ni cae con él: la identidad desbloqueada vive en la memoria de ese proceso,
+  y tirarlo obligaría a desbloquear otra vez.
+
+Para verlo: `journalctl -u boveda -b | grep 'canal de agentes'`. La unidad arranca después de `tailscaled.service`
+(`After=`, sin exigirlo), así que en un arranque normal la IP ya suele estar.
+
+**Tailscale con TUN** (en un CT de Proxmox). El guion de arranque crea el CT con `/dev/net/tun` en Proxmox VE 8.1 o
+posterior y deja Tailscale con TUN (`docs/INSTALADOR-WEB.md` §4). Un CT hecho antes de la 0.5.7, o en un Proxmox más
+viejo, va en espacio de usuario. Para pasarlo a TUN (Proxmox VE 8.1 o posterior), como root:
+
+1. En el nodo: `pct set <CT> --dev0 /dev/net/tun` y `pct reboot <CT>`.
+2. En el CT: en `/etc/default/tailscaled`, `FLAGS=""` (sin `--tun=userspace-networking`), y
+   `systemctl restart tailscaled`.
+3. En el CT: `tailscale set --accept-dns=false`, para que Tailscale no se quede el `/etc/resolv.conf` que pone Proxmox
+   (la bóveda no usa MagicDNS).
+4. Comprobar: `tailscale status --json | grep '"TUN"'` dice `true` y `ip -4 addr show tailscale0` tiene la IP de
+   `BOVEDA_AGENTES_ESCUCHA`. No hace falta reiniciar la web (obligaría a desbloquear otra vez): desde la 0.5.7 el
+   canal abre solo en menos de un minuto. Con una versión anterior, sí: `systemctl restart boveda`.
+
+El cambio a TUN no toca la web de las personas: `tailscale serve` funciona igual en los dos modos.
 
 **Cómo se reconoce un nodo:** `tailscale whois --json <IP del que llama>`, y su `Node.Tags` tiene que
 contener una de las etiquetas de `BOVEDA_AGENTES_NODOS`. El acierto se guarda un minuto; un fallo, no.

@@ -202,18 +202,27 @@ su PR, y no toca lo que es de otra fase.
   pide confirmarla. La huella también se publica en la release.
 - **Crea el CT,** salvo con `--ct-existente N`:
   - no privilegiado, `nesting=1`;
+  - con `/dev/net/tun` (`--dev0 /dev/net/tun`) si el nodo es Proxmox VE 8.1 o posterior y lo tiene (0.5.7). En
+    versiones anteriores Proxmox no pasa dispositivos a un CT, y sin el dispositivo en el nodo `pct start` fallaría:
+    en los dos casos lo crea sin él y lo dice;
   - ID, IP, almacén y puente con valores por defecto que se pueden cambiar;
   - plantilla Debian 13, que descarga con `pveam` si no está.
-- **Dentro del CT:** paquetes base, sops con sha256 fijado y Tailscale desde su repositorio firmado,
-  con `--tun=userspace-networking` en un CT no privilegiado.
+  - Un CT de `--ct-existente` no cambia de configuración: si le falta `/dev/net/tun`, el guion lo avisa con la orden.
+- **Dentro del CT:** paquetes base, sops con sha256 fijado y Tailscale desde su repositorio firmado.
+  Con `/dev/net/tun`, Tailscale va con **TUN** (`FLAGS=""`): hay interfaz `tailscale0` con la IP de la tailnet, que es
+  donde escucha el canal de agentes (`docs/API-AGENTES.md`). Sin él, en espacio de usuario
+  (`--tun=userspace-networking`): la web va igual, pero el canal de agentes no puede abrir, y el guion lo avisa al
+  aprobar Tailscale y otra vez al final. Tailscale ya instalado no se toca al repetir el guion.
 - **Código:** clona la etiqueta (o usa un `--bundle`) dentro del CT, hace `git verify-tag` con el firmante y ejecuta
   `instalar.sh`.
 - **Nodo (0.3.0, revisión de seguridad):** el nodo obtiene la fuente POR SU CUENTA (clon o bundle), verifica la
   etiqueta con git desarmado contra el firmante que confirmó el usuario, y extrae de ese objeto solo
   `instalar_nodo.py` y `orden_forzada.py`. Nada de lo que hay en el CT se ejecuta en el nodo. Requiere `git` en el
   nodo (el guion se niega antes de tocar nada si falta). Vale con `--ct-existente` y al repetir el guion.
-- **Tailscale:** ejecuta `tailscale up --hostname=boveda`, enseña el enlace de aprobación, espera a que
-  se apruebe y después ejecuta `tailscale serve` (sin funnel).
+- **Tailscale:** ejecuta `tailscale up --hostname=boveda --accept-dns=false`, enseña el enlace de aprobación,
+  espera a que se apruebe y después ejecuta `tailscale serve` (sin funnel). `--accept-dns=false` (0.5.7): con TUN,
+  Tailscale se quedaría el `/etc/resolv.conf` que pone Proxmox, y la bóveda no usa MagicDNS. Un Tailscale que ya estaba
+  aprobado no se vuelve a levantar, así que esto solo vale para el primer `up`.
 - **En el nodo donde corre:**
   - añade `/var/lib/boveda/pimienta-huellas` y `/var/lib/boveda/.ssh` a las exclusiones de **todas** las tareas de
     copia (`pvesh`), sin perder las que ya había;

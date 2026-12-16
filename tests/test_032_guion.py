@@ -175,6 +175,62 @@ def test_ct_codigo_llama_a_boveda_ayudante_y_toma_la_ultima_linea(tmp_path):
     assert r.stdout == "ABCD-EFGH-JKLM-NPQR\n"
 
 
+
+# ── 0.5.7: el modo de Tailscale según lo que tenga el CT (ejecutado de verdad) ─────────────────────────────────────
+
+def _systemctl_falso(bindir):
+    bindir.mkdir(parents=True, exist_ok=True)
+    f = bindir / "systemctl"
+    f.write_text(f"#!/bin/sh\necho \"$*\" >> {str(bindir / 'systemctl.diario')!r}\n")
+    f.chmod(0o755)
+    return bindir / "systemctl.diario"
+
+
+def _tailscaled(raiz):
+    f = raiz / "etc/default/tailscaled"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text('# Set the port to listen on for incoming VPN packets.\nPORT="41641"\n\nFLAGS=""\n')   # el de Debian
+    return f
+
+
+def test_ct_ts_modo_con_dev_net_tun_deja_tun_sin_reiniciar(tmp_path):
+    raiz, env = _entorno(tmp_path, tmp_path / "bin")
+    diario = _systemctl_falso(tmp_path / "bin")
+    f = _tailscaled(raiz)
+    (raiz / "dev/net").mkdir(parents=True)
+    (raiz / "dev/net/tun").symlink_to("/dev/null")              # un dispositivo de caracteres, como /dev/net/tun
+    r = _bash(_def("ct_ts_modo") + "ct_ts_modo", env)
+    assert r.returncode == 0, r.stderr
+    assert 'FLAGS=""' in f.read_text().splitlines() and "userspace" not in f.read_text()
+    assert not diario.exists(), "el fichero de Debian ya era TUN: no hace falta reiniciar tailscaled"
+
+
+def test_ct_ts_modo_sin_dev_net_tun_va_en_espacio_de_usuario_una_vez(tmp_path):
+    raiz, env = _entorno(tmp_path, tmp_path / "bin")
+    diario = _systemctl_falso(tmp_path / "bin")
+    f = _tailscaled(raiz)
+    r = _bash(_def("ct_ts_modo") + "ct_ts_modo", env)
+    assert r.returncode == 0, r.stderr
+    flags = [l for l in f.read_text().splitlines() if l.startswith("FLAGS=")]
+    assert flags == ['FLAGS="--tun=userspace-networking"']
+    assert 'PORT="41641"' in f.read_text(), "el resto del fichero se queda"
+    assert diario.read_text().splitlines() == ["restart tailscaled"]
+    assert _bash(_def("ct_ts_modo") + "ct_ts_modo", env).returncode == 0
+    assert diario.read_text().splitlines() == ["restart tailscaled"], "repetirlo no reinicia otra vez"
+
+
+def test_ct_ts_modo_pasa_a_tun_si_el_ct_ya_tiene_el_dispositivo(tmp_path):
+    """Un fichero que venía en espacio de usuario y un CT que ya tiene /dev/net/tun: queda en TUN."""
+    raiz, env = _entorno(tmp_path, tmp_path / "bin")
+    diario = _systemctl_falso(tmp_path / "bin")
+    f = _tailscaled(raiz)
+    f.write_text(f.read_text().replace('FLAGS=""', 'FLAGS="--tun=userspace-networking"'))
+    (raiz / "dev/net").mkdir(parents=True)
+    (raiz / "dev/net/tun").symlink_to("/dev/null")
+    assert _bash(_def("ct_ts_modo") + "ct_ts_modo", env).returncode == 0
+    assert [l for l in f.read_text().splitlines() if l.startswith("FLAGS=")] == ['FLAGS=""']
+    assert diario.read_text().splitlines() == ["restart tailscaled"]
+
 # ── en_ct: el PATH y el locale que ve cada orden dentro del CT (ejecutado de verdad) ──────────────────────────────
 
 def _pct_que_ejecuta_local(bindir):

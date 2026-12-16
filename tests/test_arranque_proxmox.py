@@ -125,6 +125,9 @@ def exec_ct(cid, fn, args):
         return 0, '"BackendState": "%s"\n' % est["ts_estado"]
     if fn == "ct_ts_url":
         return 0, (est["login_url"] + "\n") if est.get("ts_arrancado") else ""
+    if fn == "ct_ts_tun":
+        # tailscaled con TUN si el CT tiene /dev/net/tun (dev0), salvo que el escenario diga otra cosa.
+        return 0, '"TUN": %s\n' % ("true" if ct.get("ts_tun", bool(ct.get("dev0"))) else "false")
     if fn == "ct_serve_json":
         if est.get("serve_json_falla"):
             return 1, ""
@@ -150,6 +153,9 @@ def exec_ct(cid, fn, args):
                   "/var/lib/boveda/firma-nodos.pendiente", "/var/lib/boveda/firma-nodos.pendiente.pub"]:
             añadir(p)
     return 0, ""
+
+if nombre == "pveversion":
+    salir(0, est.get("pve", "pve-manager/8.4.1/2a5fa54a8503f96d (running kernel: 6.8.12-4-pve)") + "\n")
 
 if nombre == "id":
     salir(0, "%d\n" % est.get("uid", 0)) if argv == ["-u"] else salir(1)
@@ -253,15 +259,17 @@ if nombre == "pct":
         net0 = ip
         if ip == "dhcp":
             ip = est["ip_dhcp"]
-        est["cts"][cid] = {"tipo": "lxc", "estado": "stopped", "ip": ip, "unpriv": True, "net0": net0}
+        est["cts"][cid] = {"tipo": "lxc", "estado": "stopped", "ip": ip, "unpriv": True, "net0": net0,
+                           "dev0": argv[argv.index("--dev0") + 1] if "--dev0" in argv else None}
         salir(0)
     if sub == "start":
         est["cts"][argv[1]]["estado"] = "running"
         salir(0)
     if sub == "config":
         ct = est["cts"].get(argv[1], {})
-        salir(0, "unprivileged: %d\nnet0: name=eth0,bridge=vmbr0,ip=%s,type=veth\n"
-              % (1 if ct.get("unpriv") else 0, ct.get("net0", "dhcp")))
+        salir(0, "unprivileged: %d\nnet0: name=eth0,bridge=vmbr0,ip=%s,type=veth\n%s"
+              % (1 if ct.get("unpriv") else 0, ct.get("net0", "dhcp"),
+                 "dev0: %s\n" % ct["dev0"] if ct.get("dev0") else ""))
     if sub == "list":
         filas = ["VMID       Status     Lock         Name"]
         filas += ["%s  %s  -  x" % (c, d["estado"]) for c, d in est["cts"].items()]
@@ -300,7 +308,7 @@ class Entorno:
         (self.dir / "estado.json").write_text(json.dumps(base))
         codigo = DOBLE
         for nombre in ["pct", "pvesh", "pveam", "tailscale", "git", "ssh-keygen", "python3", "ping", "sleep", "id",
-                       "lxc-info", "nsenter", "ip"]:
+                       "lxc-info", "nsenter", "ip", "pveversion"]:
             p = self.bin / nombre
             # Un solo argumento en el shebang: Linux no separa «-I -B».
             p.write_text(f"#!{sys.executable}\n" + codigo)
@@ -311,6 +319,9 @@ class Entorno:
         weakref.finalize(self, shutil.rmtree, str(self.src), True)
         self.raiz_nodo = tmp_path / "raiz-nodo"
         self.raiz_nodo.mkdir()
+        if not base.get("nodo_sin_tun"):                        # un nodo Proxmox tiene /dev/net/tun (lo usa QEMU)
+            (self.raiz_nodo / "dev/net").mkdir(parents=True)
+            (self.raiz_nodo / "dev/net/tun").symlink_to("/dev/null")
         self.firmante = tmp_path / "allowed_signers"
         crear_origen(self.src, self.firmante, base.get("etiqueta_firmada", ETIQUETA_PAQUETE))
 
@@ -447,6 +458,79 @@ def test_tailscale_con_repo_firmado_y_userspace(ent):
     e = ent()
     e.ejecutar()
     assert "ct_tailscale" in e.fns()
+
+
+# ── 0.5.7: Tailscale con TUN, para que el canal de agentes pueda escuchar en la IP de la tailnet ──
+def test_ct_nuevo_con_dev_net_tun_desde_proxmox_8_1(ent):
+    e = ent()
+    r = e.ejecutar()
+    assert r.returncode == 0, r.stderr
+    crea = e.pct(sub="create")[0]["argv"]
+    assert crea[crea.index("--dev0") + 1] == "/dev/net/tun"
+    assert "con /dev/net/tun" in r.stdout
+    assert "modo userspace" not in r.stdout, "con TUN no hay aviso"
+
+
+@pytest.mark.parametrize("version", ["pve-manager/8.0.4/d258a813cfa6b390 (running kernel: 6.2.16-3-pve)",
+                                     "pve-manager/7.4.17/513c62be (running kernel: 5.15.143-1-pve)", ""])
+def test_proxmox_sin_dispositivos_para_ct_crea_sin_tun_y_avisa(ent, version):
+    e = ent(pve=version)
+    r = e.ejecutar()
+    assert r.returncode == 0, r.stderr
+    crea = e.pct(sub="create")[0]["argv"]
+    assert "--dev0" not in crea
+    assert "sin /dev/net/tun" in r.stdout and "8.1" in r.stdout
+    aviso = [l for l in r.stdout.splitlines() if "modo userspace" in l]
+    assert len(aviso) == 2, "el aviso sale al aprobar Tailscale y otra vez al final"
+    assert "canal de agentes" in aviso[0] and "BOVEDA_AGENTES_ESCUCHA" in aviso[0]
+    assert "hace falta 8.1" in r.stdout.split(aviso[0], 1)[1], "y dice por qué no se arregla en este nodo"
+
+
+@pytest.mark.parametrize("version", ["pve-manager/8.1.3/b46aac3b42da5d15 (running kernel: 6.5.11-4-pve)",
+                                     "pve-manager/9.0.6/49c767b70aeb6648 (running kernel: 6.14.8-2-pve)"])
+def test_proxmox_8_1_o_posterior_pasa_el_dispositivo(ent, version):
+    e = ent(pve=version)
+    assert e.ejecutar().returncode == 0
+    crea = e.pct(sub="create")[0]["argv"]
+    assert crea[crea.index("--dev0") + 1] == "/dev/net/tun"
+
+
+def test_nodo_sin_dev_net_tun_no_se_lo_pasa_al_ct(ent):
+    """Con un dispositivo que no existe en el nodo, `pct start` fallaría y el arranque se pararía."""
+    e = ent(nodo_sin_tun=True)
+    r = e.ejecutar()
+    assert r.returncode == 0, r.stderr
+    assert "--dev0" not in e.pct(sub="create")[0]["argv"]
+    assert "este nodo no tiene /dev/net/tun" in r.stdout and "modo userspace" in r.stdout
+
+
+def test_ct_existente_sin_tun_no_se_toca_y_avisa_con_la_orden(ent):
+    e = ent()
+    r = e.ejecutar("--ct-existente", "101", "--ctid", "101")
+    assert r.returncode == 0, r.stderr
+    assert not [x for x in e.log() if x["cmd"] == "pct" and x.get("argv", [""])[0] in ("set", "create")], \
+        "un CT existente no cambia de configuración"
+    assert "modo userspace en el CT 101" in r.stdout
+    assert "pct set 101 --dev0 /dev/net/tun" in r.stdout and "Tailscale con TUN" in r.stdout
+
+
+def test_ct_existente_con_tun_pero_tailscale_en_userspace_dice_como_pasarlo(ent):
+    cts = {"101": {"tipo": "lxc", "estado": "running", "ip": "10.20.30.101/22", "unpriv": True,
+                   "dev0": "/dev/net/tun", "ts_tun": False}}
+    e = ent(cts=cts)
+    r = e.ejecutar("--ct-existente", "101", "--ctid", "101")
+    assert r.returncode == 0, r.stderr
+    assert "El CT ya tiene /dev/net/tun" in r.stdout and "pct set" not in r.stdout
+
+
+def test_tailscale_up_sin_tomar_el_dns_del_ct():
+    """Con TUN, Tailscale se quedaría el /etc/resolv.conf que pone Proxmox: el primer `up` lo deja como estaba."""
+    assert 'tailscale up --hostname="$1" --accept-dns=false' in _cuerpo("ct_ts_arrancar")
+
+
+def test_tailscale_se_instala_con_el_modo_que_permite_el_ct():
+    cuerpo = _cuerpo("ct_tailscale")
+    assert "ct_ts_modo" in cuerpo and "userspace" not in cuerpo, "el modo lo decide ct_ts_modo, no se fuerza"
 
 
 def test_exclusiones_de_copia_se_conservan_todas(ent):

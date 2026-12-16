@@ -49,11 +49,12 @@ def test_etiqueta_que_no_firma_el_firmante_del_nodo_no_toca_el_nodo(ent, tmp_pat
                    capture_output=True)
     pub = otra.with_suffix(".pub").read_text().split()
     e.firmante.write_text(f"firma-boveda {pub[0]} {pub[1]}\n")
+    antes = sorted(e.raiz_nodo.rglob("*"))                     # lo que trae un nodo (0.5.7: /dev/net/tun)
     r = e.ejecutar()
     assert r.returncode != 0 and "no se instala nada en el nodo" in r.stderr
     assert _llamadas_instalador(e) == []
     assert [x for x in e.log() if x["cmd"] == "pvesh" and x["argv"][:1] == ["set"]] == [], "sin exclusiones nuevas"
-    assert not any((e.raiz_nodo).iterdir()), "la raíz del nodo sigue vacía"
+    assert sorted(e.raiz_nodo.rglob("*")) == antes, "la raíz del nodo sigue como estaba"
 
 
 def test_la_copia_que_instala_el_guion_importa_de_verdad(ent):

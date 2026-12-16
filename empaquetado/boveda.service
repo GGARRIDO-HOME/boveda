@@ -1,7 +1,7 @@
 [Unit]
 Description=Bóveda de secretos de la instalación (web)
 Documentation=https://github.com/GGARRIDO-HOME/boveda
-After=network-online.target boveda-ayudante.socket
+After=network-online.target boveda-ayudante.socket tailscaled.service
 Wants=network-online.target boveda-ayudante.socket
 
 [Service]

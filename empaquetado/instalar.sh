@@ -695,6 +695,9 @@ try:
 except ValueError:
     d = {}
 d = d if isinstance(d, dict) else {}
+if sys.argv[1] == "tun":                 # 0.5.7: «no» = tailscaled en espacio de usuario (sin interfaz tailscale0)
+    print({True: "si", False: "no"}.get(d.get("TUN"), ""))
+    sys.exit(0)
 v = d.get("BackendState") if sys.argv[1] == "estado" else (d.get("Self") or {}).get("DNSName")
 print(str(v or "").rstrip("."))'
 ts_py() { "$VENV/venv/bin/python" -I -B -c "$@"; }
@@ -718,7 +721,8 @@ ts_instalar() {
     "$id" "$codename" > /etc/apt/sources.list.d/tailscale.list
   DEBIAN_FRONTEND=noninteractive apt-get update -qq || fallo "apt-get update falló"
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tailscale || fallo "no pude instalar tailscale"
-  # Un CT no privilegiado no tiene /dev/net/tun: tailscaled en espacio de usuario (como arranque-proxmox.sh).
+  # Sin /dev/net/tun (un CT no privilegiado sin dev0), tailscaled en espacio de usuario, como arranque-proxmox.sh. La
+  # web va igual, pero el canal de agentes no puede abrir: lo avisa ts_canal.
   if [ ! -c /dev/net/tun ]; then
     sed -i '/^FLAGS=/d' /etc/default/tailscaled 2>/dev/null || true
     echo 'FLAGS="--tun=userspace-networking"' >> /etc/default/tailscaled
@@ -737,12 +741,22 @@ ts_aprobar() {
   echo
   echo "→ Tailscale: abre en tu navegador el enlace que sale ahora y aprueba el equipo «$TS_HOST» (tienes 10 minutos)."
   # Solo el enlace: fuera «Success.» y los avisos de rutas de otros equipos, que no tienen que ver con la bóveda.
-  if ! tailscale up --hostname="$TS_HOST" --timeout=10m 2>&1 \
+  # --accept-dns=false (0.5.7): con TUN, Tailscale se quedaría el /etc/resolv.conf del equipo, y la bóveda no usa MagicDNS.
+  if ! tailscale up --hostname="$TS_HOST" --accept-dns=false --timeout=10m 2>&1 \
       | { grep --line-buffered -v -e '^Success\.$' -e 'advertising routes' -e '^[[:space:]]*$' || true; }; then
     fallo "Tailscale no quedó aprobado. Repite esta misma orden: sale un enlace nuevo"
   fi
   [ "$(ts_py "$PY_TS_CAMPO" estado)" = Running ] || fallo "Tailscale no está en marcha tras aprobarlo"
   detalle "Tailscale aprobado."
+}
+ts_canal() {  # 0.5.7: en espacio de usuario no hay interfaz con la IP de la tailnet y el canal de agentes no abre
+  [ "$(ts_py "$PY_TS_CAMPO" tun)" = no ] || return 0
+  echo "Aviso: Tailscale va en modo userspace (sin /dev/net/tun). La web funciona, pero el canal de agentes"
+  echo "  (BOVEDA_AGENTES_ESCUCHA) no podrá abrir: ninguna interfaz tiene la IP de la tailnet. Cómo pasarlo a TUN:"
+  echo "  docs/API-AGENTES.md («Tailscale con TUN»)."
+  if grep -q '^BOVEDA_AGENTES_ESCUCHA=.' "$ENVF" 2>/dev/null; then
+    echo "  Tienes BOVEDA_AGENTES_ESCUCHA en $ENVF: ese canal NO abrirá hasta pasar Tailscale a TUN."
+  fi
 }
 ts_serve() {
   local rc=0
@@ -775,6 +789,7 @@ if [ "$TAILSCALE" = 1 ]; then
   else
     ts_instalar
     ts_aprobar
+    ts_canal
     ts_serve
     ts_url
   fi

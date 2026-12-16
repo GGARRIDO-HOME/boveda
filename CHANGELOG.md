@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.5.7
+Seguridad: no
+
+Lo que sacó abrir el canal de agentes en el CT 140 (2026-12-16): Tailscale iba en modo userspace, el canal no podía
+escuchar en la IP de la tailnet, y la web seguía sin canal y sin ningún aviso.
+
+- **El canal de agentes no muere sin avisar.** Si no puede escuchar (la IP aún no está en `tailscale0` al arrancar, o
+  no lo estará nunca porque Tailscale va en modo userspace), reintenta 2 minutos con un aviso por intento. Después deja
+  un ERROR claro en el diario («canal de agentes CERRADO … La web sigue; los agentes no entran», con lo que hay que
+  mirar) y sigue probando cada minuto sin llenar el diario. Cuando la IP llega, abre solo. «Abierto» solo sale cuando
+  escucha de verdad: antes, «canal de agentes en …» salía aunque el bind fallase. La web de las personas no espera al
+  canal ni cae con él. Un fallo que no se esperaba queda con su traza en el diario y el canal vuelve a empezar. El
+  mapa y el despachador de waitress son del canal, y sus hilos arrancan solo con el canal escuchando: un
+  `create_server` fallido deja su trigger, su socket y sus hilos, y reintentar así los habría acumulado. Pruebas:
+  `tests/test_057_canal_reintento.py` (con un bind real a una IP de la tailnet que no es del equipo, el mismo fallo
+  que en el CT 140).
+- **`boveda.service` arranca después de `tailscaled.service`** (`After=`, sin exigirlo). Hace innecesario el drop-in
+  que esperaba a la IP.
+- **El guion de Proxmox crea el CT con `/dev/net/tun`** (`--dev0`, Proxmox VE 8.1 o posterior, si el nodo lo tiene) y
+  deja Tailscale con TUN. En un Proxmox más viejo, o sin el dispositivo, sigue en espacio de usuario y avisa de que el
+  canal de agentes no podrá abrir, con la orden para arreglarlo. Un `--ct-existente` no cambia de configuración.
+- **El primer `tailscale up` lleva `--accept-dns=false`,** en el guion de Proxmox y en `instalar.sh --tailscale`. Con
+  TUN, Tailscale se quedaría el `/etc/resolv.conf` del equipo, y la bóveda no usa MagicDNS.
+- **`instalar.sh --tailscale` avisa** si Tailscale queda en modo userspace, y más claro si `boveda.env` ya tiene
+  `BOVEDA_AGENTES_ESCUCHA`.
+
+**En una instalación existente.** Al actualizar desde «Versiones» llegan el reintento del canal y la unidad nueva (el
+instalador escribe la unidad de la versión que instala). El modo de Tailscale no cambia: un CT en userspace que quiera
+el canal tiene que pasarse a TUN a mano (`docs/API-AGENTES.md`, «Tailscale con TUN»). Un drop-in que espere a la IP
+antes de arrancar la web (como `boveda.service.d/canal-agentes.conf`) sobra: se puede borrar, o dejar, porque no
+estorba.
+
 ## 0.5.6
 Seguridad: no
 
