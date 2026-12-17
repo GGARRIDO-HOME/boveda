@@ -374,6 +374,7 @@ def test_preparar_enseña_la_linea_y_el_destino_se_la_descarga_una_vez(abierto, 
     m = re.search(r"curl -fsS (http://localhost/alta/([A-Za-z0-9_-]+)) -o .*?echo &#34;([0-9a-f]{64})", html)
     assert m, html
     url, codigo, sha = m.groups()
+    assert f'curl -kfsS {url} -o &#34;$T/alta&#34; &amp;&amp; echo &#34;{sha}' in html, "la variante para una CA propia"
     anon = app.test_client()                           # el destino: sin cookie ni sesión
     r = anon.get(f"/alta/{codigo}")
     assert r.status_code == 200 and hashlib.sha256(r.data).hexdigest() == sha
@@ -410,6 +411,42 @@ def test_preparar_sin_clave_de_firma_lo_explica(abierto, estado):
     (estado / (NC.CLAVE + ".pub")).write_text(CLAVE + "\n")
     r = _preparar(abierto)
     assert r.status_code == 400 and "firma" in r.get_data(as_text=True)
+
+
+def test_sin_clave_de_firma_se_crea_desde_destinos(abierto, estado, monkeypatch):
+    """Ensayo real: quien instala sin Proxmox desmarca «nodos» en el asistente y la clave queda pospuesta."""
+    from boveda import pasos_recuperacion as PR
+    (estado / ".ssh").mkdir(exist_ok=True)
+    (estado / (NC.CLAVE + ".pub")).write_text(CLAVE + "\n")
+    assert "Crear la clave de firma" in abierto.get("/destinos").get_data(as_text=True)
+    assert "Crear la clave de firma" in _preparar(abierto).get_data(as_text=True), "el aviso lleva al botón"
+    llamadas = []
+
+    def retomar(cfg):
+        llamadas.append(cfg.estado)
+        (cfg.estado / "firma-nodos.pub").write_text(FIRMA + " boveda-firma-nodos\n")
+        return "creada"
+    monkeypatch.setattr(PR, "retomar_nodos", retomar)
+    r = abierto.post("/destinos/clave-firma", {})
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Clave de firma creada" in html and "Crear la clave de firma" not in html
+    assert llamadas == [estado]
+    assert _preparar(abierto).status_code == 200
+
+    def ya(cfg):
+        raise PR.ErrorRecuperacion("ya hay una clave de firma: no se pisa")
+    monkeypatch.setattr(PR, "retomar_nodos", ya)
+    r = abierto.post("/destinos/clave-firma", {})
+    assert r.status_code == 400 and "no se pisa" in r.get_data(as_text=True)
+
+
+def test_un_destino_libre_no_necesita_la_clave_de_firma(abierto, estado):
+    (estado / ".ssh").mkdir(exist_ok=True)
+    (estado / (NC.CLAVE + ".pub")).write_text(CLAVE + "\n")
+    r = _preparar(abierto, modo="libre", usuario="deploy", raices="")
+    assert r.status_code == 200 and "mktemp" in r.get_data(as_text=True)
+    assert _programa(modo="libre", raices=[], firmante_pub="").count(b"FIRMANTE = ''") == 1
+    assert b"AAAA" not in _programa(modo="libre", raices=[]).split(b"FIRMANTE = ")[1][:8], "libre no lleva la de firma"
 
 
 @pytest.mark.parametrize("kw,texto", [({"raices": "/etc"}, "carpetas"), ({"nombre": "Mal"}, "nombre"),
@@ -503,3 +540,14 @@ def test_dos_destinos_en_la_misma_maquina_comparten_su_clave_de_servidor(tmp_pat
     assert (tmp_path / DS.KNOWN_HOSTS).read_text().splitlines() == [f"192.0.2.99 ssh-ed25519 {ED}"]
     DS.quitar(tmp_path, "vps-libre")
     assert (tmp_path / DS.KNOWN_HOSTS).read_text() == ""
+
+
+# ── la web lee el ensayo y el plan de una máquina con nombre (ensayo real de la 0.7.1) ──────────────
+
+def test_el_ensayo_de_una_maquina_con_nombre_se_entiende():
+    from boveda.motor import interpretes as I
+    b = I.ensayo("═══ CTvps-web · app · /srv/app/.env\nNUEVO: el fichero no existe\n═══ CT201 · otra · /opt/o/.env\nIDENTICO")
+    assert [(x["ct"], x["servicio"], x["veredicto"]) for x in b] == [("vps-web", "app", "NUEVO"), (201, "otra", "IDENTICO")]
+    assert I.ensayo("═══ CTMal; · app · /x\nNUEVO") == [], "lo que no es un nombre de máquina no cuenta"
+    plan = I.rotar_plan("  CTvps-web app                /srv/app/.env  API  → huella de la línea x\n")["plan"]
+    assert plan == [{"ct": "vps-web", "servicio": "app", "ruta": "/srv/app/.env", "var": "API"}]

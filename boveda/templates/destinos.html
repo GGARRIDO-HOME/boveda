@@ -16,6 +16,14 @@ VM con <code>sshd</code>. Para los CT y las VM de un nodo de Proxmox, usa <a hre
   <pre class="orden">{{ retirado[2] }}</pre></div>
 {% endif %}
 
+{% if falta_firma %}
+  <div class="aviso" role="status">Esta bóveda aún no tiene la clave con la que firma lo que puede tocar en cada
+  máquina (se dejó para después en la instalación). Sin ella solo se puede dar de alta un destino libre.
+  <form method="post" action="{{ url_for('destinos_web.crear_firma') }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Crear la clave de firma</button>
+  </form></div>
+{% endif %}
+
 <h2>Dados de alta{{ ayuda("destinos.dados") }}</h2>
 <div class="tabla"><table><caption class="solo-lector">Destinos dados de alta</caption>
 <thead><tr><th scope="col">Destino</th><th scope="col">Dirección</th><th scope="col">Modo{{ ayuda("destinos.modo") }}</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>

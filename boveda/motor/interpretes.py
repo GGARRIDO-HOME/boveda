@@ -12,6 +12,14 @@ import ast
 import re
 
 _VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# El destino de una línea `CT…`: un guest (número) o, desde la 0.4, una máquina con nombre (`CTweb1`, y en la 0.7.1
+# los destinos por SSH). Antes solo se aceptaban números y el ensayo y el plan de una máquina con nombre salían
+# vacíos en la web («(sin leer)», ERROR): lo destapó el ensayo real de la 0.7.1.
+_DESTINO = r"(\d+|[a-z][a-z0-9.\-]*)"
+
+
+def _destino(texto: str):
+    return int(texto) if texto.isdigit() else texto
 
 
 def _lista_nombres(txt: str) -> list:
@@ -30,9 +38,9 @@ def ensayo(texto: str) -> list:
     bloques, b = [], None
     for linea in texto.splitlines():
         s = linea.strip()
-        m = re.match(r"^═══ CT(\d+) · (\S+) · (\S+)$", s)
+        m = re.match(r"^═══ CT" + _DESTINO + r" · (\S+) · (\S+)$", s)
         if m:
-            b = {"ct": int(m.group(1)), "servicio": m.group(2), "ruta": m.group(3), "veredicto": "?",
+            b = {"ct": _destino(m.group(1)), "servicio": m.group(2), "ruta": m.group(3), "veredicto": "?",
                  "diff": [], "solo_ct": [], "solo_tpl": [], "error": ""}
             bloques.append(b)
             continue
@@ -126,8 +134,8 @@ def verificar(texto: str) -> list:
 def rotar_plan(texto: str) -> dict:
     """`boveda.py rotar <n>` (ensayo) -> {plan: [{ct, servicio, ruta, var}], reinicios, error}."""
     plan = []
-    for m in re.finditer(r"^\s+CT(\d+)\s+(\S+)\s+(/\S+)\s+([A-Z][A-Z0-9_]*)\s+→", texto, re.M):
-        plan.append({"ct": int(m.group(1)), "servicio": m.group(2), "ruta": m.group(3), "var": m.group(4)})
+    for m in re.finditer(r"^\s+CT" + _DESTINO + r"\s+(\S+)\s+(/\S+)\s+([A-Z][A-Z0-9_]*)\s+→", texto, re.M):
+        plan.append({"ct": _destino(m.group(1)), "servicio": m.group(2), "ruta": m.group(3), "var": m.group(4)})
     m = re.search(r"Reinicios: (.*)$", texto, re.M)
     error = ""
     if not plan:

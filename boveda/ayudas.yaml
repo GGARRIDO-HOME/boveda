@@ -604,4 +604,4 @@ destinos.anadir:
 destinos.linea:
   titulo: "La línea del alta"
   que: "Descarga el programa de alta con un código que sirve una vez y caduca en 15 minutos, comprueba su huella y lo ejecuta. El programa no lleva ningún secreto."
-  cuidado: "Si la web usa un certificado propio que la máquina no conoce, curl se niega: usa «Descargar el programa» y cópialo a mano."
+  cuidado: "Si la web usa un certificado propio que la máquina no conoce, curl se niega: la misma línea con «curl -k» es igual de segura (la huella se comprueba antes de ejecutar), o usa «Descargar el programa» y cópialo a mano."

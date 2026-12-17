@@ -20,6 +20,13 @@ programa no lleva ningún secreto: instala {% if c.modo == "restringido" %}el re
 <code>/usr/local/lib/boveda</code>, sus límites (carpetas <code>{{ raices }}</code>) en <code>/etc/boveda</code> y{% endif %}
 la clave de la bóveda, que solo vale desde <code>{{ ip }}</code>. Al acabar imprime la huella de la máquina.</p>
 <details class="avanzado">
+<summary>¿curl dice que no se fía del certificado?</summary>
+<p class="suave">Pasa si esta web usa un certificado de una autoridad propia (por ejemplo <code>tls internal</code> de
+Caddy) que esa máquina no conoce. La misma línea con <code>curl -k</code> es igual de segura: el programa se ejecuta
+solo si su huella es la de arriba, y no lleva ningún secreto.</p>
+<pre class="orden">{{ linea | replace("curl -fsS", "curl -kfsS") }}</pre>
+</details>
+<details class="avanzado">
 <summary>¿Esa máquina no llega a esta web?</summary>
 <p class="suave">Descarga el programa, cópialo a la máquina como <code>boveda-alta</code> (por ejemplo con
 <code>scp</code>) y allí, en la misma carpeta:</p>

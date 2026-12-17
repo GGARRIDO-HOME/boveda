@@ -19,9 +19,13 @@ T=$(mktemp -d) && curl -fsS https://BOVEDA/alta/CÓDIGO -o "$T/alta" && echo "SH
 - El código sirve **una vez** y caduca en **15 minutos**. La bóveda solo guarda su sha256.
 - El programa no lleva secretos: el receptor, el instalador, la clave pública de la bóveda, la de firma y los
   parámetros. `sha256sum -c` comprueba que es el que la web enseñó; si no coincide, no se ejecuta nada.
-- Si la máquina no se fía del certificado de la web, curl se niega: usa **«Descargar el programa»** y cópialo a mano
-  (la línea para el fichero descargado comprueba la misma huella). Con una CA interna también vale `curl -k`, porque
-  la huella se comprueba igual.
+- Si la máquina no se fía del certificado de la web (una autoridad propia, como `tls internal` de Caddy), curl se
+  niega: la página ofrece la misma línea con `curl -k`, igual de segura porque la huella se comprueba antes de
+  ejecutar. Si la máquina no llega a la web, **«Descargar el programa»** y cópialo a mano (la línea para el fichero
+  descargado comprueba la misma huella).
+- Un destino restringido necesita la **clave de firma** de la bóveda. Si en la instalación desmarcaste «nodos o
+  máquinas por SSH», Destinos enseña **«Crear la clave de firma»** (se crea cifrada para tu identidad y tu rescate).
+  Un destino libre no la necesita.
 - Al acabar, el programa escribe las huellas de las claves del servidor SSH de la máquina. En la web, **«Escanear»**
   las pide por red y **«Confirmar»** solo guarda el destino si una de ellas es la que viste en la máquina. Después la
   bóveda comprueba el destino y, en modo restringido, le manda la configuración firmada.

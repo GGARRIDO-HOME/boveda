@@ -61,7 +61,8 @@ def _pagina(codigo: int = 200, **extra):
     previo = {"nombre": request.values.get("nombre", ""), "host": request.values.get("host", ""),
               "puerto": request.values.get("puerto", "22"), "usuario": request.values.get("usuario", "root")}
     return render_template("destinos.html", destinos=destinos, fallo=fallo, por_migrar=_por_migrar(destinos),
-                           huella_pub=NC.huella(pub.split()[1]) if pub else "", previo=previo, **extra), codigo
+                           huella_pub=NC.huella(pub.split()[1]) if pub else "", previo=previo,
+                           falta_firma=not (_estado() / FIRMA_PUB).exists(), **extra), codigo
 
 
 @bp.get("/destinos")
@@ -81,8 +82,9 @@ def _campos() -> dict:
     return {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario, "modo": modo, "raices": raices}
 
 
-def _claves() -> tuple:
-    """(clave pública de la bóveda, clave pública de firma). Lanza DS.ErrorDestinos si falta alguna."""
+def _claves(modo: str = "restringido") -> tuple:
+    """(clave pública de la bóveda, clave pública de firma). Lanza DS.ErrorDestinos si falta alguna. En libre no hace
+    falta la de firma (sin receptor no hay configuración firmada): vacía."""
     pub = NC.publica(_estado())
     if not pub:
         raise DS.ErrorDestinos("esta bóveda no tiene su clave para entrar en las máquinas (.ssh/id_ed25519_nodos.pub "
@@ -91,14 +93,16 @@ def _claves() -> tuple:
         firma = " ".join((_estado() / FIRMA_PUB).read_text(encoding="ascii").split()[:2])   # sin el comentario
     except (OSError, UnicodeDecodeError):
         firma = ""
+    if modo == "libre":
+        return pub, ""
     if not DA.CLAVE.match(firma):
-        raise DS.ErrorDestinos("esta bóveda aún no tiene la clave con la que firma las configuraciones: créala en Salud "
-                               "(«Clave de firma de los nodos») y vuelve")
+        raise DS.ErrorDestinos("esta bóveda aún no tiene la clave con la que firma las configuraciones: créala con "
+                               "«Crear la clave de firma», arriba, y vuelve a preparar el alta")
     return pub, firma
 
 
 def _programa(c: dict, ip: str) -> bytes:
-    pub, firma = _claves()
+    pub, firma = _claves(c["modo"])
     try:
         return DA.programa(nombre=c["nombre"], modo=c["modo"], ip=ip, raices=c["raices"], clave_pub=pub,
                            firmante_pub=firma)
@@ -119,6 +123,23 @@ def _ip(c: dict) -> str:
     if valida.version == 6 and valida.scope_id:
         raise DS.ErrorDestinos("la IP de la bóveda: sin identificador de zona (%)")
     return str(valida)
+
+
+@bp.post("/destinos/clave-firma")
+@A.requiere_desbloqueo
+@A.escritura()
+def crear_firma():
+    """Ensayo real de la 0.7.1: quien instala sin Proxmox desmarca «usaré nodos» en el asistente y la clave de firma
+    queda pospuesta; sin ella no hay alta restringida. Se crea aquí, ya cifrada para la identidad y el rescate (solo
+    hacen falta sus claves públicas), con el mismo paso que `pasos_recuperacion retomar nodos`."""
+    from . import pasos_recuperacion as PR
+    try:
+        PR.retomar_nodos(A.cfg())
+    except PR.ErrorRecuperacion as e:
+        return _pagina(400, aviso=f"No se creó la clave de firma: {e}")
+    A.auditar("clave-firma-nodos", origen="destinos")
+    return _pagina(200, resultado=("", True, "Clave de firma creada y cifrada para tu identidad y tu clave de rescate. "
+                                             "Ya puedes preparar el alta."))
 
 
 @bp.post("/destinos/preparar")

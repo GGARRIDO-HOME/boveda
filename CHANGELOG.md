@@ -28,6 +28,18 @@ que llegue por SSH, con su propia clave y sin Proxmox (`docs/DESTINOS.md`).
   ni escribe `authorized_keys`. De él salieron tres arreglos: dos destinos en la misma máquina comparten la clave de
   servidor (quitar uno no la borra), el inventario libre sin permiso de Docker no falla, y retirar en una máquina.
 
+- **Ensayo de la web en una instalación real** (Caddy con `tls internal`, sin Proxmox): alta, escanear, confirmar,
+  enviar configuración, programa nuevo, ensayo, «Entregar» y quitar, en restringido y en libre. Destapó tres fallos:
+  - **El ensayo y el plan de rotación de una máquina con nombre salían vacíos** («(sin leer)», ERROR, sin poder
+    entregar): el intérprete de la salida del motor solo aceptaba CT numéricos (`motor/interpretes.py`). Venía de la
+    0.4 y afectaba también a las máquinas de `boveda.yaml`.
+  - **Sin la clave de firma no había forma de crearla desde la web.** Quien instala sin Proxmox desmarca «usaré
+    nodos» en el asistente y la clave queda pospuesta; el alta mandaba a Salud, que no la ofrece. Ahora Destinos
+    tiene «Crear la clave de firma» (cifrada para la identidad y el rescate, como el asistente), la casilla del
+    asistente habla también de máquinas por SSH, y un destino libre ya no la necesita.
+  - **Con una autoridad propia, curl se niega**: la página del alta ofrece la misma línea con `curl -k`, igual de
+    segura porque la huella se comprueba antes de ejecutar.
+
 **En una instalación existente.** Nada cambia hasta dar de alta un destino. `destino:` en el mapa llega en la 0.7.2;
 hasta entonces, `ct: NOMBRE`.
 

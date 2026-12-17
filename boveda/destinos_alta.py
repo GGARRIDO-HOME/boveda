@@ -128,9 +128,12 @@ def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmant
     raices = list(raices or [])
     if modo == "restringido" and (not raices or not all(of.raiz_valida_maquina(r) for r in raices)):
         raise ErrorAlta("las carpetas: rutas absolutas que no sean del sistema (p. ej. /srv, /opt/app)")
-    for c, que in ((clave_pub, "la clave de la bóveda"), (firmante_pub, "la clave de firma")):
-        if not CLAVE.match(c or ""):
-            raise ErrorAlta(f"{que} no tiene la forma esperada")
+    if modo == "libre":
+        firmante_pub = ""          # en libre no hay receptor ni configuración firmada: no lleva clave de firma
+    elif not CLAVE.match(firmante_pub or ""):
+        raise ErrorAlta("la clave de firma no tiene la forma esperada")
+    if not CLAVE.match(clave_pub or ""):
+        raise ErrorAlta("la clave de la bóveda no tiene la forma esperada")
     fuentes = "\n".join(f"    {n!r}: {base64.b64encode(_fuente(n)).decode('ascii')!r}," for n in FUENTES)
     que = ("  - la orden forzada de la bóveda en /usr/local/lib/boveda, con sus límites en /etc/boveda;\n"
            "  - la clave de la bóveda en /root/.ssh/authorized_keys, con command=, restrict y from=."
