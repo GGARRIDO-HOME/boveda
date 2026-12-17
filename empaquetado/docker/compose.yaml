@@ -1,0 +1,62 @@
+# La bóveda en Docker, detrás de Tailscale (docs/DOCKER.md). La bóveda comparte la red del contenedor de Tailscale y
+# escucha en su 127.0.0.1; `tailscale serve` le pone HTTPS delante, solo para tu tailnet y nunca con funnel.
+#
+#   cp .env.ejemplo .env            # y rellénalo
+#   docker compose build            # desde la etiqueta firmada (docs/DOCKER.md)
+#   docker compose up -d
+#   docker compose exec boveda boveda acceso enlace TU_NOMBRE
+#
+# Ningún puerto se publica en el anfitrión: solo se llega por la tailnet.
+name: boveda
+
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    hostname: ${TS_HOSTNAME:-boveda}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:?falta TS_AUTHKEY en .env (una clave de un solo uso de tu tailnet)}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      # Sin TUN ni capacidades: el contenedor no toca la red del anfitrión.
+      TS_USERSPACE: "true"
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  boveda:
+    build:
+      context: ../..
+      args:
+        VERSION: ${BOVEDA_VERSION:-desconocida}
+        REVISION: ${BOVEDA_REVISION:-desconocida}
+    image: boveda:${BOVEDA_VERSION:-local}
+    network_mode: service:tailscale
+    depends_on: [tailscale]
+    environment:
+      BOVEDA_FRENTE: tailscale
+      BOVEDA_URL: ${BOVEDA_URL:?falta BOVEDA_URL en .env (https://boveda.TU-TAILNET.ts.net)}
+      BOVEDA_SESION_MIN: ${BOVEDA_SESION_MIN:-15}
+      BOVEDA_SESION_MAX_HORAS: ${BOVEDA_SESION_MAX_HORAS:-12}
+    volumes:
+      - boveda:/var/lib/boveda
+    # Endurecido como boveda.service: sin capacidades, sin escalar, sin volcados de memoria ni swap (la identidad
+    # vive en la memoria del proceso mientras está desbloqueada) y con el sistema de ficheros de solo lectura.
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      core: 0
+    # scrypt (age) se calibra a la CPU y en una rápida pide 1-2 GB al crear la identidad y al desbloquear: con
+    # menos, el núcleo mata la web a media operación.
+    mem_limit: 2g
+    memswap_limit: 2g
+    restart: unless-stopped
+
+volumes:
+  boveda:
+  tailscale:

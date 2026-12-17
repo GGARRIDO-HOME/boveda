@@ -1,0 +1,9 @@
+# Caddy delante de la bóveda (compose.proxy.yaml). Pide el certificado solo; la bóveda está en el 127.0.0.1 de la
+# red que comparten.
+{$BOVEDA_DOMINIO} {
+	reverse_proxy 127.0.0.1:8470
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

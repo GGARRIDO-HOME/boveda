@@ -1,0 +1,54 @@
+# La bóveda en Docker detrás de un proxy HTTPS propio (Caddy), para abrirla con un nombre tuyo (docs/DOCKER.md).
+# Caddy comparte la red de la bóveda y le habla a su 127.0.0.1; solo Caddy publica puertos. Puede dar a Internet:
+# por eso la puerta es usuario y contraseña (BOVEDA_ACCESO=clave, lo que hay sin decir nada), con passkeys.
+#
+#   docker compose -f compose.proxy.yaml up -d
+name: boveda
+
+services:
+  boveda:
+    build:
+      context: ../..
+      args:
+        VERSION: ${BOVEDA_VERSION:-desconocida}
+        REVISION: ${BOVEDA_REVISION:-desconocida}
+    image: boveda:${BOVEDA_VERSION:-local}
+    # Los puertos de Caddy se publican aquí porque la red es de este contenedor. La bóveda no los usa: escucha en
+    # 127.0.0.1:8470, que desde fuera no se alcanza.
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      BOVEDA_FRENTE: proxy
+      BOVEDA_URL: https://${BOVEDA_DOMINIO:?falta BOVEDA_DOMINIO en .env (el nombre con el que abres la web)}
+      BOVEDA_SESION_MIN: ${BOVEDA_SESION_MIN:-15}
+      BOVEDA_SESION_MAX_HORAS: ${BOVEDA_SESION_MAX_HORAS:-12}
+    volumes:
+      - boveda:/var/lib/boveda
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      core: 0
+    # scrypt (age) se calibra a la CPU y en una rápida pide 1-2 GB al crear la identidad y al desbloquear: con
+    # menos, el núcleo mata la web a media operación.
+    mem_limit: 2g
+    memswap_limit: 2g
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    network_mode: service:boveda
+    depends_on: [boveda]
+    environment:
+      BOVEDA_DOMINIO: ${BOVEDA_DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  boveda:
+  caddy:

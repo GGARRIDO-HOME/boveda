@@ -10,6 +10,7 @@ import datetime
 import difflib
 import functools
 import json
+import pathlib
 import logging
 import re
 import secrets
@@ -303,11 +304,21 @@ def migas_de(destino, *resto) -> list:
     return salida + list(resto)
 
 
-def _version() -> str:
+def _version(raiz: pathlib.Path | None = None) -> str:
+    """La versión del código que corre. Primero el pyproject.toml que va junto al paquete: producción y la imagen
+    Docker ejecutan fuente/ por un .pth, sin metadatos de paquete, y un venv de desarrollo puede tenerlos viejos.
+    Si no está (instalado con pip), la de los metadatos."""
+    raiz = raiz or pathlib.Path(__file__).resolve().parent.parent
+    try:
+        m = re.search(r'(?m)^version\s*=\s*"([0-9][0-9A-Za-z.+-]{0,30})"\s*$', (raiz / "pyproject.toml").read_text("utf-8"))
+        if m:
+            return m.group(1)
+    except (OSError, UnicodeDecodeError):
+        pass
     try:
         from importlib.metadata import version
         return version("boveda")
-    except Exception:                                   # noqa: BLE001 - sin instalar (un checkout): sin número
+    except Exception:                                   # noqa: BLE001 - sin instalar ni pyproject: sin número
         return ""
 
 

@@ -22,12 +22,14 @@ VM o máquina) con un ayudante de root. Para instalarla, en cualquiera de los do
 | [`docs/FIRMA.md`](docs/FIRMA.md) | Cómo se firma una versión del motor |
 | [`docs/API-AGENTES.md`](docs/API-AGENTES.md) | API de agentes: leen y proponen, nunca aplican |
 | [`docs/INTERFAZ-0.8.md`](docs/INTERFAZ-0.8.md) | La web: qué pantalla enseña qué, y por qué |
+| [`docs/DOCKER.md`](docs/DOCKER.md) | La bóveda en Docker: construirla desde la etiqueta firmada, detrás de Tailscale o de un proxy |
 | [`docs/MODELO-DE-AMENAZAS.md`](docs/MODELO-DE-AMENAZAS.md) | Qué protege la bóveda, qué no y dónde están las claves en claro |
 
 ## Instalar
 
 **Guía paso a paso: [`docs/INSTALAR.md`](docs/INSTALAR.md).** Se clona el repo, se elige la última versión, se
-comprueba su firma y se instala en tu ordenador (Linux, WSL o macOS, sin root), en un servidor Linux o en Proxmox.
+comprueba su firma y se instala en tu ordenador (Linux, WSL o macOS, sin root), en un servidor Linux, en Proxmox o en
+Docker ([`docs/DOCKER.md`](docs/DOCKER.md)).
 
 ## La firma de las versiones
 

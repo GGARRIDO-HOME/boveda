@@ -568,11 +568,21 @@ def _orden(etiqueta: str) -> tuple:
     return tuple(int(x) for x in etiqueta[1:].split("."))
 
 
+def como_se_actualiza(cfg) -> str:
+    """Sin instalación del motor que cambiar, cómo se pasa a la versión siguiente. Vacío en el taller."""
+    if cfg.empaquetado == "docker":
+        return ("se actualiza con la imagen de la etiqueta firmada siguiente: `git verify-tag`, `docker build` y "
+                "`docker compose up -d` (docs/DOCKER.md). El volumen se queda como está")
+    if cfg.modo == "personal":
+        return "se actualiza con la versión firmada siguiente y `pipx install --force .` (docs/PERSONAL.md)"
+    return ""
+
+
 def _comprobar_accion(verbo: str, ajustes: Ajustes, etiqueta: str) -> None:
     base = _base()
     if base is None:
         modo = A.cfg().modo
-        como = "se actualiza con `pipx upgrade boveda`" if modo == "personal" else "no hay nada que cambiar"
+        como = como_se_actualiza(A.cfg()) or "no hay nada que cambiar"
         raise ErrorVersiones(f"esta bóveda no tiene instalación del motor (modo {modo}): {como}", 409)
     if not existe_etiqueta(ajustes, etiqueta):
         raise ErrorVersiones(f"{etiqueta} no está en el clon de descargas: pulsa «Actualizar» primero", 404)
@@ -631,7 +641,8 @@ def _pagina(*, mensaje: str | None = None, error: str | None = None, codigo: int
                            error=error, actual=actual, origen=ajustes.origen,
                            firmantes=huellas_firmantes(ajustes.firmantes),
                            hay_clon=ajustes.descargas.is_dir(), hay_base=_base() is not None,
-                           minima=minima, malas=malas)
+                           minima=minima, malas=malas, modo=A.cfg().modo,
+                           como_actualizar=como_se_actualiza(A.cfg()), version_codigo=A.VERSION)
     return html, codigo
 
 

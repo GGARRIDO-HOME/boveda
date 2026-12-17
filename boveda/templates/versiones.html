@@ -13,7 +13,12 @@
   {% elif hay_base %}
     <p class="mal">No se puede leer qué versión está activa (falta <code>VERIFICADO</code>).</p>
   {% else %}
+    {% if como_actualizar %}
+    <p>Versión <code>{{ version_codigo or "sin número" }}</code> (modo {{ modo }}).</p>
+    <p class="ojo">No hay instalación del motor que cambiar desde aquí: {{ como_actualizar }}.</p>
+    {% else %}
     <p class="ojo">Modo taller: no hay instalación del motor que cambiar.</p>
+    {% endif %}
   {% endif %}
   <p class="suave">Origen de las etiquetas: <code>{{ origen }}</code></p>
   {% if minima %}

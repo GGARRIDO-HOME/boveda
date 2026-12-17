@@ -1,0 +1,14 @@
+# Solo entra en la imagen lo que copia el Dockerfile; esto evita mandar al constructor lo demás.
+.git
+.asork
+.orca
+.playwright-mcp
+.venv
+**/__pycache__
+**/*.pyc
+*.egg-info
+build
+dist
+tests
+docs
+empaquetado

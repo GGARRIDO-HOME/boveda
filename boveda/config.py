@@ -43,6 +43,7 @@ huellas es una ruta.
                           Las ruedas van a su hermano `paquetes/<etiqueta>`.
     BOVEDA_FIRMANTES      firmante fijado de las etiquetas (por defecto /etc/boveda/allowed_signers). Solo lectura.
     BOVEDA_SIN_TAILSCALE  1 = arrancar sin BOVEDA_LOGINS (solo taller y demo)
+    BOVEDA_EMPAQUETADO    «docker» en la imagen (Dockerfile): solo cambia cómo se dice que se actualiza. Exige personal
     BOVEDA_COOKIE_SEGURA  1 = cookie Secure (por defecto 1)
     BOVEDA_SESION_MIN     minutos sin uso hasta bloquear (15)
     BOVEDA_INTENTOS       fallos de frase por login de Tailscale (o IP) y ventana (5)
@@ -101,6 +102,7 @@ def _existe_marca(ruta: pathlib.Path) -> bool:
 
 
 MODOS = ("produccion", "personal", "taller")
+EMPAQUETADOS = ("", "docker")
 ACCESOS = ("clave", "tailscale")
 
 
@@ -199,6 +201,9 @@ class Config:
     origen_repo: str = ORIGEN_REPO_POR_DEFECTO
     descargas: pathlib.Path = DESCARGAS_POR_DEFECTO
     firmantes: pathlib.Path = FIRMANTES_POR_DEFECTO
+    # Cómo se instaló, cuando no es lo de siempre: «docker» = la imagen (Dockerfile, docs/DOCKER.md). Solo cambia lo
+    # que se le dice a la persona (cómo se actualiza); la imagen corre en modo personal.
+    empaquetado: str = ""
 
     def __post_init__(self):
         self.estado = pathlib.Path(self.estado)
@@ -275,6 +280,7 @@ class Config:
             origen_repo=os.environ.get("BOVEDA_REPO_ORIGEN", "").strip() or ORIGEN_REPO_POR_DEFECTO,
             descargas=_ruta("BOVEDA_DESCARGAS", DESCARGAS_POR_DEFECTO),
             firmantes=_ruta("BOVEDA_FIRMANTES", FIRMANTES_POR_DEFECTO),
+            empaquetado=os.environ.get("BOVEDA_EMPAQUETADO", "").strip().lower(),
         )
 
     def escucha_agentes(self) -> tuple:
@@ -311,6 +317,10 @@ class Config:
         con datos de juguete en loopback; producción solo ejecuta una instalación verificada."""
         if self.modo not in MODOS:
             raise ErrorConfig(f"BOVEDA_MODO tiene que ser {' o '.join(MODOS)}, no {self.modo!r}")
+        if self.empaquetado not in EMPAQUETADOS:
+            raise ErrorConfig(f"BOVEDA_EMPAQUETADO tiene que ser «docker» o nada, no {self.empaquetado!r}")
+        if self.empaquetado == "docker" and self.modo != "personal":
+            raise ErrorConfig("La imagen Docker corre en modo personal (sin root ni ayudante): BOVEDA_MODO=personal.")
         if self.modo == "taller":
             if self.motor:
                 raise ErrorConfig("En modo taller el motor es el código de este checkout: quita BOVEDA_MOTOR "

@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.8.1
+Seguridad: no
+
+**La imagen Docker** (`docs/DOCKER.md`), lo último de la 0.7 (`docs/DISENO-0.7.md`).
+
+- `Dockerfile`: la web y el motor en modo personal, sin root y sin ayudante, con el estado en el volumen
+  `/var/lib/boveda`. La base va fijada por digest (Debian 13) y sops por sha256 (el mismo del CI). Las dependencias
+  salen de `requirements.lock` con sus hashes, y el código queda de solo lectura, como en producción.
+- `empaquetado/docker/`: tres compose para llegar a la web sin que deje de escuchar solo en `127.0.0.1`.
+  `compose.yaml` va con Tailscale (`serve`, funnel prohibido), `compose.proxy.yaml` con Caddy y `compose.local.yaml`
+  con la red del anfitrión. Todos llevan el sistema de ficheros de solo lectura, ninguna capacidad, ni volcados de
+  memoria ni swap.
+- `BOVEDA_EMPAQUETADO=docker`: la página Versiones dice cómo se actualiza (imagen nueva de la etiqueta firmada). En
+  modo personal ya no dice «Modo taller».
+- La versión del menú sale del `pyproject.toml` que va junto al código. En producción salía vacía.
+- `tests/docker-humo.sh`: construye la imagen, la arranca endurecida y comprueba lo que promete `docs/DOCKER.md`.
+
 ## 0.8.0
 Seguridad: no
 

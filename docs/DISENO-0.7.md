@@ -150,7 +150,7 @@ La **clave con la que la bóveda entra en los destinos** no es un secreto del re
 |---|---|
 | Debian o Ubuntu (servidor, VPS, VM) | `empaquetado/instalar.sh`, como hoy |
 | Proxmox | `empaquetado/arranque-proxmox.sh`: crea el CT y deja hecha el alta del propio nodo |
-| Docker | Imagen nueva: la web, el ayudante y el motor en un contenedor, con un volumen para el estado y los datos |
+| Docker | Imagen nueva (hecha en la 0.8.1, `docs/DOCKER.md`): la web y el motor en un contenedor, sin ayudante (modo personal), con un volumen para el estado y los datos |
 | WSL o un ordenador | Modo personal (`docs/PERSONAL.md`), como hoy |
 
 El asistente web pasa a tener estos pasos: contraseña maestra, repo de datos (local nuevo o traído de una copia
@@ -307,3 +307,20 @@ Al hacer la 0.7.5 (pedida tras probar la web: «si estoy dentro no quiero que se
 - **Un tope absoluto** de `BOVEDA_SESION_MAX_HORAS` (12) desde el desbloqueo. Cubre a quien deja la pestaña abierta
   con algo que la toque sin parar. Se descartó la caducidad fija sin uso, porque era lo que molestaba, y también la
   sesión sin límite.
+
+Al hacer la imagen Docker (0.8.1, `docs/DOCKER.md`):
+
+- **Modo personal, sin ayudante.** El ayudante existe para que la web, sin root, pueda instalar versiones. En un
+  contenedor la versión es la imagen y se cambia construyendo otra, así que el ayudante sobra. Meter un proceso de
+  root en el contenedor para eso ampliaba lo que hay que defender. `BOVEDA_EMPAQUETADO=docker` solo cambia lo que
+  dice la página Versiones, y exige el modo personal.
+- **El motor, protegido como en producción.** Es el código de la imagen, de root y de solo lectura, con el sistema
+  de ficheros entero de solo lectura. La diferencia con producción es que nadie lo vuelve a comprobar al arrancar:
+  la comprobación es la firma de la etiqueta con la que se construyó.
+- **La web sigue solo en loopback.** Se descartó abrir `0.0.0.0` dentro del contenedor «porque Docker aísla»: un
+  `-p 8470:8470` la publicaría en la LAN. Se llega por un contenedor que comparte su red (Tailscale o Caddy) o con
+  la red del anfitrión.
+- **Sin imagen publicada.** Publicarla en un registro pediría otra firma (de la imagen) y otra cadena de confianza.
+  Se construye desde la etiqueta firmada, como se instala todo lo demás.
+- **La versión sale del `pyproject.toml` junto al código.** Producción y la imagen ejecutan `fuente/` por un `.pth`,
+  sin metadatos de paquete, y el menú de la 0.8 enseñaba la versión vacía o la de un venv viejo.

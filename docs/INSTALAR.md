@@ -7,6 +7,7 @@ Elige dónde la instalas. Cada guía es una lista de pasos seguida, con cada ord
 | [**Tu ordenador**](instalar/ordenador.md) | Linux, WSL o macOS, sin root | Tus secretos, solo para ti |
 | [**Un servidor Linux**](instalar/servidor.md) | Una VM, una máquina o un CT, como root | La bóveda de tu red, con el motor protegido |
 | [**Proxmox**](instalar/proxmox.md) | Un CT propio en tu Proxmox | Lo mismo, y que la bóveda escriba los `.env` de tus otros CT |
+| [**Docker**](DOCKER.md) | Cualquier máquina con Docker (servidor, VPS, NAS), sin root dentro | La bóveda de tu red en un contenedor, detrás de Tailscale o de un proxy HTTPS |
 
 [Si algo falla](instalar/problemas.md). Qué protege cada forma y qué no: [`PERSONAL.md`](PERSONAL.md#qué-protege-y-qué-no)
 y [`MODELO-DE-AMENAZAS.md`](MODELO-DE-AMENAZAS.md).

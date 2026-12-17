@@ -1,0 +1,38 @@
+# La bóveda en Docker, solo para esta máquina (docs/DOCKER.md): usa la red del anfitrión y escucha en su 127.0.0.1.
+# Desde otro equipo, con un túnel SSH: ssh -L 8470:127.0.0.1:8470 ESTA_MAQUINA. Solo Linux: en Docker Desktop
+# (macOS, Windows) la red del anfitrión no es la del ordenador.
+#
+#   docker compose -f compose.local.yaml up -d
+name: boveda
+
+services:
+  boveda:
+    build:
+      context: ../..
+      args:
+        VERSION: ${BOVEDA_VERSION:-desconocida}
+        REVISION: ${BOVEDA_REVISION:-desconocida}
+    image: boveda:${BOVEDA_VERSION:-local}
+    network_mode: host
+    environment:
+      BOVEDA_FRENTE: local
+      BOVEDA_PUERTO: ${BOVEDA_PUERTO:-8470}
+      BOVEDA_URL: http://localhost:${BOVEDA_PUERTO:-8470}
+      BOVEDA_SESION_MIN: ${BOVEDA_SESION_MIN:-15}
+      BOVEDA_SESION_MAX_HORAS: ${BOVEDA_SESION_MAX_HORAS:-12}
+    volumes:
+      - boveda:/var/lib/boveda
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ulimits:
+      core: 0
+    # scrypt (age) se calibra a la CPU y en una rápida pide 1-2 GB al crear la identidad y al desbloquear: con
+    # menos, el núcleo mata la web a media operación.
+    mem_limit: 2g
+    memswap_limit: 2g
+    restart: unless-stopped
+
+volumes:
+  boveda:
