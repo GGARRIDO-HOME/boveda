@@ -153,6 +153,15 @@ class Motor(abc.ABC):
     # .env `ruta` del CT. SOLO LECTURA; el valor nunca sale. Sin clave: no descifra nada.
 
     @abc.abstractmethod
+    def importar_env(self, ct, ruta: str, secretos: dict | None = None) -> tuple: ...
+    # 0.7.2 (Resultado, dict): sin `secretos`, {"ok", "variables": [{nombre, gestionable, motivo}]} de un .env que ya
+    # existe; con {VAR: secreto}, {"ok", "plantilla", "huellas": {VAR: huella con pimienta}}. Solo lectura, sin clave.
+
+    @abc.abstractmethod
+    def borrar_plantilla(self, servicio: str) -> None: ...
+    # 0.7.2: deshace la plantilla recién creada de una importación que falló. Necesita el escritor.
+
+    @abc.abstractmethod
     def nodo(self, accion: str, nodo: str, clave: str | None = None) -> Resultado: ...
     # 0.5, página «Nodos»: `comprobar` (solo lectura, sin clave) o `configurar` (firma y manda la configuración del
     # nodo; necesita la clave). El nodo tiene que estar conectado (boveda/nodos_conexion.py).

@@ -41,6 +41,61 @@ def h(v: str) -> str:
     return hashlib.sha256(v.encode()).hexdigest()[:10]
 
 
+# ── 0.7.2: por las operaciones (orden forzada de un nodo conectado, o un destino) ─────────────────────────────────
+# Antes, todo esto iba por `ssh nodo pct exec … sh -s` con un guion libre: la orden forzada lo rechaza y un destino no
+# tiene `pct`, así que con nodos conectados o destinos el veredicto era «SIN RESPUESTA» y no se podía rotar nada. Por
+# las operaciones, lo vivo viene de `vivo` (solo lo que dice la configuración firmada) y los ficheros de `leer`; se
+# interpretan aquí con las mismas reglas que los guiones de siempre.
+
+_TRANSPORTE: list = []        # [conector o None], calculado una vez
+_VIVO: dict = {}              # guest -> la última respuesta de `vivo` (unidades y ficheros, para RANCIO)
+
+
+def _transporte():
+    if not _TRANSPORTE:
+        try:
+            from ...conectores import elegir as _elegir
+            from ...conectores import operaciones as _op
+            t = _elegir.conector()
+            _TRANSPORTE.append(t if isinstance(t, _op.Orden) else None)
+        except Exception:                                          # noqa: BLE001 - sin conector, el camino de siempre
+            _TRANSPORTE.append(None)
+    return _TRANSPORTE[0]
+
+
+def por_orden(guest):
+    """(conector, Lugar) si `guest` se alcanza por las operaciones: un CT o VM de un nodo conectado, un destino o el
+    propio nodo conectado. None: por el camino de siempre (ssh y pct)."""
+    t = _transporte()
+    if t is None:
+        return None
+    g = str(guest)
+    libres = getattr(getattr(t, "libres", None), "conexiones", None) or {}
+    try:
+        if getattr(t, "es_destino", lambda _n: False)(g):
+            lugar = t.lugar(g)
+        elif g.isdigit():
+            lugar = t.lugar(g)
+        elif g in t.conexiones:
+            lugar = t.lugar_nodo(g)
+        else:
+            return None
+    except Exception:                                              # noqa: BLE001
+        return None
+    return (t, lugar) if lugar.nodo in t.conexiones or lugar.nodo in libres else None
+
+
+def leer_por_orden(guest, ruta: str, dentro=None):
+    """El texto de un fichero por las operaciones (`leer`, o `leer_dentro` de un contenedor), o None."""
+    from ...conectores import operaciones as _op
+    t, lugar = por_orden(guest)
+    try:
+        crudo = t.leer_dentro(lugar, dentro, ruta) if dentro else t.leer(lugar, ruta)
+    except _op.ErrorOrden:
+        return None
+    return crudo.decode("utf-8", "replace")
+
+
 def remoto(guest, script: str) -> str:
     """Ejecuta el script dentro del guest, sea contenedor o VM.
 
@@ -79,6 +134,10 @@ def valor_por_formato(guest, fmt, fichero, var, seccion):
     llama distingue "no cuadra" de "no se ha mirado", que era justo lo que se
     confundia antes.
     """
+    if fichero and por_orden(guest) and fmt in ("yaml", "yaml_lista", "postfix_sasl"):
+        texto = leer_por_orden(guest, fichero)
+        return None if texto is None else valor_de_texto(fmt, texto, var, seccion)
+
     if fmt == "yaml" and fichero:
         # awk acotado a la seccion: pve.yml tiene un token_value por nodo y
         # coger el primero daria por bueno el del nodo equivocado.
@@ -136,6 +195,48 @@ def valor_por_formato(guest, fmt, fichero, var, seccion):
     return None
 
 
+def valor_de_texto(fmt, texto: str, var: str, seccion=None):
+    """Lo mismo que los guiones de `valor_por_formato` (awk y sed), sobre un texto ya leído."""
+    lineas = texto.splitlines()
+    if fmt == "yaml" and seccion:
+        dentro = False
+        for l in lineas:
+            if re.fullmatch(rf"{re.escape(seccion)}:[ \t]*", l):
+                dentro = True
+                continue
+            if dentro and re.match(r"[^\s#]", l):
+                dentro = False
+            m = re.match(rf"[\s-]*{re.escape(var)}:\s*(.*)$", l) if dentro else None
+            if m:
+                return m.group(1) or None
+        return None
+    if fmt == "yaml":
+        for l in lineas:
+            m = re.fullmatch(rf"[\s-]*{re.escape(var)}:\s*(.*)", l)
+            if m:
+                return m.group(1) or None
+        return None
+    if fmt == "yaml_lista":
+        for l in lineas:
+            m = re.fullmatch(rf"\s*-\s*\"?({re.escape(var)}:.*[^\"])\"?\s*", l)
+            if m:
+                return m.group(1)
+        return None
+    if fmt == "postfix_sasl":
+        return lineas[0].rsplit(":", 1)[1] or None if lineas and ":" in lineas[0] else None
+    return None
+
+
+def linea_de_variable(texto: str, var: str):
+    """La primera línea que da la variable, con el orden de los `grep -m1` de `leer_var_fichero`."""
+    lineas = texto.splitlines()
+    for patron in (rf"^{re.escape(var)}=", rf"['\"]{re.escape(var)}['\"]", rf"[$]CFG->{re.escape(var)}\s*="):
+        for l in lineas:
+            if re.search(patron, l):
+                return l
+    return None
+
+
 def leer_var_fichero(guest, ruta: str, var: str):
     """El valor de una variable dentro de un fichero del guest, o de dentro de
     un contenedor si la ruta no existe en el sistema de ficheros del LXC."""
@@ -157,10 +258,18 @@ def leer_var_fichero(guest, ruta: str, var: str):
         "  docker exec -i \"$c\" sh -c " + comillas("grep -m1 \"['\\\"]$1['\\\"]\" \"$2\" 2>/dev/null")
         + " _ \"$V\" \"$F\" 2>/dev/null && exit 0\n"
         "done\n")
+    if por_orden(guest):
+        texto = leer_por_orden(guest, ruta)
+        linea = linea_de_variable(texto, var) if texto is not None else None
+        return None if linea is None else valor_de_linea(linea)
     salida = remoto(guest, script).strip()
     if not salida:
         return None
-    linea = salida.splitlines()[0]
+    return valor_de_linea(salida.splitlines()[0])
+
+
+def valor_de_linea(linea: str):
+    """El valor que da una línea de configuración (.env, PHP, Moodle)."""
     # PHP PRIMERO. La linea  'dbpassword' => 'valor',  contiene un '=' dentro
     # de la flecha '=>', asi que la rama de clave=valor se la quedaba y
     # devolvia "> 'valor',". Tercera vez esta noche que una subcadena engaña a
@@ -197,7 +306,10 @@ def proceso_mas_viejo_que(guest, ruta: str, servicio: str = ""):
         "      [ \"$ini\" -lt \"$MTIME\" ] && printf '%s\\n' \"$u\"\n"
         "   done\n"
         "fi\n")
-    salida = remoto(guest, script).strip()
+    if por_orden(guest):
+        salida = _rancias_por_orden(guest, ruta)
+    else:
+        salida = remoto(guest, script).strip()
     if not salida:
         return None
     # Solo cuenta el servicio que DE VERDAD lee ese fichero.
@@ -231,6 +343,17 @@ def proceso_mas_viejo_que(guest, ruta: str, servicio: str = ""):
         if u.removesuffix(".service") in exactas:
             return f"'{u}' arrancó antes"
     return None
+
+
+def _rancias_por_orden(guest, ruta: str) -> str:
+    """Como el guion de `proceso_mas_viejo_que`: las unidades activas que arrancaron antes del último cambio de `ruta`,
+    con lo que trajo `vivo` de ese guest."""
+    d = _VIVO.get(str(guest)) or {}
+    mtime = (d.get("ficheros") or {}).get(ruta)
+    if mtime is None:
+        return ""
+    return "\n".join(u if u.endswith(".service") else f"{u}.service"
+                     for u, ini in sorted((d.get("unidades") or {}).items()) if ini is not None and ini < mtime)
 
 
 def _unidades_del_deployer() -> dict:
@@ -502,6 +625,15 @@ def remoto_guest_o_nodo(guest, script: str) -> str:
         return ""
 
 
+def _ficheros_por_orden(guest, entradas) -> str:
+    """Los ficheros sueltos de un guest por `leer`/`leer_dentro`, con los marcadores del guion de siempre."""
+    partes = []
+    for _n, ruta, dentro, _sec in entradas:
+        texto = leer_por_orden(guest, ruta, dentro)
+        partes.append(f"##F:{ruta}\n" + ("##NOEXISTE\n" if texto is None else texto + "\n"))
+    return "".join(partes)
+
+
 def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=None):
     """Destinos que son un FICHERO SUELTO, no una variable de .env.
 
@@ -603,7 +735,10 @@ def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=No
             # El salto añadido se descarta luego, igual que el de un editor.
             # printf con la ruta entre comillas: un echo con "…{ruta}…" la expandía el shell.
             lineas.append(f"printf '%s\\n' {comillas('##F:' + ruta)}; {leer} || echo \"##NOEXISTE\"; echo \"\"")
-        salida = remoto_guest_o_nodo(guest, "\n".join(lineas) + "\n")
+        if por_orden(guest):
+            salida = _ficheros_por_orden(guest, entradas)
+        else:
+            salida = remoto_guest_o_nodo(guest, "\n".join(lineas) + "\n")
         if not salida:
             print(f"    {AMAR}SIN RESPUESTA{FIN} no se pudo leer el guest {guest}")
             falta += len(entradas)
@@ -689,6 +824,32 @@ def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=No
     return mal == 0 and falta == 0
 
 
+def _vivo_por_orden(po, ct, entradas, rutas_ct) -> str:
+    """`vivo` del guest, en el formato del bloque ###ENV del guion de siempre (contenedor, variable, base64). Las
+    unidades y ficheros que trae se guardan para RANCIO. "" si no contesta."""
+    from ...conectores import operaciones as _op
+    t, lugar = po
+    variables = {var for _n, var, *_ in entradas if isinstance(var, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var)}
+    unidades, ficheros = set(), set()
+    for _n, _var, _pl, fich, serv, _fmt, _sec in entradas:
+        if serv:
+            unidades |= {serv, *_unidades_del_deployer().get(serv, ())}
+        if fich or rutas_ct.get(ct):
+            ficheros.add(fich or rutas_ct.get(ct))
+    if not variables:
+        variables = {"PATH"}                 # nada que mirar en el entorno: aun así, unidades y ficheros
+    try:
+        d = t.vivo(lugar, variables, sorted(unidades), sorted(ficheros))
+    except _op.ErrorOrden:
+        return ""
+    _VIVO[str(ct)] = d
+    lineas = ["###ENV"]
+    for c in d["contenedores"]:
+        for k, v in sorted(c["entorno"].items()):
+            lineas.append(f"{c['nombre']}\t{k}\t{base64.b64encode(v.encode()).decode()}")
+    return "\n".join(lineas) + "\n"
+
+
 def main() -> int:
     solo = None
     if "--ct" in sys.argv:
@@ -734,7 +895,11 @@ def main() -> int:
     for ct in sorted(destinos, key=_orden_destino):
         if solo and ct != solo:
             continue
-        salida = remoto(ct, SCRIPT)
+        po = por_orden(ct)
+        if po:
+            salida = _vivo_por_orden(po, ct, destinos[ct], rutas_ct)
+        else:
+            salida = remoto(ct, SCRIPT)
         if not salida:
             # Contarlo. Antes se imprimia el aviso y se seguia, asi que el
             # veredicto final podia decir "todo coincide" con tres maquinas sin

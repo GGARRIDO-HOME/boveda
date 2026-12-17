@@ -130,7 +130,7 @@ class OrdenFirmada(op.Orden):
         self.maquinas = set(maquinas or {})
         super().__init__({**conexiones_, **(maquinas or {})}, topologia)
         self.libres = op.SshLibre(libres or {})
-        self.estado = estado
+        self.ruta_estado = estado          # 0.7.2: no `estado`, que tapaba la operación `estado(lugar, unidad)`
         self._al_dia: set = set()
         # 0.5: un destino que no es un guest de un nodo conectado (una máquina con nombre, un host) va por ssh o en
         # local, como sin nodos (docs/MAQUINAS.md). Antes fallaba: la orden forzada solo sirve guest de sus nodos.
@@ -175,7 +175,7 @@ class OrdenFirmada(op.Orden):
             huella_reg = huella_registro(d, nodo, maquina) if maquina else huella_registro(d, nodo)
         except (op.ErrorOrden, _datos.ErrorDatos, _registro.ErrorRegistro) as e:
             raise op.ConfiguracionNoValida(f"no pude preparar la configuración de {nodo}: {e}") from None
-        if modo == MODO_SI_CAMBIA and enviadas(self.estado).get(nodo) == huella_reg:
+        if modo == MODO_SI_CAMBIA and enviadas(self.ruta_estado).get(nodo) == huella_reg:
             self._al_dia.add(nodo)
             return None
         # No se quita SOPS_AGE_KEY del entorno: sops la necesita después en este mismo proceso para leer los valores.
@@ -184,21 +184,27 @@ class OrdenFirmada(op.Orden):
         except ValueError:
             raise op.ConfiguracionNoValida("la identidad del motor no es válida: no se firma") from None
         try:
-            serie = NCfg.serie_siguiente(self.estado, nodo)
+            serie = NCfg.serie_siguiente(self.ruta_estado, nodo)
             contenido = NCfg.generar(d, nodo, serie, maquina=True) if maquina else NCfg.generar(d, nodo, serie)
-            confirmacion = NCfg.firmar_y_enviar(self.estado, nodo, contenido, identidad, self.conexiones[nodo])
+            confirmacion = NCfg.firmar_y_enviar(self.ruta_estado, nodo, contenido, identidad, self.conexiones[nodo])
         except (NCfg.ErrorNodos, op.ErrorOrden, _datos.ErrorDatos, _registro.ErrorRegistro) as e:
             raise op.ConfiguracionNoValida(f"no pude mandar la configuración firmada a {nodo}: {e}") from None
         finally:
             S.borrar(identidad)
         self._al_dia.add(nodo)
-        apuntar_enviada(self.estado, nodo, huella_reg)
+        apuntar_enviada(self.ruta_estado, nodo, huella_reg)
         auditoria = os.environ.get("BOVEDA_AUDITORIA", "").strip()
         if auditoria:
             registros.Auditoria(pathlib.Path(auditoria)).anotar(
                 "nodo-configuracion", "motor", nodo=nodo, confirmacion=confirmacion,
                 huella_config=hashlib.sha256(contenido).hexdigest()[:16])
         return confirmacion
+
+    def vivo(self, lugar, variables, unidades=(), ficheros=()):
+        # 0.7.2: en un destino libre no hay receptor que diga qué mirar: lo dice el cliente (ver SshLibre.vivo).
+        if lugar.nodo in self.libres.conexiones:
+            return self.libres.vivo(lugar, variables, unidades, ficheros)
+        return super().vivo(lugar, variables, unidades, ficheros)
 
     def _correr(self, lugar, op_, args, entrada, tope):
         if lugar.nodo in self.libres.conexiones:

@@ -214,7 +214,7 @@ class Desplegador:
                 try:
                     self.c.recrear(lugar, os.path.dirname(ruta))
                 except _op.NoExiste:
-                    # Sin docker-compose.yml en el directorio, lo de siempre era reiniciar la unidad.
+                    # Sin fichero de compose en el directorio, lo de siempre era reiniciar la unidad.
                     self.c.reiniciar(lugar, unidad)
         except _op.ErrorOrden as e:
             err(f"  {ROJO}ERROR: el servicio no se reinicio ({e}).{FIN}")

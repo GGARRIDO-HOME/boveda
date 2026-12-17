@@ -282,8 +282,10 @@ def arbol() -> dict:
         conectados = NC.cargar(cfg().estado)
     except NC.ErrorNodos:
         conectados = {}                         # la página «Nodos» dice por qué; el árbol sale sin ellos
+    from . import destinos as DS
     return INF.construir(despliegues(), INF.leer_topologia(cfg().datos), conectados, secretos(),
-                         ext("ensayos").leer(), NC.ofrecidos(cfg().estado), NC.cargar_inventario(cfg().estado))
+                         ext("ensayos").leer(), NC.ofrecidos(cfg().estado), NC.cargar_inventario(cfg().estado),
+                         DS.cargar_seguro(cfg().estado))
 
 
 def migas_de(destino, *resto) -> list:
@@ -482,6 +484,7 @@ def leer_valor(prefijo: str = "", seccion: str | None = None) -> bytearray:
 # ── Ficha del programa: valores de configuración, reinicio, prueba, mover, retirar ──
 VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&~-]{1,512}$")
 REINICIOS_WEB = ("compose", "systemd", "ninguno")
+MODOS_IMPORTAR = ("externa", "interna", "no_rotar")     # 0.7.2: cómo se rota lo importado (el «i» lo explica)
 FILAS_PROGRAMA = 4          # filas de variables en «Nuevo programa» (sin JavaScript: las vacías no cuentan)
 PRUEBA_ESPERA_DEFECTO = 200
 CAMPOS_DESPLIEGUE = (("ct", "CT"), ("env", "fichero .env"), ("unidad", "unidad"), ("reinicio", "reinicio"),
@@ -1184,7 +1187,18 @@ def _registrar(app: Flask) -> None:
                 "instalando": cfg().instalacion,
                 "solo_lectura": None if cfg().instalacion else solo_lectura_motivo(),
                 # 0.5.5: sin bóveda, el aviso lleva a Arranque (antes lo nombraba sin enlace y el menú no lo tiene).
-                "arranque_pendiente": not cfg().instalacion and ARR.pendiente(cfg())}
+                "arranque_pendiente": not cfg().instalacion and ARR.pendiente(cfg()),
+                # 0.7.2: las máquinas de boveda.yaml que van por el ssh del sistema (0.4) y aún no son un destino. La
+                # 0.7 retira ese transporte: el aviso sale en todas las páginas, no solo en Destinos.
+                "n_por_migrar": _cuantas_por_migrar() if desbloqueada() and not cfg().instalacion else 0}
+
+    def _cuantas_por_migrar() -> int:
+        from . import destinos as DS
+        from . import destinos_web as DW
+        try:
+            return len(DW._por_migrar(DS.cargar_seguro(cfg().estado)))
+        except Exception:                                      # noqa: BLE001 - un aviso no tumba ninguna página
+            return 0
 
     @app.errorhandler(403)
     def e403(_):
@@ -1260,30 +1274,167 @@ def _registrar(app: Flask) -> None:
         except S.EntradaInvalida:
             return False
 
+    @app.post("/maquinas/<destino>/explorar")
     @app.post("/maquinas/<destino>/buscar")
     @requiere_desbloqueo
     def maquina_buscar(destino):
-        """0.5: los ficheros con aspecto de secretos de un CT o VM, por la orden forzada de su nodo (verbo `buscar`):
-        rutas, tamaño y fecha; nunca contenidos."""
-        if not INF.GUEST.fullmatch(destino):
+        """0.5: los ficheros con aspecto de secretos de un CT o VM, por la orden forzada de su nodo: rutas, tamaño y
+        fecha; nunca contenidos. 0.7.2, «Explorar»: también en un destino, con sus servicios (compose y systemd) y los
+        NOMBRES de las variables de cada .env (el motor los saca; los valores no salen de él)."""
+        if not (INF.GUEST.fullmatch(destino) or S.MAQUINA.fullmatch(destino)):
             abort(404)
         m = arbol()["maquinas"].get(destino)
-        if m is None or not m.get("nodo"):
+        if m is None or not (m.get("nodo") and INF.GUEST.fullmatch(destino) or m["tipo"] == "Destino"):
             abort(404)
-        r = motor().nodo("buscar", m["nodo"], guest=destino)
-        auditar("buscar-ficheros", ct=destino, resultado="ok" if r.ok else "fallo")
+        r = motor().nodo("explorar", m["nodo"], guest=destino) if m.get("nodo") else motor().nodo("explorar", destino)
+        auditar("explorar", ct=destino, resultado="ok" if r.ok else "fallo")
         if not r.ok:
             return _pagina_maquina(destino, m, 502, fallo_busqueda=r.texto)
         try:
-            crudo = json.loads(r.texto.strip().splitlines()[-1]).get("ficheros") or []
+            d = json.loads(r.texto.strip().splitlines()[-1])
+            crudo = d.get("ficheros") or []
+            servicios = d.get("servicios") or {}
+            avisos = [a for a in d.get("avisos") or [] if isinstance(a, str)][:5]
         except (ValueError, IndexError, AttributeError):
-            return _pagina_maquina(destino, m, 502, fallo_busqueda="el nodo no devolvió una lista válida")
+            return _pagina_maquina(destino, m, 502, fallo_busqueda="no devolvió una lista válida")
         # 0.5.2: las copias que deja la propia bóveda al entregar (RUTA.bak-AAAAMMDD-HHMMSS) no se ofrecen para adoptar.
-        encontrados = [{"ruta": f[0], "tam": int(f[1]), "cuando": int(f[2])} for f in crudo
-                       if isinstance(f, list) and len(f) == 3 and isinstance(f[0], str) and _ruta_buena(f[0])
-                       and not COPIA_BOVEDA.search(f[0])
-                       and re.fullmatch(r"[0-9]{1,12}", str(f[1])) and re.fullmatch(r"[0-9]{1,12}", str(f[2]))][:500]
-        return _pagina_maquina(destino, m, encontrados=encontrados)
+        encontrados = []
+        for f in crudo:
+            if not (isinstance(f, list) and len(f) in (3, 4) and isinstance(f[0], str) and _ruta_buena(f[0])
+                    and not COPIA_BOVEDA.search(f[0])
+                    and re.fullmatch(r"[0-9]{1,12}", str(f[1])) and re.fullmatch(r"[0-9]{1,12}", str(f[2]))):
+                continue
+            nombres = f[3] if len(f) == 4 and isinstance(f[3], list) else None
+            nombres = [n for n in nombres if isinstance(n, str) and S.VARIABLE_ENV.fullmatch(n)][:300] \
+                if nombres is not None else None
+            encontrados.append({"ruta": f[0], "tam": int(f[1]), "cuando": int(f[2]), "variables": nombres,
+                                "secretas": [n for n in nombres or [] if S.parece_secreto(n)]})
+            if len(encontrados) >= 500:
+                break
+        compose = [c for c in servicios.get("compose") or [] if isinstance(c, dict)
+                   and isinstance(c.get("proyecto"), str) and isinstance(c.get("dir"), str) and _ruta_buena(c["dir"])][:200]
+        systemd = [u for u in servicios.get("systemd") or [] if isinstance(u, str) and S.UNIDAD_WEB.fullmatch(u)][:200]
+        return _pagina_maquina(destino, m, encontrados=encontrados, compose=compose, systemd=systemd,
+                               avisos_exploracion=avisos)
+
+    # ── 0.7.2: importar un .env que ya existe ────────────────────────────────
+    def _importable(destino: str, ruta: str):
+        """La máquina y la ruta de una importación, o 404/EntradaInvalida. Solo lo que se puede explorar: un guest de
+        un nodo conectado o un destino; y un fichero que no sea ya de un programa."""
+        if not (INF.GUEST.fullmatch(destino) or S.MAQUINA.fullmatch(destino)):
+            abort(404)
+        m = arbol()["maquinas"].get(destino)
+        if m is None or not (m.get("nodo") and INF.GUEST.fullmatch(destino) or m["tipo"] == "Destino"):
+            abort(404)
+        ruta = S.validar_ruta((ruta or "").strip())
+        if ruta in {d["env"] for d in despliegues().values() if str(d["ct"]) == destino}:
+            raise S.EntradaInvalida(f"{ruta} ya es de un programa de {m['texto']}: está gestionado.")
+        return m, ruta
+
+    def _servicio_propuesto(ruta: str) -> str:
+        """De `/srv/mi-app/.env`, «mi-app» (sin lo que no vale en un nombre de programa)."""
+        partes = [p for p in ruta.split("/")[:-1] if p]
+        base = re.sub(r"[^a-z0-9-]+", "-", (partes[-1] if partes else "app").lower()).strip("-")
+        return base[:40] or "app"
+
+    @app.get("/maquinas/<destino>/importar")
+    @requiere_desbloqueo
+    def importar_env(destino):
+        m, ruta = _importable(destino, request.args.get("ruta", ""))
+        r, info = motor().importar_env(destino, ruta)
+        if not info["ok"]:
+            return error(f"No se pudo leer {ruta} en {m['texto']}: {info['motivo']}", 502)
+        svc = request.args.get("servicio", "").strip() or _servicio_propuesto(ruta)
+        svc = svc if S.SERVICIO_OK.match(svc) and len(svc) <= 64 else _servicio_propuesto(ruta)
+        variables = info["variables"]
+        propuestos = nombres_propuestos(svc, [v["nombre"] for v in variables if v["gestionable"]],
+                                        _nombres_de_secretos(motor().mapa()))
+        for v in variables:
+            v["secreta"] = v["gestionable"] and S.parece_secreto(v["nombre"])
+            v["propuesto"] = propuestos.get(v["nombre"], "")
+        return render_template("importar.html", m=m, ruta=ruta, svc=svc, variables=variables, modos=MODOS_IMPORTAR,
+                               reinicios=REINICIOS_WEB, migas=migas_de(destino))
+
+    @app.post("/maquinas/<destino>/importar")
+    @requiere_desbloqueo
+    @escritura()
+    def importar_env_post(destino):
+        """0.7.2: el servicio, su plantilla y sus secretos de un .env que ya funciona, sin enseñar un valor. La
+        plantilla es el propio fichero con las variables marcadas como secreto cambiadas por ${SECRET:x}; lo demás
+        (configuración) se queda tal cual. Los valores se capturan con la huella que se calculó al leerlo: si cambian
+        en medio, no se guarda nada. Nada se escribe en la máquina: lo siguiente es ver la entrega."""
+        m, ruta = _importable(destino, request.form.get("ruta", ""))
+        svc = S.validar_servicio(request.form.get("servicio"))
+        if motor().plantilla(svc) is not None:
+            raise S.EntradaInvalida(f"Ya hay un programa {svc}: elige otro nombre.")
+        reinicio = request.form.get("reinicio", "")
+        if reinicio not in REINICIOS_WEB:
+            raise S.EntradaInvalida("Elige qué reiniciar después de escribir el .env.")
+        unidad = S.validar_unidad(request.form.get("unidad"))
+        if reinicio == "ninguno" and unidad:
+            raise S.EntradaInvalida("Sin reinicio no hace falta unidad: déjala vacía.")
+        _, leido = motor().importar_env(destino, ruta)
+        if not leido["ok"]:
+            raise Conflicto(f"No se pudo leer {ruta}: {leido['motivo']}")
+        mapa = motor().mapa()
+        ocupados = _nombres_de_secretos(mapa)
+        secretos, modos = {}, {}
+        for v in leido["variables"]:
+            if request.form.get(f"accion_{v['nombre']}", "configuracion") != "secreto":
+                continue
+            if not v["gestionable"]:
+                raise S.EntradaInvalida(f"{v['nombre']} no se puede guardar como secreto: {v['motivo']}.")
+            nombre = S.validar_nombre(request.form.get(f"nombre_{v['nombre']}", ""))
+            if nombre in secretos.values():
+                raise S.EntradaInvalida(f"Dos variables darían el secreto «{nombre}»: cambia uno.")
+            if MT.seccion_de(mapa, nombre) or nombre in ocupados:
+                raise S.EntradaInvalida(f"Ya hay un secreto «{nombre}»: elige otro nombre para {v['nombre']}.")
+            modo = request.form.get(f"modo_{v['nombre']}", "externa")
+            if modo not in MODOS_IMPORTAR:
+                raise S.EntradaInvalida("Modo desconocido.")
+            secretos[v["nombre"]], modos[v["nombre"]] = nombre, modo
+        if not secretos:
+            raise S.EntradaInvalida("Marca al menos una variable como secreto: si no hay ninguna, no hace falta "
+                                    "importar el fichero.")
+        _, info = motor().importar_env(destino, ruta, secretos)
+        if not info["ok"]:
+            raise Conflicto(f"No se pudo preparar la importación: {info['motivo']}")
+        ctv = int(destino) if destino.isdigit() else destino
+        entrada = {"ct": ctv, "env": ruta, **({"unidad": unidad} if unidad else {}),
+                   **({"reinicio": reinicio} if reinicio != "compose" else {})}
+        _exigir_programa_cabe(mapa, svc, entrada)
+        antes_mapa = motor().mapa_texto()
+        with motor().escritor(f"web importar {svc} en {destino} ({por()})"):
+            op = ext("diario").abrir("importar", svc, [destino], por())
+            try:
+                motor().editar_mapa(lambda t: MT.anadir_despliegue(t, svc, entrada))
+                motor().editar_plantilla(svc, lambda t: info["plantilla"], crear=True)
+                for var, nombre in secretos.items():
+                    e = {"rotacion": modos[var], "creado": datetime.date.today().isoformat(),
+                         "origen": {"ct": ctv, "clave": var, "huella": info["huellas"][var]},
+                         "captura": [destino, "env_key", ruta, var, "services"],
+                         "destinos": [{"ct": ctv, "servicio": svc, "var": var}]}
+                    motor().editar_mapa(lambda t, n=nombre, e=e: MT.anadir_entrada(t, "services", n, e))
+                r = motor().capturar(destino, g.sesion.clave())
+                if not r.ok or "No se escribe nada" in r.texto:
+                    raise Conflicto(f"La captura falló; no se ha guardado nada. {r.texto[-400:]}")
+            except Exception:
+                motor().editar_mapa(lambda t: antes_mapa)
+                motor().borrar_plantilla(svc)
+                ext("diario").cerrar(op, "fallida-deshecha")
+                raise
+            aviso = regenerar_huellas()
+            ext("diario").cerrar(op, "completada")
+        auditar("importar", ct=destino, servicio=svc, secretos=sorted(secretos.values()),
+                configuracion=len(leido["variables"]) - len(secretos))
+        texto = (f"{svc} importado: {len(secretos)} secreto(s) guardados sin enseñarlos; el resto del fichero es su "
+                 "plantilla. Nada ha cambiado en la máquina. Esto es lo que escribiría una entrega: debería ser lo "
+                 "que ya hay (sin los comentarios).")
+        if aviso:
+            texto += " " + aviso
+        if solo_lectura_motivo():
+            return redirect(url_for("ver_programa", svc=svc))
+        return _pagina_ensayo(ctv, texto)
 
     @app.get("/salud")
     def salud():
@@ -2376,22 +2527,32 @@ def _registrar(app: Flask) -> None:
     @app.get("/adoptar")
     @requiere_desbloqueo
     def adoptar_lista():
-        cts = sorted({v["ct"] for v in despliegues().values() if isinstance(v["ct"], int)})   # adoptar: solo CT
+        # 0.7.2: en cualquier destino (un CT o una máquina con nombre), no solo en los CT.
+        cts = sorted({str(v["ct"]) for v in despliegues().values()}, key=INF._orden)
         return render_template("adoptar_lista.html", cts=[{"ct": c, "n": len(_solo_ct(c))} for c in cts])
 
-    @app.get("/adoptar/<int:ct>")
+    def _destino_adoptable(ct: str) -> str:
+        if not (INF.GUEST.fullmatch(ct) or S.MAQUINA.fullmatch(ct)) \
+                or ct not in {str(v["ct"]) for v in despliegues().values()}:
+            abort(404)
+        return ct
+
+    @app.get("/adoptar/<ct>")
     @requiere_desbloqueo
     def adoptar(ct):
+        ct = _destino_adoptable(ct)
         variables = _solo_ct(ct)
         for v in variables:                       # solo lectura: la huella con pimienta, nunca el valor
             _, info = motor().huella_captura(ct, v["ruta"], v["var"], "services")
             v["huella"], v["huella_motivo"] = info["huella"], info["motivo"]
         return render_template("adoptar.html", ct=ct, variables=variables, modos=S.MODOS)
 
-    @app.post("/adoptar/<int:ct>")
+    @app.post("/adoptar/<ct>")
     @requiere_desbloqueo
     @escritura()
     def adoptar_post(ct):
+        ct = _destino_adoptable(ct)
+        ctv = int(ct) if ct.isdigit() else ct          # en el mapa, un CT es un número y una máquina su nombre
         dep = despliegues()
         candidatas = {v["var"]: v for v in _solo_ct(ct)}
         elegidas, configuracion = [], []
@@ -2432,13 +2593,13 @@ def _registrar(app: Flask) -> None:
             try:
                 for var, nombre, modo, v in elegidas:
                     entrada = {"rotacion": modo, "creado": datetime.date.today().isoformat(),
-                               "origen": {"ct": ct, "clave": var, "huella": huellas[nombre]},
+                               "origen": {"ct": ctv, "clave": var, "huella": huellas[nombre]},
                                "captura": [str(ct), "env_key", v["ruta"], var, "services"],
-                               "destinos": [{"ct": ct, "servicio": v["servicio"], "var": var}]}
+                               "destinos": [{"ct": ctv, "servicio": v["servicio"], "var": var}]}
                     motor().editar_mapa(lambda t, n=nombre, e=entrada: MT.anadir_entrada(t, "services", n, e))
                     motor().editar_plantilla(v["servicio"], lambda t, x=var, n=nombre: MT.fijar_linea_plantilla(
                         t, x, f"{x}=${{SECRET:{n}}}"))
-                r = motor().capturar(ct, g.sesion.clave())
+                r = motor().capturar(ctv, g.sesion.clave())
                 if not r.ok or "No se escribe nada" in r.texto:
                     raise Conflicto(f"La captura falló; se deshacen el mapa y la plantilla. {r.texto[-400:]}")
             except Exception:

@@ -229,7 +229,7 @@ def test_bases_de_datos_se_leen(tmp_path):
 
 @pytest.mark.parametrize("malo", [
     "postgres: {App: {clave: X, ct: 1, base: a}}", "postgres: {a: {clave: x, ct: 1, base: a}}",
-    "postgres: {a: {clave: X, ct: uno, base: a}}", "postgres: {a: {clave: X, ct: 1, base: 'a; drop'}}",
+    "postgres: {a: {clave: X, ct: 'Uno;x', base: a}}", "postgres: {a: {clave: X, ct: 1, base: 'a; drop'}}",
     "postgres: {a: {clave: X, ct: 1, base: a, otra: 1}}", "mysql: {a: {clave: X, ct: 1, base: a, host: '-x'}}",
     "postgres_ct: '12a'", "otra: {}",
 ])

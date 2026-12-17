@@ -53,7 +53,7 @@ VM con <code>sshd</code>. Para los CT y las VM de un nodo de Proxmox, usa <a hre
 </tbody></table></div>
 
 {% if por_migrar %}
-<h2>Por migrar{{ ayuda("destinos.migrar") }}</h2>
+<h2 id="por-migrar">Por migrar{{ ayuda("destinos.migrar") }}</h2>
 <div class="aviso">Estas máquinas están en <code>topologia.maquinas</code> de <code>boveda.yaml</code> y la bóveda
 entra en ellas con el ssh del sistema (sin su propia clave ni receptor). Siguen funcionando en esta versión, pero
 dalas de alta aquí con el <strong>mismo nombre</strong>: el mapa no cambia.</div>

@@ -405,12 +405,12 @@ def test_ensayo_manda_la_configuracion_si_el_nodo_no_la_tiene(firmada, monkeypat
     c.cerrojo_leer(c.lugar_nodo("nodo5"))
     assert [n for n, *_ in ll["enviar"]] == ["nodo5"]
     assert ll["correr"] == [("nodo5", "cerrojo_leer")]
-    assert elegir.enviadas(c.estado) == {"nodo5": "h1"}
+    assert elegir.enviadas(c.ruta_estado) == {"nodo5": "h1"}
 
 
 def test_ensayo_no_manda_nada_si_el_registro_no_cambio(firmada, monkeypatch):
     c, ll = firmada
-    elegir.apuntar_enviada(c.estado, "nodo5", "h1")
+    elegir.apuntar_enviada(c.ruta_estado, "nodo5", "h1")
     monkeypatch.setenv("BOVEDA_FIRMAR_NODOS", elegir.MODO_SI_CAMBIA)
     monkeypatch.setenv("SOPS_AGE_KEY", IDENTIDAD)
     c.cerrojo_leer(c.lugar_nodo("nodo5"))
@@ -420,20 +420,20 @@ def test_ensayo_no_manda_nada_si_el_registro_no_cambio(firmada, monkeypatch):
 
 def test_ensayo_vuelve_a_mandar_cuando_cambia_el_registro(firmada, monkeypatch):
     c, ll = firmada
-    elegir.apuntar_enviada(c.estado, "nodo5", "h1")
+    elegir.apuntar_enviada(c.ruta_estado, "nodo5", "h1")
     ll["registro"] = "h2"
     monkeypatch.setenv("BOVEDA_FIRMAR_NODOS", elegir.MODO_SI_CAMBIA)
     monkeypatch.setenv("SOPS_AGE_KEY", IDENTIDAD)
     c.cerrojo_leer(c.lugar_nodo("nodo5"))
-    assert len(ll["enviar"]) == 1 and elegir.enviadas(c.estado) == {"nodo5": "h2"}
+    assert len(ll["enviar"]) == 1 and elegir.enviadas(c.ruta_estado) == {"nodo5": "h2"}
 
 
 def test_aplicar_firma_siempre_y_apunta_lo_enviado(firmada, monkeypatch):
     c, ll = firmada
-    elegir.apuntar_enviada(c.estado, "nodo5", "h1")
+    elegir.apuntar_enviada(c.ruta_estado, "nodo5", "h1")
     monkeypatch.setenv("SOPS_AGE_KEY", IDENTIDAD)
     c.asegurar_configuracion("nodo5")
-    assert len(ll["enviar"]) == 1 and elegir.enviadas(c.estado) == {"nodo5": "h1"}
+    assert len(ll["enviar"]) == 1 and elegir.enviadas(c.ruta_estado) == {"nodo5": "h1"}
 
 
 def test_ensayo_sin_identidad_no_firma(firmada, monkeypatch):

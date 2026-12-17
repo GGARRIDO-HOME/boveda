@@ -68,6 +68,9 @@
 {% elif solo_lectura %}
 <div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('salud') }}#motor">Revisar la versión y los datos</a></div>
 {% endif %}
+{% if n_por_migrar and request.endpoint != "destinos_web.pagina" %}
+<div class="aviso">{{ n_por_migrar }} máquina{{ "s" if n_por_migrar != 1 }} de boveda.yaml {{ "van" if n_por_migrar != 1 else "va" }} todavía por el SSH del sistema, que se retira. <a href="{{ url_for('destinos_web.pagina') }}#por-migrar">Dala{{ "s" if n_por_migrar != 1 }} de alta en Destinos</a> con el mismo nombre (una línea por máquina).</div>
+{% endif %}
 {% if modo_taller %}
 <div class="aviso ojo">MODO TALLER: el programa es código SIN firmar de este checkout y los datos son de juguete.</div>
 {% endif %}

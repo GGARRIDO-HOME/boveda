@@ -150,6 +150,13 @@ def preparar():
         c = _campos()
         if c["nombre"] in DS.ocupados(_estado()):
             raise DS.ErrorDestinos(f"{c['nombre']} ya es un nodo conectado: elige otro nombre")
+        existentes = DS.cargar(_estado())
+        otro = DS.choque_de_modo(existentes, c["nombre"], c["host"], c["puerto"], c["usuario"], c["modo"])
+        if otro:
+            raise DS.ErrorDestinos(f"{c['usuario']}@{c['host']} ya es el destino {otro} en modo "
+                                   f"{existentes[otro]['modo']}: la misma clave no puede ser restringida y libre para "
+                                   f"el mismo usuario (la segunda alta cambiaría lo que puede hacer la primera). Usa el "
+                                   f"mismo modo, u otro usuario.")
         ip = _ip(c)
         contenido = _programa(c, ip)
         sha = DA.huella(contenido)

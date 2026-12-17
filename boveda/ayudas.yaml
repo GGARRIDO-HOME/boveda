@@ -394,8 +394,8 @@ valor.alfabeto:
 
 rotar.copias:
   titulo: "Buscar copias antes de cambiar"
-  que: "Antes de cambiar un valor, la bóveda busca su valor actual en las máquinas (CT) de la lista. Así encuentra copias no anotadas, que seguirían con el valor viejo."
-  cuidado: "Hoy sale incompleta con nodos por orden forzada, y no deja rotar. «Cambiar valor» no busca copias: las no anotadas seguirían con el valor viejo."
+  que: "Antes de cambiar un valor, la bóveda busca su valor actual en las máquinas que alcanza (los CT y VM de los nodos y los destinos). Así encuentra copias no anotadas, que seguirían con el valor viejo."
+  cuidado: "Si alguna máquina no responde, la búsqueda sale incompleta y no deja rotar. «Cambiar valor» no busca copias: las no anotadas seguirían con el valor viejo."
 
 rotar.ensayar:
   titulo: "Revisar antes de cambiar"
@@ -554,14 +554,30 @@ maquina.anadir:
 
 # 0.5: buscar, adoptar un fichero y las VM por el agente de QEMU.
 maquina.buscar:
-  titulo: "Buscar ficheros con secretos"
-  que: "Pide al nodo la lista de ficheros que suelen tener secretos (.env, compose, claves) en las carpetas que la bóveda puede mirar. Solo trae nombres, tamaño y fecha: ningún valor."
-  dudas: "Si no sale el que buscas, puede estar fuera de las carpetas permitidas (/opt, /srv, /etc/postfix, /etc/ssl/private)."
+  titulo: "Explorar la máquina"
+  que: "Pregunta qué servicios corren (docker compose y systemd) y qué ficheros suelen tener secretos (.env, compose, claves) en las carpetas permitidas. De cada .env trae solo los nombres de sus variables: ningún valor sale de la máquina."
+  dudas: "Si falta uno, puede estar fuera de las carpetas permitidas: las del alta del destino, o /opt y /srv en un nodo. En modo libre se mira en /opt, /srv, /home, /root y /var/www."
 
 maquina.adoptar_fichero:
   titulo: "Llevar un fichero que ya existe"
   que: "Crea un programa cuyo fichero es ese. No añadas variables: después, «Ver qué se entregaría» enseña las que ya hay en la máquina y «Adoptar» las mete en la bóveda sin cambiar su valor."
   cuidado: "No entregues antes de adoptar: el fichero se escribiría solo con lo que tenga la bóveda."
+
+# 0.7.2: importar un .env que ya funciona.
+importar.que_es:
+  titulo: "Importar un fichero que ya existe"
+  que: "La bóveda pasa a llevar ese .env sin cambiar lo que hace el servicio: guarda cifrado lo que marques como secreto y el resto queda como plantilla. Desde entonces puedes rotar esos secretos."
+  cuidado: "Lo marcado como configuración queda en claro en la plantilla del repo de datos. Si dudas, márcalo como secreto."
+  dudas: "Al terminar ves lo que escribiría una entrega: lo mismo que ya hay, salvo comentarios y líneas vacías."
+
+importar.servicio:
+  titulo: "El nombre del servicio"
+  que: "Cómo lo llamará la bóveda (letras minúsculas, cifras y guiones). Se propone el de la carpeta del fichero. Los secretos se nombran a partir de él."
+
+importar.rotacion:
+  titulo: "Cómo se rota cada secreto"
+  que: "«externa»: el valor viene de fuera (una clave que te dio un proveedor) y para cambiarlo pegas el nuevo. «interna»: la bóveda puede generar uno nuevo y entregarlo sola. «no_rotar»: no se cambia nunca."
+  dudas: "Si el servicio guarda el valor también en otro sitio (una base de datos, otro servicio), «interna» no basta: usa «externa» hasta que lo tengas todo declarado."
 
 maquina.agente:
   titulo: "El agente de QEMU"

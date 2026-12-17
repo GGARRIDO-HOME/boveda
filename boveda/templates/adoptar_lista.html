@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block titulo %}Adoptar{% endblock %}
 {% block contenido %}
-<h1>Adoptar lo que solo está en un CT{{ ayuda("adoptar.que_es") }}</h1>
-<p class="suave">Las variables «solo en el CT» salen del último ensayo de cada CT. Ensaya primero si no hay datos.</p>
-<div class="tabla"><table><caption class="solo-lector">Máquinas con variables sin adoptar</caption><tr><th scope="col">CT</th><th scope="col">Variables solo en el CT</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr>
+<h1>Adoptar lo que solo está en la máquina{{ ayuda("adoptar.que_es") }}</h1>
+<p class="suave">Las variables «solo en la máquina» salen del último ensayo de cada CT o destino. Ensaya primero si no hay datos.</p>
+<div class="tabla"><table><caption class="solo-lector">Máquinas con variables sin adoptar</caption><tr><th scope="col">Máquina</th><th scope="col">Variables solo en el CT</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr>
 {% for c in cts %}<tr><td>{{ c.ct }}</td><td>{{ c.n }}</td><td>
   <a class="boton secundario" href="{{ url_for('adoptar', ct=c.ct) }}">Ver</a>
   <form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea">

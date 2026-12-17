@@ -103,7 +103,9 @@ TOPE_HUELLAS = 2000             # huellas por petición de `huellas_copias`
 COSECHA_FICHERO = 512 << 10     # `huellas_copias`: un fichero más grande no se mira
 COSECHA_CT = 32 << 20           # lo que se lee de un CT en una petición
 COSECHA_VM = 700 << 10          # de una VM (el sobre de qm tiene que caber)
-RAICES_BUSQUEDA_EXTRA = ("/var/www",)   # además de las raíces de los límites, solo para huellas de copias
+RAICES_BUSQUEDA_EXTRA = ("/var/www",)
+# 0.7.2: dónde explora la bóveda un destino en modo libre, que no tiene raíces propias (en restringido, las suyas).
+RAICES_EXPLORAR_LIBRE = ("/opt", "/srv", "/home", "/root", "/var/www")   # además de las raíces de los límites, solo para huellas de copias
 # Ficheros del propio nodo donde ya apareció una copia (motor/copias.py, 2026-08-25).
 # Sin /root/.pgpass (revisión de seguridad de la 0.5, M1): su contraseña no sale como valor entero y solo servía de
 # oráculo sobre un fichero de root.
@@ -120,7 +122,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.7.1"
+VERSION_RECEPTOR = "0.7.2"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -315,6 +317,17 @@ def _entero_o_nodo(valor) -> bool:
 
 
 HUELLA_HEX = re.compile(r"[0-9a-f]{64}")
+HOST_MYSQL = re.compile(r"[A-Za-z0-9%][A-Za-z0-9%._-]{0,59}")
+# 0.7.2: una contraseña de base de datos que se escribe por las operaciones. Va por stdin, nunca por argv, y dentro de
+# una sentencia SQL entre comillas simples: solo caracteres que no pueden cerrarla ni escapar (las que genera la bóveda
+# para una base son alfanuméricas, ver motor/rotacion/rotar_clave_bd.generar).
+CLAVE_BD = re.compile(rb"[A-Za-z0-9._~+-]{12,128}")
+
+
+def _contenedor_o_nada(valor) -> bool:
+    return valor == "-" or CONTENEDOR.fullmatch(valor or "") is not None
+
+
 VALIDOS = {
     "objetivo": _entero_o_nodo,
     "ruta": ruta_ok,
@@ -331,6 +344,9 @@ VALIDOS = {
     "condicion": CONDICION.fullmatch,
     "quien": QUIEN.fullmatch,
     "huella": HUELLA_HEX.fullmatch,
+    "contenedor_o_nada": _contenedor_o_nada,
+    "rol": IDENT.fullmatch,
+    "host_mysql": HOST_MYSQL.fullmatch,
     "url": URL_PRUEBA.fullmatch,
     "segundos": SEGUNDOS.fullmatch,
 }
@@ -342,6 +358,11 @@ OPERACIONES = {
     "buscar": (("objetivo",), False),
     "leer_adoptar": (("objetivo", "ruta"), False),
     "huellas_copias": (("objetivo",), True),
+    # 0.7.2, solo lectura: los proyectos de docker compose y las unidades de systemd que corren (Explorar).
+    "servicios": (("objetivo",), False),
+    # 0.7.2, solo lectura con la configuración firmada: lo que necesita «¿usa el proceso vivo lo que dice el vault?»
+    # (motor/verificacion/vivo.py). Por stdin, los NOMBRES de las variables que se miran.
+    "vivo": (("objetivo",), True),
     "leer": (("objetivo", "ruta"), False),
     "escribir": (("objetivo", "ruta", "modo", "previo", "dueno", "sello", "huella"), True),
     "leer_dentro": (("objetivo", "contenedor", "ruta"), False),
@@ -354,6 +375,11 @@ OPERACIONES = {
     "prueba_http": (("objetivo", "url", "segundos"), False),
     "postgres_fila": (("objetivo", "base", "relacion", "columna", "condicion", "huella"), True),
     "postgres_estado": (("objetivo", "base", "relacion", "columna", "condicion"), False),
+    # 0.7.2: la contraseña de un rol de base de datos (rotación de modo postgres/mysql). La nueva va por stdin.
+    "postgres_rol": (("objetivo", "contenedor_o_nada", "rol", "huella"), True),
+    "postgres_probar": (("objetivo", "contenedor_o_nada", "base", "rol"), True),
+    "mysql_usuario": (("objetivo", "rol", "host_mysql", "huella"), True),
+    "mysql_probar": (("objetivo", "base", "rol"), True),
     "postfix_recargar": (("objetivo", "ruta"), False),
     "cerrojo_tomar": (("objetivo", "quien"), False),
     "cerrojo_leer": (("objetivo",), False),
@@ -361,10 +387,12 @@ OPERACIONES = {
     # Solo `configurar nodo`: el contenido firmado va por stdin (ver `_leer_envoltorio`).
     OPERACION_CONFIGURAR: (("objetivo",), True),
 }
-OPERACIONES_DE_LECTURA_LIBRE = {"inventario", "buscar", "leer_adoptar", "huellas_copias"}
-OPERACIONES_DE_CT = {"buscar", "leer_adoptar",
+OPERACIONES_DE_LECTURA_LIBRE = {"inventario", "buscar", "leer_adoptar", "huellas_copias", "servicios"}
+OPERACIONES_DE_CT = {"buscar", "leer_adoptar", "servicios", "vivo",
                      "reiniciar", "estado", "en_fallo", "contenedores", "prueba_http", "recrear",
-                     "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado"}
+                     "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado",
+                     "postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar"}
+OPERACIONES_DE_CLAVE_BD = {"postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar"}
 OPERACIONES_DE_NODO = {"inventario", "postfix_recargar", "cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar",
                        OPERACION_CONFIGURAR}
 OPERACIONES_DE_ESCRITURA = {"escribir", "escribir_dentro"}
@@ -481,7 +509,12 @@ GUION_RECREAR = r'''
 set -f
 d=$1
 shift
-[ -f "$d/docker-compose.yml" ] || exit 3
+# 0.7.2: los cuatro nombres que acepta docker compose (compose.yaml es el de hoy), en su orden de preferencia.
+base=
+for n in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+  if [ -f "$d/$n" ]; then base=$n; break; fi
+done
+[ -n "$base" ] || exit 3
 cd -- "$d" || exit 4
 id=$(docker compose ps -q 2>/dev/null | head -n 1)
 ficheros=
@@ -494,7 +527,7 @@ if [ -n "$ficheros" ]; then
   for f in $ficheros; do set -- "$@" -f "$f"; done
   IFS=$viejo
 else
-  set -- -f docker-compose.yml
+  set -- -f "$base"
 fi
 exec docker compose "$@" up -d --force-recreate
 '''
@@ -604,6 +637,112 @@ done | head -n "$max" | while IFS= read -r f; do
 done
 exit 0
 '''.replace("@NOMBRES@", NOMBRES_BUSCAR)
+
+# 0.7.2, contraseñas de bases de datos. La contraseña llega por stdin y se queda en una variable del shell: `printf`
+# es una orden interna (no se ejecuta, no sale en `ps`) y la sentencia va a psql/mysql por su stdin. El testigo del
+# cambio NO es un eco: el hash guardado tiene que cambiar (así se aprendió en las herramientas de antes: un ALTER que
+# no llegaba decía que sí). $1 contenedor o «-», $2 rol. Códigos: 0 hecho, 4 no cambió o no se pudo, 2 clave no válida.
+GUION_POSTGRES_ROL = r'''
+export LC_ALL=C LANG=C
+pw=$(cat)
+case "$pw" in ""|*[!A-Za-z0-9._~+-]*) exit 2;; esac
+psql_root() {
+  if [ "$1" = - ]; then su postgres -s /bin/sh -c 'psql -X -q -tA -v ON_ERROR_STOP=1 -f -'
+  else docker exec -i "$1" psql -X -U postgres -q -tA -v ON_ERROR_STOP=1 -f -; fi
+}
+H() { printf "select md5(rolpassword) from pg_authid where rolname = '%s';\n" "$2" | psql_root "$1" 2>/dev/null | tail -1; }
+antes=$(H "$1" "$2")
+[ -n "$antes" ] || exit 4
+printf "ALTER ROLE %s WITH PASSWORD '%s';\n" "$2" "$pw" | psql_root "$1" >/dev/null 2>&1 || exit 4
+despues=$(H "$1" "$2")
+[ -n "$despues" ] && [ "$antes" != "$despues" ] || exit 4
+echo CAMBIADO
+'''
+
+# Conectar de verdad con la contraseña: la prueba, no un healthcheck. Se busca una línea que sea EXACTAMENTE «1».
+# $1 contenedor o «-», $2 base, $3 rol. La contraseña va en el entorno de psql, que solo ve root y ese proceso.
+GUION_POSTGRES_PROBAR = r'''
+export LC_ALL=C LANG=C
+pw=$(cat)
+case "$pw" in ""|*[!A-Za-z0-9._~+-]*) exit 2;; esac
+if [ "$1" = - ]; then
+  r=$(PGPASSWORD="$pw" psql -X -h 127.0.0.1 -U "$3" -d "$2" -tAc 'select 1' 2>/dev/null)
+else
+  r=$(printf '%s' "$pw" | docker exec -i "$1" sh -c 'PGPASSWORD=$(cat) psql -X -h 127.0.0.1 -U "$1" -d "$2" -tAc "select 1"' _ "$3" "$2" 2>/dev/null)
+fi
+printf '%s\n' "$r" | grep -qx 1 || exit 4
+echo CONECTA
+'''
+
+# MariaDB/MySQL por el socket de root. $1 rol, $2 host.
+GUION_MYSQL_USUARIO = r'''
+export LC_ALL=C LANG=C
+pw=$(cat)
+case "$pw" in ""|*[!A-Za-z0-9._~+-]*) exit 2;; esac
+H() { printf "select authentication_string from mysql.user where user = '%s' and host = '%s';\n" "$1" "$2" | mysql -N -B 2>/dev/null | tail -1; }
+antes=$(H "$1" "$2")
+[ -n "$antes" ] || exit 4
+printf "ALTER USER '%s'@'%s' IDENTIFIED BY '%s';\nFLUSH PRIVILEGES;\n" "$1" "$2" "$pw" | mysql >/dev/null 2>&1 || exit 4
+despues=$(H "$1" "$2")
+[ -n "$despues" ] && [ "$antes" != "$despues" ] || exit 4
+echo CAMBIADO
+'''
+
+# $1 base, $2 rol. Se busca una línea que sea EXACTAMENTE «42».
+GUION_MYSQL_PROBAR = r'''
+export LC_ALL=C LANG=C
+pw=$(cat)
+case "$pw" in ""|*[!A-Za-z0-9._~+-]*) exit 2;; esac
+r=$(MYSQL_PWD="$pw" mysql -u "$2" -N -B -e 'select 42' "$1" 2>/dev/null)
+printf '%s\n' "$r" | grep -qx 42 || exit 4
+echo CONECTA
+'''
+
+# 0.7.2, `servicios`: los proyectos de docker compose (de las etiquetas que pone compose a cada contenedor) y las
+# unidades de systemd que corren. Nombres y rutas, nunca el entorno ni el contenido de nada. Cada línea va marcada
+# (D o S) y separada por tabuladores; quien la recibe la valida campo a campo (`servicios_de`).
+GUION_SERVICIOS = r'''
+if command -v docker >/dev/null 2>&1; then
+  docker ps --format '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.docker.compose.project.config_files"}}\t{{.Names}}' 2>/dev/null | sed 's/^/D\t/'
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | while read -r u _; do
+    printf 'S\t%s\n' "$u"
+  done
+fi
+exit 0
+'''
+
+# 0.7.2, `vivo`: el entorno de los contenedores que corren (una línea JSON por contenedor: nombre, carpeta de compose y
+# entorno), cuándo arrancó cada unidad activa y cuándo cambió cada fichero. $1 es cuántas unidades vienen; luego las unidades y
+# los ficheros. Lo que sale se filtra en `vivo_de`: solo los contenedores y las variables que tocan.
+GUION_VIVO = r'''
+n=$1
+shift
+if command -v docker >/dev/null 2>&1; then
+  for c in $(docker ps -q 2>/dev/null); do
+    docker inspect --format '{"n":{{json .Name}},"d":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},"e":{{json .Config.Env}}}' "$c" 2>/dev/null | sed 's/^/C\t/'
+  done
+fi
+i=0
+for a in "$@"; do
+  if [ "$i" -lt "$n" ]; then
+    e=
+    if systemctl is-active --quiet "$a" 2>/dev/null; then
+      ts=$(systemctl show -p ActiveEnterTimestamp --value "$a" 2>/dev/null)
+      case "$ts" in ""|n/a) ;; *) e=$(date -d "$ts" +%s 2>/dev/null) ;; esac
+    fi
+    printf 'U\t%s\t%s\n' "$a" "$e"
+  else
+    printf 'F\t%s\t%s\n' "$a" "$(stat -c %Y -- "$a" 2>/dev/null)"
+  fi
+  i=$((i + 1))
+done
+exit 0
+'''
+VARIABLE_VIVO = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+MAX_VIVO_VARIABLES = 500
+MAX_VIVO_CONTENEDORES = 100
 
 # `huellas_copias` en un guest: el entorno de cada contenedor Docker y los ficheros candidatos, en base64, para que
 # el NODO los trocee y compare con las huellas. Lo leído no sale del nodo: al cliente solo van las huellas que casan.
@@ -733,7 +872,7 @@ def _validar_ficheros(f, donde):
 
 
 def _validar_ct(ct, e):
-    claves = {"ficheros", "directorios_compose", "unidades", "contenedores", "postgres"}
+    claves = {"ficheros", "directorios_compose", "unidades", "contenedores", "postgres", "roles"}
     if set(e) - claves:
         raise ConfiguracionNoValida(f"CT {ct}: claves desconocidas {sorted(set(e) - claves)}")
     _validar_ficheros(e.get("ficheros", {}), f"CT {ct}.ficheros")
@@ -757,6 +896,24 @@ def _validar_ct(ct, e):
                 for col in t.get(k, []):
                     if not isinstance(col, str) or not IDENT.fullmatch(col):
                         raise ConfiguracionNoValida(f"CT {ct}: columna no válida ({col!r})")
+    if "roles" in e:
+        _validar_roles(ct, e["roles"])
+
+
+def _validar_roles(ct, roles):
+    """0.7.2: los roles de base de datos cuya contraseña puede cambiar la bóveda en este CT o máquina.
+    {"postgres": {rol: {"contenedor": "-"|nombre, "base": base}}, "mysql": {"rol@host": {"base": base}}}."""
+    if not isinstance(roles, dict) or set(roles) - {"postgres", "mysql"}:
+        raise ConfiguracionNoValida(f"CT {ct}: roles lleva postgres y mysql")
+    for rol, x in (roles.get("postgres") or {}).items():
+        if not (isinstance(rol, str) and IDENT.fullmatch(rol) and isinstance(x, dict) and set(x) == {"contenedor", "base"}
+                and _contenedor_o_nada(x["contenedor"]) and isinstance(x["base"], str) and BASE.fullmatch(x["base"])):
+            raise ConfiguracionNoValida(f"CT {ct}: rol de PostgreSQL no válido ({rol!r})")
+    for usuario, x in (roles.get("mysql") or {}).items():
+        rol, _, host = usuario.partition("@") if isinstance(usuario, str) else ("", "", "")
+        if not (IDENT.fullmatch(rol) and HOST_MYSQL.fullmatch(host) and isinstance(x, dict) and set(x) == {"base"}
+                and isinstance(x["base"], str) and BASE.fullmatch(x["base"])):
+            raise ConfiguracionNoValida(f"CT {ct}: usuario de MySQL no válido ({usuario!r})")
 
 
 def _serie_ok(valor) -> bool:
@@ -1132,6 +1289,14 @@ def ejecucion(op, args):
         tmp = "/dev/shm/.boveda-" + secrets.token_hex(8)
         return GUION_POSTGRES, [tmp, args[1], sentencia_postgres(tmp, args[2], args[3], args[4])], \
             TOPE_SALIDA_TEXTO, None
+    if op == "postgres_rol":
+        return GUION_POSTGRES_ROL, [args[1], args[2]], TOPE_SALIDA_TEXTO, None
+    if op == "postgres_probar":
+        return GUION_POSTGRES_PROBAR, [args[1], args[2], args[3]], TOPE_SALIDA_TEXTO, None
+    if op == "mysql_usuario":
+        return GUION_MYSQL_USUARIO, [args[1], args[2]], TOPE_SALIDA_TEXTO, None
+    if op == "mysql_probar":
+        return GUION_MYSQL_PROBAR, [args[1], args[2]], TOPE_SALIDA_TEXTO, None
     if op == "postfix_recargar":
         return GUION_POSTFIX, [args[1]], TOPE_SALIDA_TEXTO, None
     if op == "cerrojo_tomar":
@@ -1177,7 +1342,7 @@ def traducir(op, rc, salida, contenido=None):
         return _comprobar_postgres(salida, contenido)
     if op == "recrear":
         if rc == 3:
-            raise Parada(NO_EXISTE, "el directorio no tiene docker-compose.yml")
+            raise Parada(NO_EXISTE, "el directorio no tiene compose.yaml ni docker-compose.yml")
         if rc != 0:
             raise Parada(FALLO, "docker compose no recreó el servicio")
         return b""
@@ -1199,6 +1364,18 @@ def traducir(op, rc, salida, contenido=None):
         return salida
     if op == "prueba_http":
         return salida                                       # un código que no responde es 000, no un fallo
+    if op in ("postgres_rol", "mysql_usuario"):
+        if rc == 2:
+            raise Parada(RECHAZO, "contraseña no válida para una base")
+        if rc != 0 or salida.strip() != b"CAMBIADO":
+            raise Parada(FALLO, "la contraseña del rol no cambió (el hash guardado es el mismo, o no se pudo leer)")
+        return b"CAMBIADO\n"
+    if op in ("postgres_probar", "mysql_probar"):
+        if rc == 2:
+            raise Parada(RECHAZO, "contraseña no válida para una base")
+        if rc != 0 or salida.strip() != b"CONECTA":
+            raise Parada(COMPROBACION, "no conecta con esa contraseña")
+        return b"CONECTA\n"
     if op == "postfix_recargar":
         if rc != 0:
             raise Parada(FALLO, "postmap o postfix no recargaron")
@@ -1419,10 +1596,22 @@ def permisos(cfg, op, args):
     elif op in ("reiniciar", "estado"):
         if args[1] not in _ct(cfg, objetivo).get("unidades", []):
             raise Parada(RECHAZO, "unidad no permitida")
-    elif op in ("en_fallo", "contenedores", "prueba_http"):
+    elif op in ("en_fallo", "contenedores", "prueba_http", "vivo"):
         _ct(cfg, objetivo)
     elif op in ("postgres_fila", "postgres_estado"):
         _permiso_postgres(cfg, objetivo, args[1:5])
+    elif op in ("postgres_rol", "postgres_probar"):
+        rol = args[2] if op == "postgres_rol" else args[3]
+        r = _ct(cfg, objetivo).get("roles", {}).get("postgres", {}).get(rol)
+        if r is None or r.get("contenedor", "-") != args[1] or (op == "postgres_probar" and r.get("base") != args[2]):
+            raise Parada(RECHAZO, "rol de PostgreSQL no permitido aquí")
+    elif op in ("mysql_usuario", "mysql_probar"):
+        usuarios = _ct(cfg, objetivo).get("roles", {}).get("mysql", {})
+        if op == "mysql_usuario" and f"{args[1]}@{args[2]}" not in usuarios:
+            raise Parada(RECHAZO, "usuario de MySQL no permitido aquí")
+        if op == "mysql_probar" and not any(u.split("@")[0] == args[2] and x.get("base") == args[1]
+                                            for u, x in usuarios.items()):
+            raise Parada(RECHAZO, "usuario de MySQL no permitido aquí")
     elif op == "postfix_recargar":
         if args[1] != cfg.get("postfix_mapa"):
             raise Parada(RECHAZO, "mapa de postfix no permitido en este nodo")
@@ -1535,6 +1724,8 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
     if args[0] == OBJETIVO_LOCAL and op in ("leer", "escribir"):
         # 0.7.1: lo mismo en una máquina, con sus raíces y su lista negra.
         comprobar_fichero_nodo(args[1], limites["raices"], maquina=True)
+    if op == "vivo":
+        return hacer_vivo(cfg, args[0], entrada, tipo)
     guion, gargs, tope, cont = ejecucion(op, args)
     if op.startswith("cerrojo_"):
         # La ruta del cerrojo es la de la configuración del nodo (por defecto, la del desplegador; en una máquina, la
@@ -1542,7 +1733,9 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
         gargs = [cfg.get("cerrojo", CERROJO_MAQUINA if maquina else CERROJO), *gargs[1:]]
     if op in OPERACIONES_DE_ESCRITURA and not entrada:
         raise Parada(RECHAZO, "contenido vacío")
-    if op in OPERACIONES_DE_ESCRITURA or op == "postgres_fila":
+    if op in OPERACIONES_DE_CLAVE_BD and not CLAVE_BD.fullmatch(entrada or b""):
+        raise Parada(RECHAZO, "la contraseña de la base tiene que ser de 12 a 128 caracteres de A-Z a-z 0-9 . _ ~ + -")
+    if op in OPERACIONES_DE_ESCRITURA or op in ("postgres_fila", "postgres_rol", "mysql_usuario"):
         # La huella anunciada: un contenido cortado a medias no es el anunciado y no se escribe nada.
         if hashlib.sha256(entrada or b"").hexdigest() != args[-1]:
             raise Parada(RECHAZO, "el contenido no es el anunciado (cortado o alterado)")
@@ -1582,6 +1775,11 @@ def lectura_libre(op, args, cfg, entrada, limites):
         if rc != 0:
             raise Parada(FALLO, "no se pudo buscar en el guest")
         return filtrar_busqueda(salida, limites["raices"], maquina=maquina)
+    if op == "servicios":
+        rc, salida = _correr(cfg, args[0], GUION_SERVICIOS, [], None, TOPE_SALIDA_TEXTO * 4, tipo=tipo)
+        if rc != 0:
+            raise Parada(FALLO, "no se pudieron listar los servicios")
+        return servicios_de(salida, limites["raices"], maquina=maquina)
     if op == "leer_adoptar":
         ruta = args[1]
         if not any(ruta.startswith(r + "/") for r in limites["raices"]) or bloqueada(ruta, nodo=False) \
@@ -1599,8 +1797,106 @@ def lectura_libre(op, args, cfg, entrada, limites):
                              total * 4 // 3 + (1 << 20), tipo=tipo)
         if rc != 0:
             raise Parada(FALLO, "no se pudo mirar el guest (¿falta base64?)")
-        return huellas_en_cosecha(salida, pedidas, raices)
+        return huellas_en_cosecha(salida, pedidas, raices, maquina=maquina)
     raise Parada(RECHAZO, "operación desconocida")
+
+
+PROYECTO_COMPOSE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
+MAX_SERVICIOS = 200             # proyectos de compose y unidades de systemd que devuelve `servicios`
+
+
+def _ruta_visible(ruta: str, maquina: bool) -> bool:
+    return ruta_ok(ruta) and not bloqueada(ruta, nodo=False) and not (maquina and bloqueada_maquina(ruta))
+
+
+def servicios_de(salida: bytes, raices, maquina: bool = False) -> bytes:
+    """Lo que devuelve GUION_SERVICIOS, validado campo a campo -> JSON {"compose": [{proyecto, dir, ficheros,
+    contenedores, dentro}], "systemd": [unidad]}. `dentro` dice si el directorio del proyecto está en las raíces (si no,
+    se ve pero no se puede importar). Una ruta de la lista negra no sale; una línea rara se descarta."""
+    proyectos, unidades = {}, []
+    for linea in salida.decode("utf-8", "replace").splitlines():
+        campos = linea.split("\t")
+        if campos[0] == "S" and len(campos) == 2 and UNIDAD.fullmatch(campos[1]) and campos[1].endswith(".service"):
+            if campos[1] not in unidades and len(unidades) < MAX_SERVICIOS:
+                unidades.append(campos[1])
+            continue
+        if campos[0] != "D" or len(campos) != 5:
+            continue
+        proyecto, directorio, ficheros, nombre = campos[1:]
+        if not PROYECTO_COMPOSE.fullmatch(proyecto) or not CONTENEDOR.fullmatch(nombre) \
+                or not _ruta_visible(directorio, maquina):
+            continue
+        lista = [f for f in ficheros.split(",") if f]
+        if not lista or len(lista) > 8 or not all(_ruta_visible(f, maquina) for f in lista):
+            continue
+        p = proyectos.get(proyecto)
+        if p is None:
+            if len(proyectos) >= MAX_SERVICIOS:
+                continue
+            p = proyectos[proyecto] = {"proyecto": proyecto, "dir": directorio, "ficheros": lista, "contenedores": [],
+                                       "dentro": any(_dentro(directorio, r) for r in raices)}
+        if p["dir"] == directorio and nombre not in p["contenedores"] and len(p["contenedores"]) < 50:
+            p["contenedores"].append(nombre)
+    return (json.dumps({"compose": sorted(proyectos.values(), key=lambda p: p["proyecto"]),
+                        "systemd": sorted(unidades)}, sort_keys=True) + "\n").encode()
+
+
+def variables_pedidas(entrada) -> set:
+    """Los nombres de variable que `vivo` mira (por stdin, uno por línea)."""
+    nombres = (entrada or b"").decode("ascii", "replace").split()
+    if not nombres or len(nombres) > MAX_VIVO_VARIABLES or not all(VARIABLE_VIVO.fullmatch(n) for n in nombres):
+        raise Parada(RECHAZO, f"vivo espera de 1 a {MAX_VIVO_VARIABLES} nombres de variable por stdin")
+    return set(nombres)
+
+
+def vivo_de(salida: bytes, pedidas: set, directorios=None, contenedores=None, unidades=(), ficheros=()) -> bytes:
+    """Lo que devuelve GUION_VIVO -> JSON {"contenedores": [{nombre, entorno: {VAR: base64}}], "unidades": {u: epoch},
+    "ficheros": {ruta: epoch}}. Solo los contenedores de las carpetas de compose o de la lista de contenedores de la
+    configuración (con `directorios=None`, todos: un destino libre, donde la bóveda ya tiene una shell), solo las
+    variables pedidas y solo las unidades y ficheros que se preguntaron. Una línea rara se descarta."""
+    import base64
+    conts, us, fs = [], {}, {}
+    unidades, ficheros = set(unidades), set(ficheros)
+    for linea in salida.decode("utf-8", "surrogateescape").splitlines():
+        tipo, _, resto = linea.partition("\t")
+        if tipo == "C":
+            try:
+                d = json.loads(resto)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or not isinstance(d.get("n"), str):
+                continue
+            nombre, carpeta = d["n"].lstrip("/"), d.get("d") if isinstance(d.get("d"), str) else ""
+            if not CONTENEDOR.fullmatch(nombre) or len(conts) >= MAX_VIVO_CONTENEDORES:
+                continue
+            if directorios is not None and carpeta not in directorios and nombre not in (contenedores or ()):
+                continue
+            entorno = {}
+            for e in d.get("e") or []:
+                if isinstance(e, str):
+                    k, _, v = e.partition("=")
+                    if k in pedidas:
+                        entorno[k] = base64.b64encode(v.encode("utf-8", "surrogateescape")).decode()
+            conts.append({"nombre": nombre, "entorno": entorno})
+        elif tipo in ("U", "F"):
+            nombre, _, epoch = resto.partition("\t")
+            if nombre in (unidades if tipo == "U" else ficheros):
+                (us if tipo == "U" else fs)[nombre] = int(epoch) if re.fullmatch(r"[0-9]{1,12}", epoch) else None
+    return (json.dumps({"contenedores": conts, "unidades": us, "ficheros": fs}, sort_keys=True) + "\n").encode()
+
+
+def hacer_vivo(cfg, objetivo, entrada, tipo) -> bytes:
+    """`vivo` con lo que dice la configuración firmada de ese CT o máquina."""
+    ct = _ct(cfg, objetivo)
+    pedidas = variables_pedidas(entrada)
+    unidades = [u for u in ct.get("unidades", []) if isinstance(u, str)][:MAX_SERVICIOS]
+    ficheros = [f for f in (ct.get("ficheros") or {}) if isinstance(f, str)][:MAX_SERVICIOS]
+    rc, salida = _correr(cfg, objetivo, GUION_VIVO, [str(len(unidades)), *unidades, *ficheros], None, TOPE_SALIDA,
+                         None, tipo)
+    if rc != 0:
+        raise Parada(FALLO, "no se pudo mirar el proceso vivo")
+    return vivo_de(salida, pedidas, set(ct.get("directorios_compose", [])), set(ct.get("contenedores") or {}),
+                   unidades, ficheros)
 
 
 def _anotar_huellas(cfg, objetivo, n: int) -> None:
@@ -1661,7 +1957,7 @@ def _casan(texto: str, pedidas: set) -> list:
                                for t in candidatos) if h in pedidas})
 
 
-def huellas_en_cosecha(salida: bytes, pedidas: set, raices=None) -> bytes:
+def huellas_en_cosecha(salida: bytes, pedidas: set, raices=None, maquina: bool = False) -> bytes:
     """La cosecha del guest («#F:ruta» o «#D:contenedor» y su base64) -> «HUELLA DÓNDE» de lo que casa, y una última
     línea «COMPLETO» o «INCOMPLETO». Nada de lo leído sale de aquí. Lo que dice el guest se trata como hostil (revisión
     de seguridad de la 0.5, H2, M2, L4): un contenedor es un id hexadecimal, una ruta tiene que estar dentro de las
@@ -1688,6 +1984,8 @@ def huellas_en_cosecha(salida: bytes, pedidas: set, raices=None) -> bytes:
                 if not ruta_ok(nombre) or (raices is not None and not any(nombre.startswith(r + "/") for r in raices)):
                     completo = False
                     continue
+                if maquina and (bloqueada(nombre, nodo=False) or bloqueada_maquina(nombre)):
+                    continue                     # 0.7.2: lo vetado en una máquina no se mira (ni dice dónde)
                 donde = nombre
             if len(b64) > tope_b64:
                 completo = False

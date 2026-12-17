@@ -735,3 +735,130 @@ def test_coherencia_una_subclave_cuenta_como_capturada(toy, ssh, capsys):
     ssh(sops={"services.sops.env": f"APP_TOKEN__RUNNER={VALOR_APP}\nOTRO={OTRO_VALOR}\n", "infrastructure.sops.yaml": INFRA})
     codigo, out = _coherencia(capsys, lambda: None)
     assert codigo == 0, out
+
+
+# ── 0.7.2: por las operaciones (nodo conectado o destino), sin `ssh … pct exec … sh -s` ─────────────────────────────
+# Ensayo real de la 0.7.2: con un destino, «¿usa el proceso vivo lo del vault?» daba SIN RESPUESTA (la orden forzada
+# no acepta un guion libre) y la rotación paraba en «Deriva previa». Lo mismo pasaba con un nodo conectado.
+
+class _Orden:
+    """Un conector con la forma de OrdenFirmada: `vivo`, `leer` y `leer_dentro` por las operaciones."""
+
+    def __init__(self, entorno=None, ficheros=None, unidades=None, mtimes=None, caido=False):
+        from boveda.conectores import operaciones as op
+        self.op = op
+        self.conexiones = {"nodo1": object()}
+        self.entorno = {"201": {"TOKEN": VALOR_APP, "OTRO": OTRO_VALOR}} if entorno is None else entorno
+        self.ficheros = ficheros or {}
+        self.unidades, self.mtimes, self.caido = unidades or {}, mtimes or {}, caido
+        self.pedidos = []
+
+    def es_destino(self, n):
+        return False
+
+    def lugar(self, ct):
+        return self.op.Lugar("nodo1", str(ct))
+
+    def lugar_nodo(self, n):
+        return self.op.Lugar(n, "nodo")
+
+    def vivo(self, lugar, variables, unidades=(), ficheros=()):
+        self.pedidos.append(("vivo", lugar.objetivo, sorted(variables), list(unidades), list(ficheros)))
+        if self.caido:
+            raise self.op.ErrorConexion("no contesta")
+        env = {k: v for k, v in self.entorno.get(lugar.objetivo, {}).items() if k in variables}
+        return {"contenedores": [{"nombre": "app-1", "entorno": env}] if env else [],
+                "unidades": self.unidades, "ficheros": self.mtimes}
+
+    def leer(self, lugar, ruta):
+        self.pedidos.append(("leer", lugar.objetivo, ruta))
+        if ruta not in self.ficheros:
+            raise self.op.NoExiste("no existe")
+        return self.ficheros[ruta].encode()
+
+    def leer_dentro(self, lugar, contenedor, ruta):
+        return self.leer(lugar, ruta)
+
+
+@pytest.fixture
+def por_orden(monkeypatch):
+    def montar(**kw):
+        t = _Orden(**kw)
+        monkeypatch.setattr(vivo, "_transporte", lambda: t)
+        vivo._VIVO.clear()
+        return t
+    return montar
+
+
+def test_vivo_por_orden_coincide_sin_ssh(toy, ssh, por_orden, capsys, monkeypatch):
+    _escribir(toy, MAPA_SOLO_VARIABLES)
+    m = ssh()
+    t = por_orden()
+    codigo, out = _vivo(capsys, monkeypatch, "--ct", "201")
+    assert codigo == 0, out
+    assert "coinciden 2 · DISTINTOS 0" in out
+    assert not m.ordenes, "por las operaciones no hay ssh con un guion libre"
+    vivo_pedido = [p for p in t.pedidos if p[0] == "vivo"][0]
+    assert vivo_pedido[2] == ["OTRO", "TOKEN"], "solo las variables del mapa"
+    assert "app-backend" in vivo_pedido[3] and "/opt/app/.env" in vivo_pedido[4]
+    for valor in (VALOR_APP, OTRO_VALOR):
+        assert valor not in out
+
+
+def test_vivo_por_orden_distinto_da_1(toy, ssh, por_orden, capsys, monkeypatch):
+    _escribir(toy, MAPA_SOLO_VARIABLES)
+    ssh()
+    por_orden(entorno={"201": {"TOKEN": "otro-valor", "OTRO": OTRO_VALOR}})
+    codigo, out = _vivo(capsys, monkeypatch, "--ct", "201")
+    assert codigo == 1 and "DISTINTO" in out
+
+
+def test_vivo_por_orden_sin_respuesta_no_es_verde(toy, ssh, por_orden, capsys, monkeypatch):
+    _escribir(toy, MAPA_SOLO_VARIABLES)
+    ssh()
+    por_orden(caido=True)
+    codigo, out = _vivo(capsys, monkeypatch, "--ct", "201")
+    assert codigo == 1 and "SIN RESPUESTA" in out
+
+
+@pytest.mark.parametrize("arranque, veredicto", [(100, "RANCIO"), (300, "OK")])
+def test_vivo_por_orden_lee_el_fichero_y_mira_si_el_proceso_es_rancio(toy, ssh, por_orden, capsys, monkeypatch,
+                                                                        arranque, veredicto):
+    _escribir(toy, MAPA_SOLO_VARIABLES)
+    ssh()
+    t = por_orden(entorno={}, ficheros={"/opt/app/.env": f"# c\nTOKEN={VALOR_APP}\nOTRO='{OTRO_VALOR}'\n"},
+                  unidades={"app-backend": arranque}, mtimes={"/opt/app/.env": 200})
+    codigo, out = _vivo(capsys, monkeypatch, "--ct", "201")
+    assert veredicto in out, out
+    assert codigo == (1 if veredicto == "RANCIO" else 0)
+    assert ("leer", "201", "/opt/app/.env") in t.pedidos
+
+
+def test_vivo_por_orden_ficheros_sueltos(toy, ssh, por_orden, capsys, monkeypatch):
+    m = ssh()
+    por_orden(ficheros={"/etc/app/key.pem": TLS + "\n"})
+    codigo, out = _vivo(capsys, monkeypatch, "--ct", "201")
+    limpio = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    assert re.search(r"OK +tls_key", limpio), limpio
+    assert re.search(r"ficheros: 1 coinciden · 0 DISTINTOS · 0 no existen", limpio), limpio
+    assert not [o for o in m.ordenes if "201" in o[1]], "el CT 201 va por las operaciones"
+
+
+@pytest.mark.parametrize("fmt, texto, var, seccion, esperado", [
+    ("yaml", "a:\n  token_value: uno\nb:\n  token_value: dos\n", "token_value", "b", "dos"),
+    ("yaml", "a:\n  token_value: uno\nc: 1\n  token_value: x\n", "token_value", "a", "uno"),
+    ("yaml", "a:\n  otra: 1\nc: 1\n  token_value: x\n", "token_value", "a", None),
+    ("yaml", "- clave: valor\n", "clave", None, "valor"),
+    ("yaml_lista", 'users:\n  - "admin:$apr1$x"\n', "admin", None, "admin:$apr1$x"),
+    ("postfix_sasl", "[smtp.x]:587 usuario:la-clave\n", None, None, "la-clave"),
+    ("php", "x", "y", None, None)])
+def test_valor_de_texto_como_los_guiones(fmt, texto, var, seccion, esperado):
+    assert vivo.valor_de_texto(fmt, texto, var, seccion) == esperado
+
+
+def test_linea_de_variable_en_el_orden_de_los_grep():
+    texto = "#TOKEN=no\nX='TOKEN' => 'php',\nTOKEN=env\n$CFG->TOKEN = 'moodle';\n"
+    assert vivo.linea_de_variable(texto, "TOKEN") == "TOKEN=env"
+    assert vivo.valor_de_linea(vivo.linea_de_variable("'dbpassword' => 'p',\n", "dbpassword")) == "p"
+    assert vivo.valor_de_linea(vivo.linea_de_variable("$CFG->dbpass = 'm';\n", "dbpass")) == "m"
+    assert vivo.linea_de_variable("OTRA=1\n", "TOKEN") is None

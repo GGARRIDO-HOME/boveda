@@ -27,7 +27,7 @@ MUTANTES = [
      '            return linea[len("orden forzada: "):]',
      f"{V}test_el_error_del_cliente_lleva_el_motivo_del_nodo"),
     ("052: Buscar ofrece las copias de la bóveda", "boveda/app.py",
-     '                       and not COPIA_BOVEDA.search(f[0])\n',
+     '                    and not COPIA_BOVEDA.search(f[0])\n',
      '',
      f"{W}test_buscar_no_ofrece_las_copias_que_deja_la_boveda"),
 ]

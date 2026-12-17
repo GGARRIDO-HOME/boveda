@@ -1,4 +1,4 @@
-# Destinos (0.7.1): cualquier máquina Linux por SSH, con la clave de la bóveda
+# Destinos (0.7.1, 0.7.2): cualquier máquina Linux por SSH, con la clave de la bóveda
 
 Un destino es una máquina a la que la bóveda entra por SSH **con su propia clave** (`.ssh/id_ed25519_nodos` del
 estado) para escribir los ficheros de los servicios: un VPS, un servidor, una VM con `sshd`. No hace falta Proxmox
@@ -45,6 +45,10 @@ Pegar la línea otra vez (una nueva, de otra alta) actualiza el receptor sin per
 
 El modo libre sale en rojo en la web: quien entra en la bóveda tiene una shell en esa máquina.
 
+La clave de la bóveda es una sola y `sshd` aplica una línea por clave en el `authorized_keys` de un usuario: una
+misma máquina puede tener varios destinos, pero no uno restringido y otro libre con el mismo usuario (el alta lo
+rechaza). Para un libre en la máquina de un restringido, usa otro usuario.
+
 ## Usarlo en el mapa
 
 Un destino se nombra como una máquina de la 0.4, con `ct: NOMBRE`:
@@ -55,8 +59,31 @@ destinos:
   - {ct: vps-web, contenedor: app, fichero: /srv/clave, formato: fichero}
 ```
 
-`destino:` como sinónimo de `ct:` llega en la 0.7.2. En restringido, la configuración que se firma para el destino
+`destino:` no existe: se rechaza con un aviso (0.7.2, «Decisiones tomadas» de `docs/DISENO-0.7.md`). `ct_bd` y
+`postgres_ct` de una base también aceptan el nombre de un destino. En restringido, la configuración que se firma para el destino
 lleva solo sus ficheros y contenedores; un fichero fuera de las carpetas del alta se rechaza al enviarla.
+
+## Explorar e importar (0.7.2)
+
+En la página de la máquina, **Explorar** pregunta qué hay sin leer ningún valor:
+
+- los proyectos de `docker compose` (carpeta, ficheros, contenedores) y las unidades de systemd activas;
+- los ficheros con aspecto de secreto dentro de las carpetas del alta (en libre, `/opt`, `/srv`, `/home`, `/root` y
+  `/var/www`), con los **nombres** de las variables de cada `.env` y las que parecen secretas resaltadas.
+
+Junto a cada `.env`, **Importar** lo convierte en un programa de la bóveda: eliges el nombre del servicio, qué
+variables son secreto (con su forma de rotar: externa, interna o no rotar) y qué reiniciar. La bóveda guarda los
+valores cifrados, hace del resto del fichero la plantilla y termina en el ensayo, que tiene que dar el mismo fichero
+salvo comentarios y líneas vacías. No escribe nada en la máquina hasta que entregas.
+
+Antes de rotar, **buscar copias no declaradas** mira también los destinos, y la comprobación del proceso vivo (la de
+«Comprobar los destinos» y la de cada rotación) va por el receptor (`vivo`), o por ssh en libre.
+
+**Adoptar** (para un mapa ya escrito) vale también en un destino. Las máquinas de la 0.4 sin migrar se avisan en
+todas las páginas.
+
+Con un receptor anterior a la 0.7.2, Explorar enseña los ficheros pero no los servicios, y avisa de que hay que
+actualizarlo (volver a pegar la línea del alta).
 
 ## Comprobar, enviar configuración y quitar
 

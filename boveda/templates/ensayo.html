@@ -3,7 +3,7 @@
 {% block contenido %}
 <h1>Ensayo de entrega en {{ ('el CT ' ~ ct) if (ct|string).isdigit() else ct }}{{ ayuda("ensayo.que_es") }}</h1>
 {% if aviso %}<div class="aviso exito" role="status">{{ aviso }}</div>{% endif %}
-<p class="suave">Qué cambiaría en el CT, solo con nombres de variables: los valores no se enseñan.{{ ayuda("ensayo.veredictos") }}</p>
+<p class="suave">Qué cambiaría en la máquina, solo con nombres de variables: los valores no se enseñan.{{ ayuda("ensayo.veredictos") }}</p>
 {% set QUE = {"IDENTICO": "Sin cambios: el CT ya tiene exactamente esto.",
               "EQUIVALENTE": "Sin cambios de valores (solo de orden o formato).",
               "PARCIAL": "El fichero existe y cambian algunas variables.",

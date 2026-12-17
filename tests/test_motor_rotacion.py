@@ -201,6 +201,12 @@ def toy(tmp_path, monkeypatch):
 def entorno(toy, monkeypatch):
     e = Entorno()
     monkeypatch.setattr(subprocess, "run", e.run)
+    # 0.7.2: las operaciones del transporte (rotar_clave_bd) no salen a la red: ssh «no contesta» (255), salvo que la
+    # prueba use `receptor`, que lo sustituye por sus respuestas.
+    from boveda.conectores import orden_forzada as of
+    monkeypatch.setattr(of, "correr_con_tope", lambda argv, entrada, tope, tiempo=None, env=None: (255, b"", b"", False))
+    from boveda.motor.rotacion import rotar_clave_bd as _bd
+    _bd._CONECTOR.clear()
     return e
 
 
@@ -444,24 +450,46 @@ def test_crear_pimienta_la_deja_0600_y_no_la_pisa(toy, monkeypatch, capsys):
 
 # ── rotar-clave-bd: el nodo sale de la topología y la contraseña nunca va por argv ──
 
-def test_clave_bd_llega_al_nodo_de_la_topologia_no_a_nodo1_escrito(toy, entorno):
-    bd.remoto("129", "echo hola\n")
-    assert entorno.ssh[-1][0] == "nodo2"          # la topología de este juguete pone el 129 en nodo2
+@pytest.fixture
+def receptor(monkeypatch):
+    """0.7.2: los pasos remotos de rotar_clave_bd van por las operaciones del transporte (sin nodos conectados, el
+    ssh de siempre con `pct exec`). Se finge en su frontera, `correr_con_tope`: se apunta cada argv y lo que va por
+    stdin, y `responder(orden, entrada)` dice qué contesta el CT (por defecto, ssh no llega)."""
+    from boveda.conectores import orden_forzada as of
+    llamadas = []
+    respuesta = {"f": lambda orden, entrada: (255, b"")}
+
+    def correr(argv, entrada, tope, tiempo=None, env=None):
+        llamadas.append((list(argv), entrada or b""))
+        rc, salida = respuesta["f"](" ".join(argv), entrada or b"")
+        return rc, salida, b"", False
+
+    monkeypatch.setattr(of, "correr_con_tope", correr)
+    bd._CONECTOR.clear()
+    yield llamadas, respuesta
+    bd._CONECTOR.clear()
+
+
+def test_clave_bd_llega_al_nodo_de_la_topologia_no_a_nodo1_escrito(toy, entorno, receptor):
+    assert bd._conector().lugar("129").nodo == "nodo2"          # la topología de este juguete pone el 129 en nodo2
     (toy / "boveda.yaml").write_text(BOVEDA_YAML.replace("nodos: {129: nodo2, 201: nodo1}", "nodos: {}"))
-    bd.remoto("129", "echo hola\n")
-    assert entorno.ssh[-1][0] == "nodo1"            # sin nodos declarados, manda nodo_por_defecto
+    bd._CONECTOR.clear()
+    assert bd._conector().lugar("129").nodo == "nodo1"          # sin nodos declarados, manda nodo_por_defecto
 
 
-def test_clave_bd_pasa_la_contrasena_por_stdin_y_nunca_por_argv(toy, entorno, monkeypatch, capsys):
+def test_clave_bd_pasa_la_contrasena_por_stdin_y_nunca_por_argv(toy, entorno, receptor, monkeypatch, capsys):
+    llamadas, _ = receptor
     monkeypatch.setattr(sys, "argv", ["rotar-clave-bd", "--rol", "nextcloud"])
     assert bd.main() == 1
     assert "no conecta" in capsys.readouterr().out
-    assert entorno.ssh, "debía haber intentado conectar"
-    assert all(PG not in " ".join(a) for a in entorno.argvs)
-    assert any(PG in script for _, _, script in entorno.ssh)
+    assert llamadas, "debía haber intentado conectar"
+    assert all(PG not in " ".join(a) for a, _ in llamadas) and all(PG not in " ".join(a) for a in entorno.argvs)
+    assert any(PG.encode() in entrada for _, entrada in llamadas)
+    assert any("pct exec 129" in " ".join(a) and "select 1" in " ".join(a) for a, _ in llamadas)
+    assert all("nodo2" in a for a, _ in llamadas)              # el nodo del 129 en la topología, no uno fijo
 
 
-def test_clave_bd_revertir_deshace_tambien_los_destinos_con_formato(toy, entorno, monkeypatch):
+def test_clave_bd_revertir_deshace_tambien_los_destinos_con_formato(toy, entorno, receptor, monkeypatch):
     nuevo_mapa = MAPA.replace("      - {ct: 128, servicio: nextcloud, var: DB_PASSWORD}\n",
                               "      - {ct: 128, servicio: nextcloud, var: DB_PASSWORD}\n"
                               "      - {ct: 128, fichero: /var/www/config.php, formato: php, var: dbpassword}\n")
@@ -469,34 +497,34 @@ def test_clave_bd_revertir_deshace_tambien_los_destinos_con_formato(toy, entorno
     (toy / "ops/vault-mapa.yaml").write_text(nuevo_mapa)
     conexiones = []
 
-    def ssh(script):
-        if "select 1" in script:
+    def responder(orden, entrada):
+        if "select 1" in orden:
             conexiones.append(1)
-            return (0, "1\n") if len(conexiones) == 1 else (0, "")   # la primera conecta; la nueva, no
-        return (0, "ALTERADO\n")                                     # ALTER ROLE, ida y vuelta
-    entorno.respuesta_ssh = ssh
+            return (0, b"CONECTA\n") if len(conexiones) == 1 else (4, b"")   # la primera conecta; la nueva, no
+        return (0, b"CAMBIADO\n")                                           # ALTER ROLE, ida y vuelta
+    receptor[1]["f"] = responder
     monkeypatch.setattr(sys, "argv", ["rotar-clave-bd", "--rol", "nextcloud", "--aplicar"])
     assert bd.main() == 1
     php = [valor for ruta, valor in entorno.escritos if ruta == "/var/www/config.php"]
     assert php and php[-1].strip() == PG
 
 
-def test_clave_bd_si_no_puede_devolver_la_clave_no_revierte_el_vault(toy, entorno, monkeypatch, capsys):
+def test_clave_bd_si_no_puede_devolver_la_clave_no_revierte_el_vault(toy, entorno, receptor, monkeypatch, capsys):
     """Si el ALTER ROLE de vuelta falla, el servidor tiene la clave NUEVA. Revertir el
     vault dejaría al servidor y al vault en desacuerdo: se deja todo con la nueva."""
     (toy / "ops/vault-mapa.yaml").write_text(MAPA)
     _sin_comprobaciones_en_vivo(monkeypatch)
     conexiones, alter = [], []
 
-    def ssh(script):
-        if "select 1" in script:
+    def responder(orden, entrada):
+        if "select 1" in orden:
             conexiones.append(1)
-            return (0, "1\n") if len(conexiones) == 1 else (0, "")   # la nueva no conecta
-        if "ALTER ROLE" in script:
+            return (0, b"CONECTA\n") if len(conexiones) == 1 else (4, b"")   # la nueva no conecta
+        if "ALTER ROLE" in orden:
             alter.append(1)
-            return (0, "ALTERADO\n") if len(alter) == 1 else (1, "")  # la vuelta falla
-        return (0, "")
-    entorno.respuesta_ssh = ssh
+            return (0, b"CAMBIADO\n") if len(alter) == 1 else (4, b"")      # la vuelta falla
+        return (0, b"")
+    receptor[1]["f"] = responder
     monkeypatch.setattr(sys, "argv", ["rotar-clave-bd", "--rol", "nextcloud", "--aplicar"])
     assert bd.main() == 1
     assert "NO SE PUDO devolver la contraseña anterior" in sin_color(capsys.readouterr().out)

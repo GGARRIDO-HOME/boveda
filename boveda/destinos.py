@@ -141,6 +141,18 @@ def _en_uso(destinos: dict, sin: str = "") -> set:
     return {NC._clave_known_hosts(d["host"], d["puerto"]) for n, d in destinos.items() if n != sin}
 
 
+def choque_de_modo(destinos: dict, nombre: str, host: str, puerto: int, usuario: str, modo: str) -> str | None:
+    """0.7.2 (ensayo real): la clave de la bóveda es una sola, y sshd aplica UNA línea por clave en el authorized_keys
+    de un usuario. Dos destinos con la misma máquina y el mismo usuario y modos distintos se pisan: el alta del
+    segundo cambia lo que puede hacer el primero (un «restringido» que pasa a dar una shell, o un «libre» que deja de
+    funcionar). -> el nombre del destino con el que choca, o None."""
+    for n, d in destinos.items():
+        if n != nombre and d["host"] == host and d["puerto"] == puerto and d["usuario"] == usuario \
+                and d["modo"] != modo:
+            return n
+    return None
+
+
 def guardar(estado: pathlib.Path, nombre: str, *, host: str, puerto: int, usuario: str, modo: str, tipo: str,
             blob: str) -> None:
     """Da de alta (o vuelve a dar) un destino con la clave de servidor que confirmó la persona. Sustituye lo que
@@ -155,6 +167,10 @@ def guardar(estado: pathlib.Path, nombre: str, *, host: str, puerto: int, usuari
     except NC.ErrorNodos as e:
         raise ErrorDestinos(str(e)) from None
     destinos = cargar(estado)
+    otro = choque_de_modo(destinos, nombre, host, puerto, usuario, modo)
+    if otro:
+        raise ErrorDestinos(f"{usuario}@{host} ya es el destino {otro} en modo {destinos[otro]['modo']}: la misma clave "
+                            f"no puede ser restringida y libre para el mismo usuario. Usa el mismo modo, u otro usuario.")
     anterior = destinos.get(nombre)
     destinos[nombre] = {"host": host, "puerto": puerto, "usuario": usuario, "modo": modo}
     quitar_de = {NC._clave_known_hosts(host, puerto)}

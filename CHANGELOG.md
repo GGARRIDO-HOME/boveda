@@ -1,5 +1,51 @@
 # Cambios
 
+## 0.7.2
+Seguridad: no
+
+Tercera parte de la 0.7 (`docs/DISENO-0.7.md`): **ver qué hay en una máquina e importarlo**, y la rotación de las
+contraseñas de base de datos sin `pct exec`.
+
+- **Explorar**, en la página de cualquier máquina (guest de un nodo o destino): proyectos de `docker compose`,
+  unidades de systemd activas y ficheros con aspecto de secreto, con los **nombres** de las variables de cada
+  `.env` (las que parecen secretas, resaltadas). Nunca un valor. Operación nueva de solo lectura `servicios` en el
+  receptor (`docs/ORDEN-FORZADA.md`); en modo libre, raíces fijas (`/opt`, `/srv`, `/home`, `/root`, `/var/www`)
+  con la lista negra de una máquina. Con un receptor anterior, avisa de que hay que actualizarlo.
+  `python -m boveda.motor.nodos explorar NODO GUEST` (o `explorar DESTINO`) desde la consola.
+- **Importar un `.env` que ya funciona**: eliges el servicio, qué variables son secreto y cómo se rota cada una, y la
+  bóveda crea el programa (el fichero como plantilla, con `${SECRET:x}` en las marcadas), guarda los valores cifrados
+  con la huella que tenían al leerlos y termina en el ensayo. Si algo falla a medias, se deshace todo. No escribe en
+  la máquina.
+- **Adoptar en cualquier destino**, no solo en los CT, y aviso en todas las páginas de las máquinas de la 0.4 que
+  quedan por migrar.
+- **Las contraseñas de PostgreSQL y MySQL se rotan por operaciones** (`postgres_rol`, `postgres_probar`,
+  `mysql_usuario`, `mysql_probar`): la clave por stdin con su sha256 anunciado, el rol declarado en la configuración
+  firmada (sale de `bases_de_datos`). Funciona en un destino y por la orden forzada; `rotar_clave_bd` ya no usa
+  `pct exec`. `ct_bd` y `postgres_ct` aceptan el nombre de un destino.
+- **`destino:` en el mapa se rechaza** con un aviso que dice que se escriba `ct:` (se descartó el sinónimo: ver
+  «Decisiones tomadas»).
+- **El árbol de infraestructura enseña los destinos.**
+- **CI contra un `sshd` de verdad** (`tests/test_072_sshd_real.py`): el programa de alta real, la configuración
+  firmada con `ssh-keygen`, explorar, importar, entregar, `vivo`, buscar copias y los rechazos. Ensayado también en un
+  CT Debian 13.
+- **Ensayo de la web en una instalación real** (Caddy, sin Proxmox; un destino restringido con Docker y un
+  `compose.yaml`, y uno libre con una unidad de systemd): alta, Explorar, Importar, ensayo, entregar, buscar copias,
+  rotar y «Comprobar los destinos», de punta a punta. Destapó cinco fallos, cuatro de antes de la 0.7.2:
+  - **`recrear` solo conocía `docker-compose.yml`**: con `compose.yaml` (el nombre de hoy) la entrega acababa en un
+    `systemctl restart` de una unidad que no existe. Ahora vale cualquiera de los cuatro nombres de compose.
+  - **No se podía rotar un secreto de un destino**: buscar copias no declaradas lo trataba como un nodo de Proxmox
+    («inventario del nodo»). Ahora mira la propia máquina (con su receptor, o por ssh en libre, comparando en la
+    bóveda), con su lista negra.
+  - **Rotar y «Comprobar los destinos» no funcionaban con nodos conectados ni con destinos**: el verificador del
+    proceso vivo (`motor/verificacion/vivo.py`) entraba con `ssh … pct exec … sh -s`, que la orden forzada rechaza.
+    Operación nueva de solo lectura **`vivo`** en el receptor: el entorno de los contenedores que la configuración
+    firmada declara, solo con las variables pedidas, y cuándo arrancaron sus unidades y cambiaron sus ficheros; los
+    ficheros se leen con `leer`. El camino de siempre sigue para lo que no va por las operaciones.
+  - **El healthcheck de un servicio de systemd por la orden forzada reventaba** (desde la 0.5): un atributo de
+    `OrdenFirmada` (`estado`, la carpeta) tapaba la operación `estado`. Ahora es `ruta_estado`.
+  - **Un destino libre y uno restringido con la misma máquina y el mismo usuario se pisaban**: la clave de la bóveda
+    es una y `sshd` aplica una sola línea por clave. El alta lo rechaza.
+
 ## 0.7.1
 Seguridad: no
 

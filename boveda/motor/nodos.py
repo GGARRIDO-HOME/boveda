@@ -5,6 +5,7 @@ firmada. Lo llama la web (página «Nodos») como proceso hijo, como cualquier o
     SOPS_AGE_KEY=… python -I -B -m boveda.motor.nodos configurar NODO
     python -I -B -m boveda.motor.nodos inventario NODO          (0.5: JSON con sus CT y VM)
     python -I -B -m boveda.motor.nodos buscar NODO GUEST        (0.5: JSON con sus ficheros con aspecto de secretos)
+    python -I -B -m boveda.motor.nodos explorar NODO [GUEST]    (0.7.2: servicios, ficheros y nombres de variables)
 
 `comprobar` es de solo lectura (`cerrojo_leer` en el nodo: contesta si la clave, la huella y la orden forzada están
 bien). `configurar` firma con la clave de firma de la bóveda y manda lo que sale del registro de ahora.
@@ -12,6 +13,10 @@ bien). `configurar` firma con la clave de firma de la bóveda y manda lo que sal
 0.7.1: NODO también puede ser un destino de «Destinos». `comprobar` e `inventario` le piden su inventario (versión del
 receptor y contenedores Docker: JSON en `inventario`); `configurar` le manda su configuración firmada. Un destino en
 modo libre no tiene receptor: `comprobar` lee el cerrojo por ssh directo y `configurar` no aplica.
+
+0.7.2, `explorar`: en un guest de un nodo (NODO GUEST) o en un destino (NODO solo), sus proyectos de docker compose y
+unidades de systemd (`servicios`), sus ficheros con aspecto de secretos (`buscar`) y, de cada .env, los NOMBRES de sus
+variables. Para sacar los nombres el motor lee el fichero (`leer_adoptar`); los valores no salen de este proceso.
 
 Códigos: 0 bien · 1 el nodo no contesta o no acepta (con el motivo, sin valores) · 2 petición no válida.
 """
@@ -28,10 +33,11 @@ from . import datos as _datos
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    buscar = len(args) == 3 and args[0] == "buscar" and re.fullmatch(r"[0-9]{1,9}", args[2])
-    if not buscar and (len(args) != 2 or args[0] not in ("comprobar", "configurar", "inventario")) \
+    buscar = len(args) == 3 and args[0] in ("buscar", "explorar") and re.fullmatch(r"[0-9]{1,9}", args[2])
+    if not buscar and (len(args) != 2 or args[0] not in ("comprobar", "configurar", "inventario", "explorar")) \
             or not _datos.NODO_OK.match(args[1]):
-        print("uso: python -m boveda.motor.nodos comprobar|configurar|inventario NODO · buscar NODO GUEST")
+        print("uso: python -m boveda.motor.nodos comprobar|configurar|inventario|explorar NODO · buscar|explorar NODO "
+              "GUEST")
         return 2
     accion, nodo = args[0], args[1]
     destino = False
@@ -46,7 +52,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if c.es_destino(nodo):
             destino = True
+            if len(args) == 3:
+                print(f"{nodo} es un destino, no un nodo de Proxmox: no tiene guests")
+                return 2
             return _destino(c, accion, nodo)
+        if accion == "explorar":
+            if len(args) != 3:
+                print(f"en un nodo de Proxmox se explora un guest: explorar {nodo} GUEST")
+                return 2
+            print(json.dumps(explorar(c, op.Lugar(nodo, args[2])), sort_keys=True))
+            return 0
         if accion == "inventario":
             print(json.dumps({"guests": c.inventario(nodo)}, sort_keys=True))
             return 0
@@ -78,6 +93,54 @@ def main(argv: list[str] | None = None) -> int:
     return 1
 
 
+# ── 0.7.2: Explorar ─────────────────────────────────────────────────────────────────────────────────────────
+
+VARIABLE = re.compile(r"(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]{0,127})[ \t]*=")
+MAX_ENV_LEIDOS = 40          # .env de los que se sacan nombres en una exploración
+MAX_VARIABLES = 300          # nombres por fichero
+
+
+def es_env(ruta: str) -> bool:
+    """¿Tiene forma de fichero de entorno (`.env`, `x.env`, `.env.prod`)? Los demás se listan sin abrirlos."""
+    base = ruta.rsplit("/", 1)[-1]
+    return base == ".env" or base.endswith(".env") or base.startswith(".env.")
+
+
+def nombres_de_env(texto: str) -> list:
+    """Los nombres de las variables de un .env, en orden y sin repetir. Nunca sus valores."""
+    vistos = []
+    for linea in texto.splitlines():
+        m = VARIABLE.match(linea.lstrip())
+        if m and not linea.lstrip().startswith("#") and m.group(1) not in vistos:
+            vistos.append(m.group(1))
+            if len(vistos) >= MAX_VARIABLES:
+                break
+    return vistos
+
+
+def explorar(c, lugar) -> dict:
+    """Lo que hay en un guest o un destino: {"servicios", "ficheros": [[ruta, tamaño, fecha, nombres|None]], "avisos"}.
+    Un receptor anterior a la 0.7.2 no sabe `servicios`: se dice y se sigue con los ficheros."""
+    avisos = []
+    try:
+        servicios = c.servicios(lugar)
+    except op.OrdenRechazada:
+        servicios = {"compose": [], "systemd": []}
+        avisos.append("su receptor es anterior a la 0.7.2 y no lista servicios: vuelve a pegar la línea del alta para "
+                      "ponerlo al día")
+    ficheros, leidos = [], 0
+    for ruta, tam, fecha in c.buscar(lugar):
+        nombres = None
+        if es_env(ruta) and leidos < MAX_ENV_LEIDOS:
+            leidos += 1
+            try:
+                nombres = nombres_de_env(c.leer_adoptar(lugar, ruta).decode("utf-8", "replace"))
+            except op.ErrorOrden:
+                nombres = None
+        ficheros.append([ruta, tam, fecha, nombres])
+    return {"servicios": servicios, "ficheros": ficheros, "avisos": avisos}
+
+
 def _estado_corto(estado: str) -> str:
     """«Up 3 hours» -> «up»: la forma corta del inventario de un receptor."""
     p = (estado.split() or [""])[0].lower()
@@ -87,8 +150,11 @@ def _estado_corto(estado: str) -> str:
 def _destino(c, accion: str, nombre: str) -> int:
     """0.7.1: las mismas acciones sobre un destino (máquina SSH)."""
     if accion == "buscar":
-        print("buscar en un destino llega en la 0.7.2 (Explorar)")
-        return 2
+        print(json.dumps({"ficheros": [[r, t, f] for r, t, f in c.buscar(c.lugar(nombre))]}, sort_keys=True))
+        return 0
+    if accion == "explorar":
+        print(json.dumps(explorar(c, c.lugar(nombre)), sort_keys=True))
+        return 0
     libre = nombre in c.libres.conexiones
     if accion == "configurar":
         if libre:

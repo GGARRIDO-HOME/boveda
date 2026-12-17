@@ -434,8 +434,10 @@ MUTANTES = [
      "        for ct, svc in reinicios:", "        for ct, svc in []:",
      "tests/test_motor_rotacion.py::test_rotar_interna_linea_a_linea_completa_y_marca_el_diario"),
     ("rotar-clave-bd: el nodo fijo en nodo1, no el de la topología", "boveda/motor/rotacion/rotar_clave_bd.py",
-     "_datos.datos().topologia.nodo_de(guest),", '"nodo1",',
-     "tests/test_motor_rotacion.py::test_clave_bd_llega_al_nodo_de_la_topologia_no_a_nodo1_escrito"),
+     "        r = getattr(c, accion)(c.lugar(ct), *args, clave.encode())",
+     '        r = getattr(c, accion)(c.lugar("201"), *args, clave.encode())',
+     "tests/test_motor_rotacion.py::test_clave_bd_llega_al_nodo_de_la_topologia_no_a_nodo1_escrito "
+     "tests/test_motor_rotacion.py::test_clave_bd_pasa_la_contrasena_por_stdin_y_nunca_por_argv"),
     ("vault-poner: no devuelve el fichero si falla el cifrado", "boveda/motor/vault/poner.py",
      '        print(f"  {ROJO}No se pudo cifrar.{FIN} {r.stderr[:200]}")\n        return devolver(original, SOPS)',
      '        print(f"  {ROJO}No se pudo cifrar.{FIN} {r.stderr[:200]}")\n        return 1',
@@ -661,7 +663,7 @@ MUTANTES = [
      "tests/test_web_flujos.py::test_adoptar_si_el_valor_cambio_desde_que_se_mostro_409 "
      "tests/test_contrato.py::test_contrato_web_adoptar_no_adopta_si_el_valor_cambio"),
     ("Adoptar: no se declara origen.huella", "boveda/app.py",
-     '"origen": {"ct": ct, "clave": var, "huella": huellas[nombre]},', '"origen": {"ct": ct, "clave": var},',
+     '"origen": {"ct": ctv, "clave": var, "huella": huellas[nombre]},', '"origen": {"ct": ctv, "clave": var},',
      "tests/test_web_flujos.py::test_adoptar_muestra_la_huella_y_la_declara"),
     ("Captura: huella con pimienta aceptada sin comprobar", "boveda/motor/adopcion.py",
      '        return esperada == _huellas.hp(texto.rstrip("\\n"), pimienta), "hmac"',

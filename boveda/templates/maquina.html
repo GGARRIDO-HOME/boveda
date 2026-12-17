@@ -6,6 +6,7 @@
 {% set donde %}{% if m.nombre %} «{{ m.nombre }}»{% endif %}{% if m.nodo %} en el nodo {{ m.nodo }}{% endif %}{% if m.encendida is false %} · apagada{% endif %}{% endset %}
 {% if m.tipo == "CT" %}<p class="suave">Contenedor de Proxmox{{ ayuda("glosario.ct") }}{{ donde }}.</p>
 {% elif m.tipo == "VM" %}<p class="suave">Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{{ donde }}.</p>
+{% elif m.tipo == "Destino" %}<p class="suave">Máquina por SSH{{ ayuda("destinos.que_es") }} ({{ m.host }}){% if m.modo == "libre" %} · <span class="etiqueta mal">modo libre</span>{% endif %}. <a href="{{ url_for('destinos_web.pagina') }}">Destinos</a></p>
 {% else %}<p class="suave">{{ m.tipo }} declarada en boveda.yaml{{ ayuda("infra.otras") }}.</p>{% endif %}
 
 {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}
@@ -28,27 +29,41 @@
     <button type="submit">Ver qué se entregaría</button>{{ ayuda("maquina.entregar") }}
   </form>{% endif %}
   <a class="boton{{ ' secundario' if m.programas }}" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Añadir programa aquí</a>{{ ayuda("maquina.anadir") }}
-  {% if m.nodo and m.clave|int(0) and m.alcanzable is not false %}
+  {% if (m.nodo and m.clave|int(0) and m.alcanzable is not false) or m.tipo == "Destino" %}
   <form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button type="submit" class="secundario">Buscar ficheros con secretos</button>{{ ayuda("maquina.buscar") }}
+    <button type="submit" class="secundario">Explorar</button>{{ ayuda("maquina.buscar") }}
   </form>{% endif %}
 </div>
-{% if es_ct and m.programas %}<details class="mas"><summary>Más acciones: adoptar lo que ya hay en la máquina</summary>
-  <p><a class="boton secundario" href="{{ url_for('adoptar', ct=m.clave|int) }}">Adoptar lo que ya hay</a>{{ ayuda("adoptar.que_es") }}</p>
+{% if m.programas %}<details class="mas"><summary>Más acciones: adoptar lo que ya hay en la máquina</summary>
+  <p><a class="boton secundario" href="{{ url_for('adoptar', ct=m.clave) }}">Adoptar lo que ya hay</a>{{ ayuda("adoptar.que_es") }}</p>
 </details>{% endif %}
 {% endif %}
 
 {% if encontrados is defined %}
+{% for a in avisos_exploracion or [] %}<p class="aviso">{{ a }}</p>{% endfor %}
+<h2>Servicios que corren</h2>
+{% if compose or systemd %}
+{% if compose %}<div class="tabla"><table><caption class="solo-lector">Proyectos de docker compose en {{ m.texto }}</caption>
+<thead><tr><th scope="col">Proyecto de compose</th><th scope="col">Carpeta</th><th scope="col">Contenedores</th></tr></thead>
+<tbody>{% for c in compose %}<tr><td>{{ c.proyecto }}</td><td><code>{{ c.dir }}</code>{% if not c.dentro %} <span class="suave">(fuera de las carpetas permitidas)</span>{% endif %}</td>
+  <td>{{ (c.contenedores or [])|join(", ") }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if systemd %}<details class="mas"><summary>{{ systemd|length }} servicio(s) de systemd</summary>
+  <p>{% for u in systemd %}<code>{{ u }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p></details>{% endif %}
+{% else %}<p class="suave">Ni proyectos de docker compose ni servicios de systemd a la vista.</p>{% endif %}
+
 <h2>Ficheros que parecen tener secretos</h2>
 {% if encontrados %}
-<p class="suave">Solo nombres, tamaño y fecha: la bóveda no ha leído ningún valor. Elige el fichero de un programa para que la bóveda lo lleve.{{ ayuda("maquina.adoptar_fichero") }}</p>
+<p class="suave">Nombres, tamaño, fecha y, de cada .env, los nombres de sus variables: la bóveda no enseña ningún valor.{{ ayuda("maquina.adoptar_fichero") }}</p>
 <div class="tabla"><table><caption class="solo-lector">Ficheros encontrados en {{ m.texto }}</caption>
-<thead><tr><th scope="col">Fichero</th><th scope="col">Tamaño</th><th scope="col">Cambiado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<thead><tr><th scope="col">Fichero</th><th scope="col">Variables</th><th scope="col">Cambiado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
 <tbody>
 {% for f in encontrados %}
-<tr><td><code>{{ f.ruta }}</code></td><td>{{ (f.tam / 1024)|round(1) }} KB</td><td>{{ f.cuando|fecha_epoch }}</td>
+<tr><td><code>{{ f.ruta }}</code> <span class="suave">{{ (f.tam / 1024)|round(1) }} KB</span></td>
+  <td>{% if f.variables is none %}<span class="suave">—</span>{% else %}{{ f.variables|length }}{% if f.secretas %}: {% for s in f.secretas[:6] %}<code>{{ s }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.secretas|length > 6 %}…{% endif %}{% endif %}{% endif %}</td>
+  <td>{{ f.cuando|fecha_epoch }}</td>
   <td>{% if f.ruta in usados %}<span class="suave">ya es de un programa</span>
+      {% elif f.variables %}<a class="boton" href="{{ url_for('importar_env', destino=m.clave, ruta=f.ruta) }}">Importar</a>
       {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un programa con este fichero</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>

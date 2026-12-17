@@ -498,6 +498,35 @@ class MotorDoble(Motor):
         huella = _h.sha256(f"{ct}|{ruta}|{var}|{seccion}".encode()).hexdigest()[:16]
         return Resultado(0, "ok"), {"ok": True, "huella": huella, "longitud": 24, "motivo": ""}
 
+    # 0.7.2: los .env que hay «en el destino» para importar (las pruebas lo cambian). Ruta -> contenido.
+    env_guest = {"/opt/vacio/.env": "# de la app\nDB_PASSWORD=\"uno dos\"\nPUERTO=8080\nAPI_TOKEN='tok'\nexport RARA=1\n"}
+
+    def importar_env(self, ct, ruta, secretos=None):
+        self._exigir_anclado()
+        self._anotar("importar_env", ct, ruta, *(sorted(secretos) if secretos else []))
+        f = self._fallo("importar_env")
+        if f:
+            return f, {"ok": False, "motivo": f.texto}
+        from . import adopcion as _ad
+        texto = self.env_guest.get(ruta)
+        if texto is None:
+            return Resultado(1, "no"), {"ok": False, "motivo": f"{ruta} no existe"}
+        if secretos is None:
+            return Resultado(0, "ok"), {"ok": True, "variables": _ad.variables_de_env(texto)}
+        try:
+            plantilla, valores = _ad.plantilla_importada(texto, secretos)
+        except _ad.NoSeImporta as e:
+            return Resultado(1, str(e)), {"ok": False, "motivo": str(e)}
+        import hashlib as _h
+        return Resultado(0, "ok"), {"ok": True, "plantilla": plantilla,
+                                    "huellas": {v: _h.sha256(f"{ct}|{ruta}|{v}".encode()).hexdigest()[:16]
+                                                for v in valores}}
+
+    def borrar_plantilla(self, servicio):
+        self._exigir_escritor()
+        self.plantillas.pop(servicio, None)
+        self._tocar(f"services/{servicio}/.env.template")
+
     # 0.5: lo que contesta el doble a «inventario» y «buscar» (las pruebas lo cambian).
     inventario_nodo = [{"id": "201", "tipo": "ct", "nombre": "tienda", "estado": "running", "permitido": True},
                        {"id": "205", "tipo": "ct", "nombre": "vacio", "estado": "running", "permitido": True},
@@ -507,6 +536,13 @@ class MotorDoble(Motor):
                         "agente": "activado"},
                        {"id": "140", "tipo": "ct", "nombre": "boveda", "estado": "running", "permitido": False}]
     ficheros_guest = [["/opt/vacio/.env", 120, 1764000000], ["/opt/vacio/docker-compose.yml", 400, 1764000000]]
+    # 0.7.2: lo que contesta a «explorar»: los ficheros de `ficheros_guest`, con los nombres de `variables_guest` en los
+    # .env, y los servicios de `servicios_guest` (las pruebas lo cambian).
+    servicios_guest = {"compose": [{"proyecto": "vacio", "dir": "/opt/vacio", "ficheros": ["/opt/vacio/docker-compose.yml"],
+                                    "contenedores": ["vacio-web-1"], "dentro": True}],
+                       "systemd": ["cron.service"]}
+    variables_guest = {"/opt/vacio/.env": ["DB_PASSWORD", "PUERTO", "API_TOKEN"]}
+    avisos_exploracion: list = []
 
     def nodo(self, accion, nodo, clave=None, guest=None):
         self._exigir_anclado()
@@ -520,6 +556,10 @@ class MotorDoble(Motor):
             return Resultado(0, json.dumps({"guests": self.inventario_nodo}))
         if accion == "buscar":
             return Resultado(0, json.dumps({"ficheros": self.ficheros_guest}))
+        if accion == "explorar":
+            return Resultado(0, json.dumps({
+                "servicios": self.servicios_guest, "avisos": self.avisos_exploracion,
+                "ficheros": [[*f, self.variables_guest.get(f[0])] for f in self.ficheros_guest]}))
         if accion == "comprobar":
             return Resultado(0, f"el nodo {nodo} contesta por su orden forzada")
         return Resultado(0, f"el nodo {nodo} aceptó la configuración (serie 1 huella 0123456789abcdef)")

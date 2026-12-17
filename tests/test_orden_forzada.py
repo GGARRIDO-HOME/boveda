@@ -228,6 +228,27 @@ def test_recrear_sin_etiqueta_usa_docker_compose_yml(banco):
     assert up[1:] == ["compose", "-f", "docker-compose.yml", "up", "-d", "--force-recreate"]
 
 
+@pytest.mark.parametrize("nombre", ["compose.yaml", "compose.yml", "docker-compose.yaml"])
+def test_recrear_acepta_los_nombres_de_compose_de_hoy(banco, nombre):
+    """Ensayo real de la 0.7.2: un proyecto con compose.yaml (el nombre por defecto de docker compose) daba «no
+    existe» y la entrega acababa en `systemctl restart` de una unidad que no hay."""
+    d = banco.p("opt/app")
+    pathlib.Path(d, "docker-compose.yml").unlink()
+    pathlib.Path(d, nombre).write_text("services: {}\n")
+    rc, _, err = banco.orden(f"recrear 201 {d}")
+    assert rc == 0, err
+    up = [e for e in banco.ejecutado() if e[0] == "docker" and "up" in e][-1]
+    assert up[1:] == ["compose", "-f", nombre, "up", "-d", "--force-recreate"]
+
+
+def test_recrear_sin_fichero_de_compose_es_no_existe(banco):
+    d = banco.p("opt/app")
+    pathlib.Path(d, "docker-compose.yml").unlink()
+    rc, _, err = banco.orden(f"recrear 201 {d}")
+    assert rc == 3, err
+    assert not [e for e in banco.ejecutado() if e[0] == "docker" and "up" in e]
+
+
 def test_reiniciar_unidad_permitida(banco):
     rc, _, err = banco.orden("reiniciar 201 app-backend")
     assert rc == 0, err

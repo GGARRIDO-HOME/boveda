@@ -313,6 +313,52 @@ class Operaciones:
                               TOPE_SALIDA_TEXTO)
         return _huella_postgres(salida, valor)
 
+    # ── 0.7.2: la contraseña de un rol de base de datos ──────────────────────
+    @staticmethod
+    def _clave_bd(clave) -> bytes:
+        clave = _contenido(clave)
+        if not of.CLAVE_BD.fullmatch(clave):
+            raise OrdenRechazada("la contraseña de la base tiene que ser de 12 a 128 caracteres de A-Z a-z 0-9 . _ ~ + -")
+        return clave
+
+    def postgres_rol(self, lugar: Lugar, contenedor: str | None, rol: str, clave) -> None:
+        """ALTER ROLE con la contraseña nueva (por stdin). Solo vuelve si el hash guardado cambió."""
+        cont = contenedor or "-"
+        _validar("contenedor_o_nada", cont)
+        _validar("rol", rol)
+        clave = self._clave_bd(clave)
+        salida = self._correr(lugar, "postgres_rol", [cont, rol, _sha(clave)], clave, TOPE_SALIDA_TEXTO)
+        if salida.strip() != b"CAMBIADO":
+            raise ComprobacionFallida("el destino no confirmó el cambio de contraseña")
+
+    def postgres_probar(self, lugar: Lugar, contenedor: str | None, base: str, rol: str, clave) -> bool:
+        """¿Conecta `rol` a `base` con esa contraseña? Una conexión de verdad."""
+        cont = contenedor or "-"
+        for tipo, v in (("contenedor_o_nada", cont), ("base", base), ("rol", rol)):
+            _validar(tipo, v)
+        try:
+            return self._correr(lugar, "postgres_probar", [cont, base, rol], self._clave_bd(clave),
+                                TOPE_SALIDA_TEXTO).strip() == b"CONECTA"
+        except ComprobacionFallida:
+            return False
+
+    def mysql_usuario(self, lugar: Lugar, rol: str, host: str, clave) -> None:
+        _validar("rol", rol)
+        _validar("host_mysql", host)
+        clave = self._clave_bd(clave)
+        salida = self._correr(lugar, "mysql_usuario", [rol, host, _sha(clave)], clave, TOPE_SALIDA_TEXTO)
+        if salida.strip() != b"CAMBIADO":
+            raise ComprobacionFallida("el destino no confirmó el cambio de contraseña")
+
+    def mysql_probar(self, lugar: Lugar, base: str, rol: str, clave) -> bool:
+        _validar("base", base)
+        _validar("rol", rol)
+        try:
+            return self._correr(lugar, "mysql_probar", [base, rol], self._clave_bd(clave),
+                                TOPE_SALIDA_TEXTO).strip() == b"CONECTA"
+        except ComprobacionFallida:
+            return False
+
     # ── el nodo ──────────────────────────────────────────────────────────────
     def postgres_estado(self, lugar: Lugar, base: str, relacion: str, columna: str,
                         condicion: str) -> tuple:
@@ -555,6 +601,23 @@ class Orden(Operaciones):
                 res.append((partes[2], int(partes[0]), int(partes[1])))
         return res
 
+    def servicios(self, lugar: Lugar) -> dict:
+        """0.7.2: los proyectos de docker compose y las unidades de systemd que corren en el guest o la máquina.
+        -> {"compose": [{proyecto, dir, ficheros, contenedores, dentro}], "systemd": [unidad]}, validado otra vez aquí:
+        lo que contesta el otro lado no se cree a ciegas."""
+        salida = self._correr(lugar, "servicios", [], None, TOPE_SALIDA_TEXTO * 4)
+        return servicios_validos(salida)
+
+    def vivo(self, lugar: Lugar, variables, unidades=(), ficheros=()) -> dict:
+        """0.7.2: lo que necesita «¿usa el proceso vivo lo que dice el vault?» (motor/verificacion/vivo.py): el entorno
+        de los contenedores del guest o la máquina, solo con las `variables` pedidas; cuándo arrancó cada unidad y
+        cuándo cambió cada fichero. Con el receptor, contenedores, unidades y ficheros los dice su configuración
+        firmada (`unidades` y `ficheros` se ignoran: son para un destino libre).
+        -> {"contenedores": [{"nombre", "entorno": {VAR: valor}}], "unidades": {u: epoch|None}, "ficheros": {...}}"""
+        nombres = _nombres_vivo(variables)
+        salida = self._correr(lugar, "vivo", [], ("\n".join(nombres) + "\n").encode(), TOPE_SALIDA)
+        return vivo_valido(salida, set(nombres))
+
     def leer_adoptar(self, lugar: Lugar, ruta: str) -> bytes:
         """Un fichero del guest dentro de las carpetas permitidas del nodo (para adoptarlo)."""
         _validar("ruta", ruta)
@@ -608,12 +671,78 @@ class Orden(Operaciones):
         return texto
 
 
+def servicios_validos(salida: bytes) -> dict:
+    try:
+        d = json.loads(salida.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ComprobacionFallida("la lista de servicios no es JSON") from None
+    if not isinstance(d, dict) or not isinstance(d.get("compose"), list) or not isinstance(d.get("systemd"), list):
+        raise ComprobacionFallida("la lista de servicios no tiene la forma esperada")
+    compose = []
+    for p in d["compose"][:of.MAX_SERVICIOS]:
+        if not (isinstance(p, dict) and isinstance(p.get("proyecto"), str) and of.PROYECTO_COMPOSE.fullmatch(p["proyecto"])
+                and isinstance(p.get("dir"), str) and of.ruta_ok(p["dir"]) and isinstance(p.get("ficheros"), list)
+                and isinstance(p.get("contenedores"), list) and isinstance(p.get("dentro"), bool)):
+            continue
+        ficheros = [f for f in p["ficheros"][:8] if isinstance(f, str) and of.ruta_ok(f)]
+        contenedores = [c for c in p["contenedores"][:50] if isinstance(c, str) and of.CONTENEDOR.fullmatch(c)]
+        compose.append({"proyecto": p["proyecto"], "dir": p["dir"], "ficheros": ficheros,
+                        "contenedores": contenedores, "dentro": p["dentro"]})
+    systemd = [u for u in d["systemd"][:of.MAX_SERVICIOS] if isinstance(u, str) and of.UNIDAD.fullmatch(u)]
+    return {"compose": compose, "systemd": systemd}
+
+
+def _nombres_vivo(variables) -> list:
+    nombres = sorted(set(variables))
+    if not nombres or len(nombres) > of.MAX_VIVO_VARIABLES or not all(isinstance(n, str) and of.VARIABLE_VIVO.fullmatch(n)
+                                                                    for n in nombres):
+        raise OrdenRechazada("variables no válidas para vivo")
+    return nombres
+
+
+def vivo_valido(salida: bytes, pedidas: set) -> dict:
+    """La respuesta de `vivo`, validada otra vez aquí, con los valores ya decodificados (nunca se imprimen)."""
+    import base64
+    try:
+        d = json.loads(salida.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ComprobacionFallida("la respuesta de vivo no es JSON") from None
+    if not isinstance(d, dict) or not isinstance(d.get("contenedores"), list) \
+            or not isinstance(d.get("unidades"), dict) or not isinstance(d.get("ficheros"), dict):
+        raise ComprobacionFallida("la respuesta de vivo no tiene la forma esperada")
+    contenedores = []
+    for c in d["contenedores"][:of.MAX_VIVO_CONTENEDORES]:
+        if not (isinstance(c, dict) and isinstance(c.get("nombre"), str) and of.CONTENEDOR.fullmatch(c["nombre"])
+                and isinstance(c.get("entorno"), dict)):
+            continue
+        entorno = {}
+        for k, v in c["entorno"].items():
+            if k in pedidas and isinstance(v, str):
+                try:
+                    entorno[k] = base64.b64decode(v, validate=True).decode("utf-8", "replace")
+                except ValueError:
+                    continue
+        contenedores.append({"nombre": c["nombre"], "entorno": entorno})
+
+    def epochs(x, valido):
+        return {k: v for k, v in list(x.items())[:of.MAX_SERVICIOS]
+                if valido(k) and (v is None or (isinstance(v, int) and not isinstance(v, bool) and v >= 0))}
+    return {"contenedores": contenedores,
+            "unidades": epochs(d["unidades"], lambda u: isinstance(u, str) and bool(of.UNIDAD.fullmatch(u))),
+            "ficheros": epochs(d["ficheros"], lambda f: isinstance(f, str) and of.ruta_ok(f))}
+
+
 class SshLibre(Guiones):
     """0.7.1, un destino en modo libre: el MISMO guion de cada operación, por ssh directo con la clave y el known_hosts
     de la bóveda (las opciones cerradas de `_opciones_ssh`), sin orden forzada en el destino. Quien tenga la clave
     tiene una shell de ese usuario: por eso la web lo marca en rojo."""
 
     ssh = True
+    # 0.7.2: Explorar e importar, con la misma lectura de la respuesta que la orden forzada (ver `_explorar`).
+    buscar = Orden.buscar
+    servicios = Orden.servicios
+    leer_adoptar = Orden.leer_adoptar
+    huellas_copias = Orden.huellas_copias      # 0.7.2: buscar copias antes de rotar, también en un destino libre
 
     def __init__(self, conexiones: dict):
         self.conexiones = dict(conexiones)
@@ -632,6 +761,8 @@ class SshLibre(Guiones):
         return [c.ssh, *_opciones_ssh(c), shlex.join([*prefijo, "sh", "-c", guion, "_", *gargs])]
 
     def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        if op in ("buscar", "servicios", "leer_adoptar", "huellas_copias"):
+            return self._explorar(lugar, op, args, tope, entrada)
         guion, gargs, _tope, contenedor = of.ejecucion(op, [lugar.objetivo, *args])
         if op.startswith("cerrojo_"):
             gargs = [of.CERROJO_MAQUINA, *gargs[1:]]          # el de una máquina, como con el receptor
@@ -642,6 +773,61 @@ class SshLibre(Guiones):
         if rc == 255:
             raise ErrorConexion(f"ssh a {lugar.nodo} falló")
         return _traducir(op, rc, salida, entrada)
+
+    def vivo(self, lugar: Lugar, variables, unidades=(), ficheros=()) -> dict:
+        """0.7.2, en modo libre: el mismo guion por ssh. Sin configuración firmada que diga qué contenedores son de la
+        bóveda, se miran todos (quien tiene la clave ya tiene una shell allí); unidades y ficheros, los que diga el
+        cliente, y nada de la lista negra de una máquina."""
+        nombres = _nombres_vivo(variables)
+        unidades = [u for u in unidades if isinstance(u, str) and of.UNIDAD.fullmatch(u)][:of.MAX_SERVICIOS]
+        ficheros = [f for f in ficheros if isinstance(f, str) and of.ruta_ok(f) and not of.bloqueada(f, nodo=False)
+                    and not of.bloqueada_maquina(f)][:of.MAX_SERVICIOS]
+        argv = self._argv(lugar, of.GUION_VIVO, [str(len(unidades)), *unidades, *ficheros], None)
+        rc, salida, _error, excedida = of.correr_con_tope(argv, None, TOPE_SALIDA, env=self._entorno(lugar))
+        if excedida:
+            raise SalidaExcesiva("vivo: la salida pasa del tope")
+        if rc == 255:
+            raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+        if rc != 0:
+            raise FalloComando(f"vivo en {lugar.nodo}: código {rc}")
+        return vivo_valido(of.vivo_de(salida, set(nombres), None, None, unidades, ficheros), set(nombres))
+
+    def _explorar(self, lugar: Lugar, op: str, args: list, tope: int, entrada: bytes | None = None) -> bytes:
+        """0.7.2: Explorar en modo libre. Los mismos guiones que el receptor, por ssh, con las raíces de exploración
+        de un destino libre (no tiene límites propios) y la misma lista negra de una máquina, aplicada aquí.
+        `huellas_copias`: sin receptor que compare allí, la cosecha llega aquí y se compara en memoria (la bóveda ya
+        tiene una shell en esa máquina); solo salen las huellas que casan, como con el receptor."""
+        raices = list(of.RAICES_EXPLORAR_LIBRE)
+        if op == "huellas_copias":
+            pedidas = of._huellas_pedidas(entrada)
+            raices = [*raices, *(r for r in of.RAICES_BUSQUEDA_EXTRA if r not in raices)]
+            guion, gargs = of.GUION_COSECHA, [str(of.COSECHA_CT), str(of.COSECHA_FICHERO), *raices]
+            tope = of.COSECHA_CT * 4 // 3 + (1 << 20)
+        elif op == "leer_adoptar":
+            ruta = args[0]
+            if not of.ruta_ok(ruta) or of.bloqueada(ruta, nodo=False) or of.bloqueada_maquina(ruta) \
+                    or not any(ruta.startswith(r + "/") for r in raices):
+                raise OrdenRechazada("ruta que la bóveda no lee en una máquina")
+            guion, gargs = of.GUION_LEER_ADOPTAR, [ruta]
+        elif op == "buscar":
+            guion, gargs = of.GUION_BUSCAR, [str(of.BUSCAR_PROFUNDIDAD), str(of.BUSCAR_MAX), *raices]
+        else:
+            guion, gargs = of.GUION_SERVICIOS, []
+        rc, salida, _error, excedida = of.correr_con_tope(self._argv(lugar, guion, gargs, None), None, tope,
+                                                          env=self._entorno(lugar))
+        if excedida:
+            raise SalidaExcesiva(f"{op}: la salida pasa del tope")
+        if rc == 255:
+            raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+        if op == "leer_adoptar":
+            return _traducir("leer", rc, salida, None)
+        if rc != 0:
+            raise FalloComando(f"{op} en {lugar.nodo}: código {rc}")
+        if op == "buscar":
+            return of.filtrar_busqueda(salida, raices, maquina=True)
+        if op == "huellas_copias":
+            return of.huellas_en_cosecha(salida, pedidas, raices, maquina=True)
+        return of.servicios_de(salida, raices, maquina=True)
 
 
 # ── configuración del nodo, desde el registro ───────────────────────────────
@@ -739,6 +925,7 @@ def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
             for d in s.get("destinos") or []:
                 if _clasificar(secreto, d, ctx):
                     ctx.manuales += 1
+    _roles_de_bases(datos, ctx)
 
     cfg: dict = {"version": 1, "cts": {}}
     for ct, e in sorted(ctx.cts.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else -1):
@@ -753,6 +940,9 @@ def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
                              for r, t in sorted(rels.items())}
                          for b, rels in sorted(e["postgres"].items())},
         }
+        if e.get("roles"):
+            # 0.7.2: solo si hay alguno; así la configuración de quien no rota bases no cambia.
+            donde[clave]["roles"] = {k: dict(sorted(v.items())) for k, v in sorted(e["roles"].items()) if v}
     if maquina:
         cfg.setdefault("maquina", {"ficheros": {}, "directorios_compose": [], "unidades": [], "contenedores": {},
                                    "postgres": {}})
@@ -762,6 +952,42 @@ def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
         cfg["postfix_mapa"] = ctx.postfix_mapa
     of.validar_configuracion(cfg)
     return Construccion(configuracion=cfg, no_cubiertos=ctx.faltan, manuales=ctx.manuales)
+
+
+def _donde_en_nodo(ct, ctx: _Contexto) -> str | None:
+    """La clave de `ct` en la configuración de este nodo («local» en una máquina), o None si no es suyo."""
+    s = str(ct)
+    if ctx.maquina:
+        return of.OBJETIVO_LOCAL if s == ctx.nodo else None
+    if re.fullmatch(r"[0-9]{1,9}", s) and ctx.topo.nodo_de(s) == ctx.nodo:
+        return s
+    return None
+
+
+def _roles_de_bases(datos, ctx: _Contexto) -> None:
+    """0.7.2: los roles de `bases_de_datos` (boveda.yaml) cuya base vive en este nodo o máquina: la bóveda puede
+    cambiarles la contraseña por las operaciones (`postgres_rol`, `mysql_usuario`) y probarla."""
+    bases = getattr(datos, "bases", None)
+    if bases is None:
+        return
+    for rol, spec in (bases.postgres or {}).items():
+        ct_bd = (spec[3] if len(spec) > 3 else None) or bases.postgres_ct
+        if ct_bd is None:
+            continue
+        donde = _donde_en_nodo(ct_bd, ctx)
+        if donde is None:
+            continue
+        rol_real = (spec[5] if len(spec) > 5 else None) or rol
+        x = {"contenedor": (spec[4] if len(spec) > 4 else None) or "-", "base": spec[2]}
+        pg = ctx.ct(donde).setdefault("roles", {}).setdefault("postgres", {})
+        if pg.get(rol_real, x) != x:
+            ctx.falta(f"bases_de_datos.postgres.{rol}", f"el rol {rol_real} está dos veces con otra base o contenedor")
+            continue
+        pg[rol_real] = x
+    for rol, (_clave, ct, base, host) in (bases.mysql or {}).items():
+        donde = _donde_en_nodo(ct, ctx)
+        if donde is not None:
+            ctx.ct(donde).setdefault("roles", {}).setdefault("mysql", {})[f"{rol}@{host}"] = {"base": base}
 
 
 def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:

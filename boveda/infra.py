@@ -108,7 +108,7 @@ def _orden(destino) -> tuple:
 
 
 def construir(despliegues: dict, topo: dict, conectados: dict, secretos: list, ensayos: dict,
-              ofrecidos: dict | None = None, inventario: dict | None = None) -> dict:
+              ofrecidos: dict | None = None, inventario: dict | None = None, destinos: dict | None = None) -> dict:
     """El árbol entero. -> {"nodos": [nodo], "otras": [maquina], "sin_nodo": [maquina], "maquinas": {str: maquina}}
 
     nodo    = {nombre, host, puerto, conectado, ofrecido, maquinas: [maquina]}
@@ -149,6 +149,14 @@ def construir(despliegues: dict, topo: dict, conectados: dict, secretos: list, e
                                          "estado": "sin_programas", "cuando": "", "programas": []}
             m.update(tipo=tipo, texto=f"{tipo} {g['id']}", nombre=g["nombre"], encendida=g["estado"] == "running",
                      agente=g.get("agente"), alcanzable=g["permitido"])
+    # 0.7.2: los destinos de «Destinos» (máquinas por SSH con la clave de la bóveda) están aunque no tengan programas:
+    # en su ficha se exploran y se importa lo que tienen.
+    for nombre, d in (destinos or {}).items():
+        m = maquinas.get(nombre)
+        if m is None:
+            m = maquinas[nombre] = {"destino": nombre, "clave": nombre, "tipo": "Destino", "texto": nombre,
+                                    "nodo": None, "estado": "sin_programas", "cuando": "", "programas": []}
+        m.update(tipo="Destino", nodo=None, modo=d.get("modo"), host=d.get("host"))
     for m in maquinas.values():
         m["programas"].sort(key=lambda p: (p["secundario"], p["svc"]))
     ofrecidos = ofrecidos or {}

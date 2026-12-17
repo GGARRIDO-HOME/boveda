@@ -80,10 +80,14 @@ def coincide_huella(esperada: str, valor, pimienta: bytes | None):
     return esperada in (h(texto), h(texto.rstrip("\n"))), "sha"
 
 
+# 0.7.2: un destino es un CT (número) o una máquina con nombre (un destino de «Destinos», una de boveda.yaml).
+DONDE_OK = re.compile(r"[0-9]{1,9}|[a-z][a-z0-9.-]{0,62}")
+
+
 def huella_de_captura(ct: str, ruta: str, var: str, seccion: str) -> dict:
     """Lee UNA variable de un .env del CT (solo lectura) y devuelve su huella con pimienta.
     No devuelve el valor. Lo llama la web al enseñar lo que se va a adoptar (paso 5c)."""
-    if not re.fullmatch(r"[0-9]{1,9}", str(ct)) or not RUTA_OK.match(ruta or "") or not VAR_OK.match(var or ""):
+    if not DONDE_OK.fullmatch(str(ct)) or not RUTA_OK.match(ruta or "") or not VAR_OK.match(var or ""):
         return {"ok": False, "motivo": "ct, ruta o variable no válidos"}
     if seccion not in ("services", "infrastructure"):
         return {"ok": False, "motivo": "sección desconocida"}
@@ -101,6 +105,126 @@ def huella_de_captura(ct: str, ruta: str, var: str, seccion: str) -> dict:
         return {"ok": False, "motivo": "la variable está vacía o no existe"}
     texto = valor if isinstance(valor, str) else valor[0][1]
     return {"ok": True, "huella": _huellas.hp(texto.rstrip("\n"), pim), "longitud": len(texto.rstrip("\n"))}
+
+
+# ── 0.7.2: importar un .env entero ──────────────────────────────────────────────────────────────────────────
+
+LINEA_ENV = re.compile(r"(export[ \t]+)?([A-Za-z_][A-Za-z0-9_]{0,127})=(.*)")
+SECRETO_OK = re.compile(r"[a-z0-9_]{1,64}")
+MAX_IMPORTAR = 256 << 10
+
+
+class NoSeImporta(Exception):
+    pass
+
+
+def _comillas(v: str) -> str:
+    """La comilla que envuelve el valor («"» o «'»), o "" si no la tiene."""
+    for q in ('"', "'"):
+        if len(v) >= 2 and v.startswith(q) and v.endswith(q):
+            return q
+    return ""
+
+
+def variables_de_env(texto: str) -> list:
+    """[{nombre, gestionable, motivo}] en el orden del fichero. Gestionable = se puede guardar como secreto: nombre en
+    mayúsculas, una sola vez, sin `export` y con un valor de una línea."""
+    vistas, salida = {}, []
+    for linea in texto.splitlines():
+        m = LINEA_ENV.fullmatch(linea)
+        if not m or linea.startswith("#"):
+            continue
+        nombre = m.group(2)
+        if nombre in vistas:
+            vistas[nombre]["gestionable"], vistas[nombre]["motivo"] = False, "está más de una vez"
+            continue
+        motivo = ("lleva «export»" if m.group(1) else
+                  "el nombre no está en mayúsculas" if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", nombre) else
+                  "está vacía" if not m.group(3).strip() else "")
+        vistas[nombre] = {"nombre": nombre, "gestionable": not motivo, "motivo": motivo}
+        salida.append(vistas[nombre])
+    return salida
+
+
+def plantilla_importada(texto: str, secretos: dict) -> tuple:
+    """El .env de un servicio que ya existe -> (plantilla, {VAR: valor}). Las líneas de `secretos` ({VAR: nombre del
+    secreto}) pasan a `VAR=${SECRET:nombre}` (con las comillas que tenían); las demás se quedan tal cual: son
+    configuración, y la persona lo ha decidido así. NoSeImporta si una variable pedida no se puede gestionar."""
+    disponibles = {v["nombre"]: v for v in variables_de_env(texto)}
+    for var, nombre in secretos.items():
+        v = disponibles.get(var)
+        if v is None:
+            raise NoSeImporta(f"{var} no está en el fichero")
+        if not v["gestionable"]:
+            raise NoSeImporta(f"{var} no se puede guardar como secreto: {v['motivo']}")
+        if not SECRETO_OK.fullmatch(nombre):
+            raise NoSeImporta(f"nombre de secreto no válido para {var}")
+    lineas, valores = [], {}
+    for linea in texto.splitlines():
+        m = LINEA_ENV.fullmatch(linea)
+        if m and not linea.startswith("#") and m.group(2) in secretos:
+            crudo = m.group(3)
+            q = _comillas(crudo)
+            valores[m.group(2)] = crudo[1:-1] if q else crudo
+            lineas.append(f"{m.group(2)}={q}${{SECRET:{secretos[m.group(2)]}}}{q}")
+        else:
+            lineas.append(linea)
+    return "\n".join(lineas) + "\n", valores
+
+
+def _leer_env_entero(ct: str, ruta: str) -> str:
+    t = _transporte_orden()
+    if t is not None:
+        texto = _leer_por_orden(t, ct, ruta)
+        if texto is None:
+            raise NoSeImporta(f"{ruta} no existe")
+        return texto
+    texto = ejecutar_script(ct, script_fichero(ruta))
+    if texto.strip() == "NOACCESIBLE":
+        raise NoSeImporta(f"{ruta} no existe o no se puede leer")
+    return texto
+
+
+def importar_env(pedido) -> dict:
+    """{ct, ruta, secretos?} -> sin `secretos`, los nombres de sus variables; con ellos, la plantilla y la huella con
+    pimienta de cada valor que se guardará. Nunca un valor."""
+    if not isinstance(pedido, dict):
+        return {"ok": False, "motivo": "la petición tiene que ser un objeto"}
+    ct, ruta, secretos = str(pedido.get("ct") or ""), pedido.get("ruta") or "", pedido.get("secretos")
+    if not DONDE_OK.fullmatch(ct) or not RUTA_OK.match(ruta):
+        return {"ok": False, "motivo": "destino o ruta no válidos"}
+    if secretos is not None and (not isinstance(secretos, dict) or not secretos or len(secretos) > 300
+                                 or not all(isinstance(k, str) and isinstance(v, str) for k, v in secretos.items())):
+        return {"ok": False, "motivo": "secretos: un objeto {VARIABLE: nombre} no vacío"}
+    try:
+        texto = _leer_env_entero(ct, ruta)
+        if len(texto) > MAX_IMPORTAR:
+            raise NoSeImporta("el fichero es demasiado grande para importarlo")
+        if secretos is None:
+            return {"ok": True, "variables": variables_de_env(texto)}
+        pim = _huellas.cargar_pimienta()
+        if pim is None:
+            raise NoSeImporta("sin la pimienta de las huellas no se puede comprobar lo que se guarda")
+        plantilla, valores = plantilla_importada(texto, secretos)
+        # La misma regla que la captura (`valor_env` y la huella de `coincide_huella`): lo que se declara es lo que
+        # luego se comprueba al escribir.
+        huellas = {var: _huellas.hp((valor_env(texto, var) or "").rstrip("\n"), pim) for var in valores}
+        return {"ok": True, "plantilla": plantilla, "huellas": huellas}
+    except (NoSeImporta, ErrorRemoto) as e:
+        return {"ok": False, "motivo": str(e)[:300]}
+    finally:
+        texto = None
+
+
+def _main_importar() -> int:
+    import json as _json
+    try:
+        pedido = _json.loads(sys.stdin.read(64 << 10) or "null")
+    except ValueError:
+        pedido = None
+    r = importar_env(pedido)
+    print(_json.dumps(r, ensure_ascii=False))
+    return 0 if r["ok"] else 1
 
 
 def _main_huella() -> int:
@@ -567,6 +691,8 @@ def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if "--huella" in args:
         return _main_huella()
+    if "--importar" in args:
+        return _main_importar()
     escribir = "--escribir" in args
     solo_ct = None
     for a in args:

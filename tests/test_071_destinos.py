@@ -551,3 +551,16 @@ def test_el_ensayo_de_una_maquina_con_nombre_se_entiende():
     assert I.ensayo("═══ CTMal; · app · /x\nNUEVO") == [], "lo que no es un nombre de máquina no cuenta"
     plan = I.rotar_plan("  CTvps-web app                /srv/app/.env  API  → huella de la línea x\n")["plan"]
     assert plan == [{"ct": "vps-web", "servicio": "app", "ruta": "/srv/app/.env", "var": "API"}]
+
+
+def test_la_misma_clave_no_es_restringida_y_libre_para_el_mismo_usuario(abierto, con_claves):
+    """Ensayo real de la 0.7.2: sshd aplica una sola línea por clave en un authorized_keys. Un «libre» como root en la
+    máquina de un «restringido» lo convertía en una shell (o el restringido dejaba sin servicio al libre)."""
+    _alta(con_claves, "vps-web")
+    r = _preparar(abierto, nombre="vps-libre", modo="libre", usuario="root", raices="")
+    assert r.status_code == 400 and "vps-web" in r.get_data(as_text=True)
+    with pytest.raises(DS.ErrorDestinos, match="vps-web"):
+        _alta(con_claves, "vps-libre", modo="libre", usuario="root")
+    _alta(con_claves, "vps-deploy", modo="libre", usuario="deploy")          # otro usuario, otro authorized_keys
+    _alta(con_claves, "vps-web2", modo="restringido", usuario="root")        # mismo modo: misma línea
+    assert set(DS.cargar(con_claves)) == {"vps-web", "vps-deploy", "vps-web2"}

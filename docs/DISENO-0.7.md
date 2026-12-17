@@ -216,8 +216,44 @@ Al hacer la 0.7.1:
 - **Cerrojo**: `/run/lock/boveda.lock` en una máquina. El del nodo no cambia de nombre (eso queda para cuando haya
   que tocar los nodos por otra razón).
 - **`destino:` en el mapa queda para la 0.7.2.** En la 0.7.1 una máquina se nombra con `ct: nombre`, como en la 0.4.
+  (En la 0.7.2 se descartó: ver abajo.)
 - **Retirar en modo libre es un `sed`** sobre el `authorized_keys` del usuario (la línea lleva el comentario
   `boveda-libre`); en restringido, `instalar_nodo.py --retirar-clave-ssh HUELLA`, que en una máquina puede dejar el
   fichero vacío.
 - **Migración**: un destino con el mismo nombre que una máquina de `boveda.yaml` la sustituye
   (`motor/datos.con_destinos`); hasta migrarlas, las de la 0.4 siguen con su transporte de siempre.
+
+Al hacer la 0.7.2:
+
+- **`destino:` no se añade como sinónimo de `ct:`.** Una veintena de lectores del mapa miran `ct`; un sinónimo que
+  alguno olvide dejaría una entrada sin entregar y sin aviso. El registro rechaza `destino:` con un mensaje que dice
+  que se escriba `ct:` (`motor/registro.py`). `ct`, `ct_bd` y `postgres_ct` aceptan un número o el nombre de un
+  destino (`DONDE_BD` en `motor/datos.py`).
+- **`servicios` es una operación de lectura libre** (`conectores/orden_forzada.py`): no necesita configuración
+  firmada, porque explorar es justo lo que se hace antes de tenerla. Devuelve los proyectos de compose (nombre,
+  carpeta, ficheros, contenedores; tope de 200) y las unidades de systemd activas, nunca valores. Una ruta fuera de
+  las raíces sale, pero marcada (`dentro: false`) y sin enlace para importar.
+- **En modo libre se explora con raíces fijas** (`RAICES_EXPLORAR_LIBRE`: `/opt`, `/srv`, `/home`, `/root`,
+  `/var/www`) y la lista negra de una máquina, filtrando en la bóveda lo que llega (`operaciones.SshLibre`): no hay
+  límites firmados que decir dónde mirar.
+- **Importar en vez de adoptar para un `.env` entero** (`motor/adopcion.importar_env`, `/maquinas/<m>/importar`).
+  Adoptar parte de un mapa ya escrito; importar crea el programa: la plantilla es el propio fichero con las
+  variables marcadas cambiadas por `${SECRET:x}` (comillas incluidas), y los valores se capturan con la huella
+  calculada al leerlo. Si algo falla a medias, se deshace el mapa y la plantilla y el diario queda
+  `fallida-deshecha`. No escribe nada en la máquina: lo siguiente es el ensayo. Una variable con `export`, en
+  minúsculas, vacía o repetida no se ofrece.
+- **La contraseña de una base de datos se rota por operaciones** (`postgres_rol`, `postgres_probar`,
+  `mysql_usuario`, `mysql_probar`), con la clave por stdin y su sha256 anunciado: ya no hay `pct exec` en
+  `motor/rotacion/rotar_clave_bd.py`, y vale en cualquier transporte. El rol tiene que estar en la configuración
+  firmada (`roles`, que `operaciones.construir` saca de `bases_de_datos` de `boveda.yaml`); `postgres_rol` solo da éxito si la
+  huella de `rolpassword` cambió. La contraseña se limita a `[A-Za-z0-9._~+-]{12,128}`, lo que generan los
+  generadores de la bóveda, para que no haga falta escaparla en SQL.
+- **Las pruebas contra un `sshd` de verdad** (`tests/test_072_sshd_real.py`, con `BOVEDA_SSHD_REAL=1`) corren en la
+  CI: el programa de alta real con `sudo`, la configuración firmada con `ssh-keygen -Y sign`, explorar, importar,
+  entregar y los rechazos (sin firma, sin shell, fuera de las raíces).
+- **El verificador del proceso vivo va por las operaciones** (ensayo real): operación `vivo` del receptor, que solo
+  da lo que declara la configuración firmada y solo las variables que se piden (el cliente las saca del mapa). Lleva
+  valores, no huellas, porque «Comprobar los destinos» compara por huella con pimienta y la pimienta no sale de la
+  bóveda; es lo mismo que ya hacía `leer` con un fichero gestionado. En libre se mira todo: la clave ya da una shell.
+- **Un usuario, un modo**: dos destinos con la misma máquina y el mismo usuario tienen que tener el mismo modo
+  (`destinos.choque_de_modo`).

@@ -22,7 +22,7 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `escribir` | objetivo, ruta, modo, huella previa, dueño, sello, huella del contenido | sí | Escribir un fichero listado **por renombrado**: temporal con `mktemp` en el mismo directorio, `cat`, modo y dueño, y `mv -T` sobre el destino. Copia previa `RUTA.bak-<sello>` por el mismo camino, retención 2 (solo copias con el patrón del sello; un enlace se quita sin seguirlo). Devuelve la huella, el modo y el dueño que confirma `stat` |
 | `leer_dentro` | objetivo, contenedor, ruta | no | Leer un fichero dentro de un contenedor Docker del CT |
 | `escribir_dentro` | objetivo, contenedor, ruta, modo, huella previa, dueño, sello, huella del contenido | sí | Igual que `escribir`, dentro del contenedor (`docker exec -i`) |
-| `recrear` | objetivo, directorio | no | `docker compose up -d --force-recreate` con los ficheros de la etiqueta `com.docker.compose.project.config_files` (regla 4: `restart` no relee el `.env`) |
+| `recrear` | objetivo, directorio | no | `docker compose up -d --force-recreate` con los ficheros de la etiqueta `com.docker.compose.project.config_files` (regla 4: `restart` no relee el `.env`). Sin etiqueta, el primero que haya de `compose.yaml`, `compose.yml`, `docker-compose.yaml` o `docker-compose.yml` (0.7.2) |
 | `reiniciar` | objetivo, unidad | no | `systemctl restart` de una unidad listada |
 | `estado` | objetivo, unidad | no | `systemctl is-active` de una unidad listada |
 | `en_fallo` | objetivo | no | Unidades en fallo del CT (línea base antes de tocar nada) |
@@ -38,6 +38,16 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `buscar` | guest | no | 0.5. Ficheros con aspecto de secretos (`.env`, compose, `*.conf`, claves…) dentro de las raíces de los límites: «TAMAÑO FECHA RUTA», hasta 500, profundidad 6. Sin contenidos |
 | `leer_adoptar` | guest, ruta | no | 0.5 (decisión D6). Cualquier fichero regular dentro de las raíces de los límites y fuera de la lista negra, para adoptarlo. Tope de 1 MiB. Queda en el registro del nodo |
 | `huellas_copias` | guest o `nodo` | sí: sha256, una por línea (hasta 2000) | 0.5. ¿Dónde aparece alguno de esos valores? El guest manda al NODO sus ficheros candidatos (raíces más `/var/www`, hasta 512 KiB cada uno) y el entorno de sus contenedores; el nodo los trocea en valores y devuelve solo «HUELLA DÓNDE» de lo que casa, y una línea final `COMPLETO` o `INCOMPLETO`. En el nodo mira solo tres ficheros fijos (`/etc/postfix/sasl_passwd`, `main.cf` y `/etc/aliases`). Lo que manda el guest se trata como hostil: rutas fuera de las raíces, nombres de contenedor raros o ficheros por encima del tope se descartan y la respuesta dice `INCOMPLETO` |
+| `servicios` | guest o `local` | no | 0.7.2. Lectura libre (sin configuración firmada): proyectos de `docker compose` (etiquetas `project`, `working_dir`, `config_files`, contenedores) y unidades de systemd activas. JSON `{compose, systemd}`, hasta 200; una carpeta fuera de las raíces sale con `dentro: false`. Sin contenidos |
+| `vivo` | guest o `local` | sí: nombres de variable, uno por línea (hasta 500) | 0.7.2. Para el verificador del proceso vivo: el entorno de los contenedores que corren en las carpetas de compose o en la lista de contenedores de la configuración, **solo con las variables pedidas** (base64); cuándo arrancó cada unidad activa de la configuración y cuándo cambió cada uno de sus ficheros. Necesita la configuración firmada. JSON `{contenedores, unidades, ficheros}` |
+| `postgres_rol` | objetivo, contenedor o `-`, rol, huella de la clave | sí | 0.7.2. `ALTER ROLE … PASSWORD` con la clave leída de stdin (`psql` como `postgres`, o `docker exec -i`). Éxito (`CAMBIADO`) solo si cambió la huella de `rolpassword`. El rol ha de estar en `roles.postgres` de la configuración |
+| `postgres_probar` | objetivo, contenedor o `-`, base, rol | sí | 0.7.2. ¿Conecta ese rol a esa base con la clave de stdin? (`PGPASSWORD`, `SELECT 1`) |
+| `mysql_usuario` | objetivo, `rol`, host, huella de la clave | sí | 0.7.2. `ALTER USER` con la clave de stdin. El usuario ha de estar en `roles.mysql` (`rol@host`) |
+| `mysql_probar` | objetivo, base, rol | sí | 0.7.2. ¿Conecta? (`MYSQL_PWD`) |
+
+La clave de las cuatro operaciones de base de datos tiene que casar con `[A-Za-z0-9._~+-]{12,128}` y con la huella
+anunciada; nunca va en argv. En la configuración firmada, un CT o la `maquina` pueden llevar
+`"roles": {"postgres": {ROL: {"contenedor": C|"-", "base": B}}, "mysql": {"ROL@HOST": {"base": B}}}`.
 
 Un formato parcial (yaml, env_linea, php…) no cambia el modo ni el dueño del fichero: el modo llega como `-`.
 Un fichero entero (fichero, pem, postfix_sasl) fija su modo (`0600` por defecto) y, si el registro lo dice,

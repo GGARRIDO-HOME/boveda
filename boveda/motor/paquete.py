@@ -122,6 +122,38 @@ def _uid_proceso() -> int:
     return os.geteuid()
 
 
+def _donde(ct) -> str:
+    """Un CT (número) o una máquina con nombre, como lo acepta el motor."""
+    s = str(ct)
+    if not re.fullmatch(r"[0-9]{1,9}|[a-z][a-z0-9.-]{0,62}", s):
+        raise ErrorMotor("destino no válido")
+    return s
+
+
+def _info_importar(texto: str, secretos) -> dict:
+    """La respuesta de `boveda.motor.adopcion --importar`, validada."""
+    try:
+        crudo = json.loads((texto or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "motivo": "respuesta ilegible"}
+    if not isinstance(crudo, dict) or crudo.get("ok") is not True:
+        motivo = crudo.get("motivo") if isinstance(crudo, dict) else None
+        return {"ok": False, "motivo": motivo[:300] if isinstance(motivo, str) else "el motor no pudo leerlo"}
+    if secretos is None:
+        vs = crudo.get("variables")
+        if not isinstance(vs, list):
+            return {"ok": False, "motivo": "respuesta ilegible"}
+        variables = [{"nombre": v["nombre"], "gestionable": v.get("gestionable") is True,
+                      "motivo": str(v.get("motivo") or "")[:80]} for v in vs[:300]
+                     if isinstance(v, dict) and isinstance(v.get("nombre"), str) and S.VARIABLE_ENV.fullmatch(v["nombre"])]
+        return {"ok": True, "variables": variables}
+    plantilla, huellas = crudo.get("plantilla"), crudo.get("huellas")
+    if not isinstance(plantilla, str) or not isinstance(huellas, dict) or set(huellas) != set(secretos) \
+            or not all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{16}", h) for h in huellas.values()):
+        return {"ok": False, "motivo": "respuesta ilegible"}
+    return {"ok": True, "plantilla": plantilla, "huellas": huellas}
+
+
 def _info_huella(texto: str) -> dict:
     """La respuesta de `boveda.motor.adopcion --huella`, validada: una huella de 16 hex o nada."""
     try:
@@ -825,30 +857,46 @@ class MotorPaquete(Motor):
             raise ErrorMotor(f"no se pudo descifrar {k} (¿está en el vault?)")
         return bytearray(r.stdout)
 
-    def capturar(self, ct: int, clave: str) -> Resultado:
+    def capturar(self, ct, clave: str) -> Resultado:
         self._exigir_escritor()
-        return self._correr(self._mod(M_ADOPCION, "--escribir", "--ct", str(int(ct))), clave=clave, tiempo=600)
+        return self._correr(self._mod(M_ADOPCION, "--escribir", "--ct", _donde(ct)), clave=clave, tiempo=600)
 
-    def huella_captura(self, ct: int, ruta: str, var: str, seccion: str):
+    def huella_captura(self, ct, ruta: str, var: str, seccion: str):
         # Solo lectura: el hijo lee la variable del CT y devuelve su huella con pimienta. Sin clave.
-        pedido = json.dumps({"ct": str(int(ct)), "ruta": ruta, "var": var, "seccion": seccion})
+        pedido = json.dumps({"ct": _donde(ct), "ruta": ruta, "var": var, "seccion": seccion})
         r = self._correr(self._mod(M_ADOPCION, "--huella"), entrada=pedido.encode(), tiempo=300)
         return r, _info_huella(r.texto)
 
+    def importar_env(self, ct, ruta: str, secretos: dict | None = None) -> tuple:
+        """0.7.2: sin `secretos`, los nombres de las variables de un .env que ya existe; con ellos ({VAR: secreto}), la
+        plantilla (secretos como ${SECRET:x}, lo demás tal cual) y la huella con pimienta de cada valor. Solo lectura,
+        sin clave. -> (Resultado, dict validado)."""
+        S.validar_ruta(ruta)
+        pedido = {"ct": _donde(ct), "ruta": ruta, **({"secretos": secretos} if secretos is not None else {})}
+        r = self._correr(self._mod(M_ADOPCION, "--importar"), entrada=json.dumps(pedido).encode(), tiempo=300)
+        return r, _info_importar(r.texto, secretos)
+
+    def borrar_plantilla(self, servicio: str) -> None:
+        """0.7.2: deshacer una importación que falló a medias (la plantilla recién creada)."""
+        self._exigir_escritor()
+        ruta = self._ruta_plantilla(servicio)
+        if ruta.exists():
+            ruta.unlink()
+
     def nodo(self, accion: str, nodo: str, clave: str | None = None, guest: str | None = None) -> Resultado:
-        """comprobar | configurar | inventario | buscar (este con `guest`). inventario y buscar devuelven JSON en
-        `texto` (0.5)."""
-        if accion not in ("comprobar", "configurar", "inventario", "buscar") \
+        """comprobar | configurar | inventario | buscar (este con `guest`) | explorar (0.7.2: con `guest` en un nodo,
+        sin él en un destino). inventario, buscar y explorar devuelven JSON en `texto` (0.5)."""
+        if accion not in ("comprobar", "configurar", "inventario", "buscar", "explorar") \
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", nodo or ""):
             raise ErrorMotor("petición de nodo no válida")
-        if (accion == "buscar") != (guest is not None) or (guest is not None
-                                                           and not re.fullmatch(r"[0-9]{1,9}", str(guest))):
+        if (accion == "buscar" and guest is None) or (accion not in ("buscar", "explorar") and guest is not None) \
+                or (guest is not None and not re.fullmatch(r"[0-9]{1,9}", str(guest))):
             raise ErrorMotor("petición de nodo no válida")
         if accion == "configurar" and not clave:
             raise ErrorMotor("configurar un nodo necesita la bóveda desbloqueada")
         extra = [str(guest)] if guest is not None else []
         return self._correr(self._mod(M_NODOS, accion, nodo, *extra), clave=clave if accion == "configurar" else None,
-                            tiempo=300 if accion in ("inventario", "buscar") else 120)
+                            tiempo=600 if accion == "explorar" else 300 if accion in ("inventario", "buscar") else 120)
 
     def entregar_destino(self, nombre: str, indice: int, clave: str) -> Resultado:
         self._exigir_escritor()

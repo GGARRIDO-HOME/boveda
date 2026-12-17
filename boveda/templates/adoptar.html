@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block titulo %}Adoptar CT {{ ct }}{% endblock %}
+{% block titulo %}Adoptar en {{ ct }}{% endblock %}
 {% block contenido %}
-<h1>Adoptar en el CT {{ ct }}</h1>
+<h1>Adoptar en {{ "el CT " if ct|string|int(0) else "" }}{{ ct }}</h1>
 {% if not variables %}<p class="suave">Ninguna variable solo en el CT en el último ensayo.</p>
 {% else %}
 <p>Marca cada variable. Se captura el valor del CT sin enseñarlo, se da de alta en el registro con la huella que

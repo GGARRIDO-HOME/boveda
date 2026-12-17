@@ -66,6 +66,19 @@ def validar_ruta(ruta: str) -> str:
 # Sin guion inicial: el deployer la usa sin comillas (`systemctl restart $unidad`),
 # y `--help` pasaría por una unidad. La misma regla que ops/lib/registro.py.
 UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_][A-Za-z0-9@_.-]*$")
+UNIDAD_WEB = re.compile(r"[A-Za-z0-9@_][A-Za-z0-9@_.-]{0,127}")
+# 0.7.2: el nombre de una variable tal como puede estar en un .env ajeno (Explorar); la bóveda solo gestiona como
+# secreto las que cumplen VARIABLE_OK.
+VARIABLE_ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+PALABRAS_SECRETAS = ("PASSWORD", "PASSWD", "PASS", "PWD", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL", "SALT",
+                     "CLAVE", "CONTRASENA", "AUTH", "DSN", "DATABASE_URL", "WEBHOOK")
+
+
+def parece_secreto(nombre: str) -> bool:
+    """¿El nombre de la variable suena a secreto? Solo propone: la persona decide al importar."""
+    partes = re.split(r"[_\W]+", nombre.upper())
+    return any(p in partes for p in PALABRAS_SECRETAS) or any(w in nombre.upper() for w in
+                                                              ("PASSWORD", "SECRET", "TOKEN", "APIKEY", "DATABASE_URL"))
 
 
 def validar_servicio(svc: str) -> str:

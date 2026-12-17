@@ -123,6 +123,12 @@ def _destino(donde: str, d) -> list[str]:
     if not isinstance(d, dict):
         return [f"{donde}: un destino tiene que ser un diccionario"]
     p = []
+    if "destino" in d:
+        # 0.7.2: el diseño proponía `destino:` como sinónimo de `ct:`. Se descartó (docs/DISENO-0.7.md, «Decisiones
+        # tomadas»): veinte lectores del mapa miran `ct`, y uno que no conociera el sinónimo dejaría ese destino sin
+        # entregar ni rotar sin decir nada. Se rechaza con el motivo, para que nadie lo escriba creyendo que vale.
+        p.append(f"{donde}: `destino:` no existe en el mapa; escribe `ct:` con el número del CT o el nombre de la "
+                 "máquina (vale para los dos)")
     ct = d.get("ct")
     if ct is not None and not ((isinstance(ct, int) and not isinstance(ct, bool) and ct > 0)
                                or (isinstance(ct, str) and NODO_OK.match(ct))):

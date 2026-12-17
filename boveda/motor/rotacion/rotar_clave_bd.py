@@ -26,7 +26,8 @@ Entre 3 y 4 hay una ventana en la que las conexiones NUEVAS fallarían. Dura lo
 que tarda el despliegue. Por eso 3 va inmediatamente antes de 4 y no al revés.
 
 NO IMPRIME NI UNA CONTRASEÑA. Solo huellas y longitudes. Los valores viajan por
-stdin de ssh, nunca como argumento: en argv los vería cualquiera con `ps`.
+stdin, nunca como argumento: en argv los vería cualquiera con `ps`. Desde la 0.7.2, por las
+operaciones del transporte (nodo con orden forzada, destino o ssh), no por guiones propios.
 
     python3 ops/rotar-clave-bd.py --rol app --ensayo
     python3 ops/rotar-clave-bd.py --rol app --aplicar
@@ -87,47 +88,42 @@ def generar() -> str:
     return "".join(secrets.choice(alfabeto) for _ in range(32))
 
 
-def remoto(guest: str, script: str, entrada: str = "") -> subprocess.CompletedProcess:
-    """Ejecuta un script dentro de un guest, por stdin. Nunca por argv.
+# 0.7.2: los cuatro pasos remotos van por las OPERACIONES del transporte (`postgres_rol`, `postgres_probar`,
+# `mysql_usuario`, `mysql_probar`), las mismas para un nodo con orden forzada, un destino de «Destinos» o el ssh de
+# siempre. Antes eran guiones por `ssh … pct exec … sh -s`, que la orden forzada rechaza: con nodos conectados no se
+# podía rotar una base (bloqueo A2 de docs/DISENO-0.7.md). Los guiones están en conectores/orden_forzada.py, con el
+# mismo cuidado que tenían aquí: la contraseña por stdin y el hash guardado como único testigo del cambio.
+_CONECTOR = []
 
-    El nodo sale de la topología de los datos: antes era `nodo1` escrito aquí.
-    """
-    return subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", _datos.datos().topologia.nodo_de(guest),
-         f"pct exec {guest} -- sh -s"],
-        input=script + entrada, capture_output=True, text=True, timeout=90)
+
+def _conector():
+    from ...conectores import elegir as _elegir
+    if not _CONECTOR:
+        _CONECTOR.append(_elegir.conector())
+    return _CONECTOR[0]
+
+
+def _op(accion: str, ct, *args, clave: str) -> bool:
+    """Una operación de base en `ct`. -> True si se hizo (o conecta). Un fallo se dice sin el valor."""
+    from ...conectores import operaciones as _op_
+    c = _conector()
+    try:
+        r = getattr(c, accion)(c.lugar(ct), *args, clave.encode())
+    except _op_.ErrorOrden as e:
+        print(f"  {ROJO}{accion} en {ct}: {e}{FIN}")
+        return False
+    return True if r is None else bool(r)
 
 
 def mysql_cambiar(ct, rol, host, clave) -> bool:
-    """SET PASSWORD en MariaDB/MySQL.
-
-    Mismo cuidado que con PostgreSQL: la contrasena va dentro del script que
-    viaja por stdin, nunca por argv. Y el testigo del exito NO es un echo: se
-    comprueba que el hash guardado en mysql.user CAMBIE. Un echo miente si la
-    orden no llega, y con el servicio de fotos mintio seis veces seguidas."""
-    script = (
-        "set -e\nexport LC_ALL=C\n"
-        f"H() {{ mysql -N -B -e \"select authentication_string from mysql.user "
-        f"where user='{rol}' and host='{host}'\" 2>/dev/null | tail -1; }}\n"
-        "ANTES=$(H)\n"
-        f"mysql -e \"ALTER USER '{rol}'@'{host}' IDENTIFIED BY '{clave}'\" 2>&1\n"
-        "mysql -e 'FLUSH PRIVILEGES' 2>&1\n"
-        "DESPUES=$(H)\n"
-        "[ \"$ANTES\" != \"$DESPUES\" ] && echo CAMBIADO || echo 'ERROR: el hash no cambio'\n")
-    r = remoto(ct, script)
-    if "CAMBIADO" not in r.stdout:
-        print(f"  {ROJO}ALTER USER falló: {(r.stdout + r.stderr).strip()[:250]}{FIN}")
-        return False
-    return True
+    """ALTER USER en MariaDB/MySQL. El testigo del éxito es que el hash de mysql.user CAMBIE: un eco miente si la
+    orden no llega (con el servicio de fotos mintió seis veces seguidas)."""
+    return _op("mysql_usuario", ct, rol, host, clave=clave)
 
 
 def mysql_comprobar(ct, rol, base, clave) -> bool:
-    """Conecta de verdad. Se busca una linea que sea EXACTAMENTE 42, no que
-    la contenga: un mensaje de error con un 42 dentro pasaria."""
-    script = ("export LC_ALL=C\n"
-              f"mysql -u {rol} -p'{clave}' -N -B -e 'select 42' {base} 2>&1 | tail -2\n")
-    r = remoto(ct, script)
-    return any(l.strip() == "42" for l in (r.stdout + r.stderr).splitlines())
+    """Conecta de verdad: una línea que sea EXACTAMENTE 42."""
+    return _op("mysql_probar", ct, base, rol, clave=clave)
 
 
 def leer_vault() -> dict:
@@ -169,64 +165,14 @@ def escribir_vault(claves: dict) -> bool:
 
 
 def alterar_rol(rol: str, clave: str, ct_bd=None, contenedor=None) -> bool:
-    """La contraseña va por stdin dentro del script, jamás en la línea de órdenes."""
-    if contenedor:
-        # PostgreSQL dentro de un contenedor Docker (el de fotos), no nativo.
-        # SIN `docker exec -i`: el script viaja por stdin hacia `sh -s` y un
-        # -i se comeria lo que quede de el. El SQL se deja en un fichero
-        # temporal con umask 077 y se ejecuta con -f, asi la contrasena
-        # tampoco pasa por argv, donde la veria cualquiera con `ps`.
-        script = (
-            "set -e\n"
-            "export LC_ALL=C LANG=C\n"
-            # -i AQUI SI: el heredoc conecta su contenido al stdin de ESTE
-            # comando, no al del script. Sin -i, docker no reenvia nada, el
-            # `cat` escribe un fichero VACIO, psql sale con 0 sobre un fichero
-            # vacio y el `echo ALTERADO` de abajo miente. Asi paso cuatro veces
-            # con el de fotos: el ALTER no cambiaba nada y decia que si.
-            f"docker exec -i {contenedor} sh -c 'umask 077; cat > /tmp/.r.sql' <<'SQL'\n"
-            f"ALTER ROLE {rol} WITH PASSWORD '{clave}';\n"
-            "SQL\n"
-            f"H() {{ docker exec {contenedor} psql -U postgres -tAc \"select md5(rolpassword) from pg_authid where rolname='{rol}'\" 2>/dev/null | tail -1; }}\n"
-            "ANTES=$(H)\n"
-            f"docker exec {contenedor} psql -U postgres -q -v ON_ERROR_STOP=1 -f /tmp/.r.sql\n"
-            f"docker exec {contenedor} rm -f /tmp/.r.sql\n"
-            "DESPUES=$(H)\n"
-            # El unico testigo que vale: el hash guardado tiene que CAMBIAR.
-            "[ \"$ANTES\" != \"$DESPUES\" ] && echo ALTERADO || echo 'ERROR: el hash no cambio'\n")
-    else:
-        script = (
-            "set -e\n"
-            "export LC_ALL=C LANG=C\n"
-            f"su - postgres -c \"psql -q -v ON_ERROR_STOP=1 -f -\" <<'SQL'\n"
-            f"ALTER ROLE {rol} WITH PASSWORD '{clave}';\n"
-            "SQL\n"
-            "echo ALTERADO\n")
-    r = remoto(ct_bd or ct_pg(), script)
-    if "ALTERADO" not in r.stdout:
-        print(f"  {ROJO}ALTER ROLE falló: {(r.stdout + r.stderr).strip()[:300]}{FIN}")
-        return False
-    return True
+    """ALTER ROLE, nativo o dentro de un contenedor Docker (`contenedor`). La contraseña va por stdin y el único
+    testigo que vale es que el hash guardado CAMBIE (con el de fotos, un ALTER que no llegaba decía que sí)."""
+    return _op("postgres_rol", ct_bd or ct_pg(), contenedor, rol, clave=clave)
 
 
 def comprobar_conexion(rol: str, base: str, clave: str, ct_bd=None, contenedor=None) -> bool:
-    """Conecta de verdad con la contraseña. Es la prueba, no el healthcheck.
-
-    LC_ALL=C no es decorativo: sin él, perl escupe cuatro líneas de aviso de
-    locale que se mezclan con la salida de psql. La primera version miraba solo
-    la primera línea y daba por fallida una conexión que funcionaba.
-    Y se busca una línea que sea EXACTAMENTE '1', no que la contenga: un
-    mensaje de error con un 1 dentro pasaría."""
-    if contenedor:
-        script = ("export LC_ALL=C LANG=C\n"
-                  f"docker exec -e PGPASSWORD='{clave}' {contenedor} "
-                  f"psql -h 127.0.0.1 -U {rol} -d {base} -tAc 'select 1' 2>&1\n")
-    else:
-        script = ("export LC_ALL=C LANG=C\n"
-                  f"PGPASSWORD='{clave}' psql -h 127.0.0.1 -U {rol} -d {base} "
-                  "-tAc 'select 1' 2>&1\n")
-    r = remoto(ct_bd or ct_pg(), script)
-    return any(l.strip() == "1" for l in (r.stdout + r.stderr).splitlines())
+    """Conecta de verdad con la contraseña: es la prueba, no el healthcheck. Una línea que sea EXACTAMENTE «1»."""
+    return _op("postgres_probar", ct_bd or ct_pg(), contenedor, base, rol, clave=clave)
 
 
 def propagar_formatos(clave_vault: str, nueva: str) -> list:

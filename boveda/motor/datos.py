@@ -58,6 +58,8 @@ DISPOSICION = {
 }
 CONFIG = "boveda.yaml"
 GUEST_OK = re.compile(r"^[0-9]{1,9}\Z")
+# 0.7.2: dónde vive una base (`bases_de_datos`): un CT o un destino con nombre.
+DONDE_BD = re.compile(r"^([0-9]{1,9}|[a-z][a-z0-9.-]{0,62})\Z")
 # Un destino de ssh: [usuario@]máquina. Ni espacios ni un guion delante (ssh lo leería como opción).
 SSH_OK = re.compile(r"^(?:[a-z_][a-z0-9_.-]{0,31}@)?[A-Za-z0-9][A-Za-z0-9.-]{0,252}\Z")
 LOCAL = "local"
@@ -157,8 +159,8 @@ def _bases(crudo) -> Bases:
         if not isinstance(rol, str) or not IDENT_BD.match(rol) or not isinstance(d, dict) or \
                 set(d) - {"clave", "ct", "base", "ct_bd", "contenedor", "rol"}:
             raise ErrorDatos(f"{donde}: rol en minúsculas y {{clave, ct, base[, ct_bd, contenedor, rol]}}")
-        spec = (campo(donde, d, "clave", CLAVE_VAULT), campo(donde, d, "ct", GUEST_OK), campo(donde, d, "base", IDENT_BD))
-        extra = (campo(donde, d, "ct_bd", GUEST_OK, False), campo(donde, d, "contenedor", CONTENEDOR, False),
+        spec = (campo(donde, d, "clave", CLAVE_VAULT), campo(donde, d, "ct", DONDE_BD), campo(donde, d, "base", IDENT_BD))
+        extra = (campo(donde, d, "ct_bd", DONDE_BD, False), campo(donde, d, "contenedor", CONTENEDOR, False),
                  campo(donde, d, "rol", IDENT_BD, False))
         pg[rol] = spec + extra if any(extra) else spec
     my = {}
@@ -167,10 +169,12 @@ def _bases(crudo) -> Bases:
         if not isinstance(rol, str) or not IDENT_BD.match(rol) or not isinstance(d, dict) or \
                 set(d) - {"clave", "ct", "base", "host"}:
             raise ErrorDatos(f"{donde}: rol en minúsculas y {{clave, ct, base, host}}")
-        my[rol] = (campo(donde, d, "clave", CLAVE_VAULT), campo(donde, d, "ct", GUEST_OK), campo(donde, d, "base", IDENT_BD),
+        my[rol] = (campo(donde, d, "clave", CLAVE_VAULT), campo(donde, d, "ct", DONDE_BD), campo(donde, d, "base", IDENT_BD),
                    campo(donde, d, "host", NODO_OK, False) or "localhost")
     ct = crudo.get("postgres_ct")
-    return Bases(postgres_ct=_guest(ct, "bases_de_datos.postgres_ct") if ct is not None else None, postgres=pg, mysql=my)
+    if ct is not None and not DONDE_BD.match(str(ct)):
+        raise ErrorDatos(f"bases_de_datos.postgres_ct: guest o destino inválido {ct!r}")
+    return Bases(postgres_ct=str(ct) if ct is not None else None, postgres=pg, mysql=my)
 
 
 def _relativa(nombre: str, valor) -> str:

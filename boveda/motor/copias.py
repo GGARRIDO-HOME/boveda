@@ -211,7 +211,13 @@ def buscar_por_orden(t, secretos: dict, solo: set | None = None) -> tuple:
 
     if not huellas:
         return hallazgos, sin_mirar
-    for n in sorted(t.conexiones):
+    # 0.7.2: un destino (con receptor o libre) no tiene guests ni «ficheros del nodo»: se mira la propia máquina, y la
+    # etiqueta es su nombre, el mismo que lleva `ct:` en el mapa (así `declarados` la reconoce).
+    destinos = set(getattr(t, "maquinas", ())) | set(getattr(getattr(t, "libres", None), "conexiones", None) or ())
+    for n in sorted(destinos):
+        if not solo or n in solo:
+            mirar(t.lugar(n), n)
+    for n in sorted(set(t.conexiones) - destinos):
         mirar(t.lugar_nodo(n), f"{n} (ficheros del nodo)")
         try:
             guests = t.inventario(n)
@@ -264,7 +270,7 @@ def main(argv=None) -> int:
     mapa = yaml.safe_load(d.mapa.read_text())
 
     print(f"\n{'═'*72}\n  Copias no declaradas de secretos del vault\n{'═'*72}")
-    print(f"  {len(secretos)} secretos · buscando en 3 nodos y sus contenedores\n")
+    print(f"  {len(secretos)} secretos · buscando en las máquinas y sus contenedores\n")
 
     t = _transporte_orden()
     if t is not None:

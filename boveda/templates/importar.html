@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Importar {{ ruta }}{% endblock %}
+{% block contenido %}
+<h1>Importar <code>{{ ruta }}</code> de {{ m.texto }}{{ ayuda("importar.que_es") }}</h1>
+<p>La bóveda lleva este fichero a partir de ahora. Lo que marques como <strong>secreto</strong> se guarda cifrado (sin
+  que nadie lo vea) y en el fichero queda su referencia; lo demás es <strong>configuración</strong> y se queda tal cual
+  en la plantilla, en claro. No se escribe nada en la máquina: al terminar verás lo que escribiría una entrega.</p>
+<form method="post" action="{{ url_for('importar_env_post', destino=m.clave) }}" data-confirmar="¿Importar {{ ruta }}?">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ruta" value="{{ ruta }}">
+  <h2>1. El servicio</h2>
+  <label for="servicio">Nombre del servicio{{ ayuda("importar.servicio") }}</label>
+  <input id="servicio" type="text" name="servicio" value="{{ svc }}" required pattern="[a-z0-9][a-z0-9-]*" maxlength="64">
+  <label for="reinicio">Qué reiniciar después de escribir el .env{{ ayuda("nuevo_programa.reinicio") }}</label>
+  <select id="reinicio" name="reinicio" required>
+    <option value="" selected disabled>— elige una opción —</option>
+    <option value="compose">docker compose de la carpeta del .env</option>
+    <option value="systemd">un servicio de systemd</option>
+    <option value="ninguno">Nada (lo reinicio yo)</option>
+  </select>
+  <label for="unidad">Nombre del servicio de systemd o de compose (vacío: el del programa){{ ayuda("nuevo_programa.unidad") }}</label>
+  <input id="unidad" type="text" name="unidad">
+
+  <h2>2. Sus variables</h2>
+  {% if not variables %}<p class="suave">El fichero no tiene ninguna variable <code>NOMBRE=valor</code>.</p>{% else %}
+  <p class="suave">Las que parecen secretos vienen marcadas: revísalo. Una contraseña marcada como configuración quedaría
+    en claro en la plantilla.</p>
+  <div class="tabla"><table><caption class="solo-lector">Variables de {{ ruta }}</caption>
+  <thead><tr><th scope="col">Variable</th><th scope="col">Qué es</th><th scope="col">Nombre del secreto</th><th scope="col">Rotación{{ ayuda("importar.rotacion") }}</th></tr></thead>
+  <tbody>
+  {% for v in variables %}<tr><td><code>{{ v.nombre }}</code></td>
+    {% if v.gestionable %}
+    <td><select name="accion_{{ v.nombre }}" aria-label="qué es {{ v.nombre }}">
+        <option value="secreto"{{ ' selected' if v.secreta }}>secreto</option>
+        <option value="configuracion"{{ ' selected' if not v.secreta }}>configuración</option></select></td>
+    <td><input type="text" name="nombre_{{ v.nombre }}" value="{{ v.propuesto }}" pattern="[a-z0-9_]+" aria-label="secreto de {{ v.nombre }}"></td>
+    <td><select name="modo_{{ v.nombre }}" aria-label="rotación de {{ v.nombre }}">{% for x in modos %}<option{{ ' selected' if x == 'externa' }}>{{ x }}</option>{% endfor %}</select></td>
+    {% else %}<td colspan="3"><span class="suave">configuración: {{ v.motivo }}</span></td>{% endif %}</tr>
+  {% endfor %}
+  </tbody></table></div>{% endif %}
+  <button type="submit">Importar</button>
+</form>
+{% endblock %}

@@ -46,12 +46,14 @@ def test_buscar_ficheros_y_crear_el_programa(tmp_path, estado, doble, reloj, des
     nav = _conectado(tmp_path, estado, doble, reloj)
     nav.post("/nodos/nodo5/inventario", {})
     html = nav.get("/maquinas/205").get_data(as_text=True)
-    assert "Buscar ficheros con secretos" in html and "Ver qué se entregaría</button>" not in html
+    assert "Explorar</button>" in html and "Ver qué se entregaría</button>" not in html
     r = nav.post("/maquinas/205/buscar", {})
     html = r.get_data(as_text=True)
-    assert r.status_code == 200 and ("nodo", "buscar", "nodo5", "205") in doble.llamadas
+    # 0.7.2: «Buscar» es «Explorar»: también los servicios y los nombres de las variables de cada .env.
+    assert r.status_code == 200 and ("nodo", "explorar", "nodo5", "205") in doble.llamadas
     assert "/opt/vacio/.env" in html and "ningún valor" in html
-    assert "/programas/nuevo?ct=205&amp;ruta=/opt/vacio/.env" in html
+    assert "/maquinas/205/importar?ruta=/opt/vacio/.env" in html
+    assert "/programas/nuevo?ct=205&amp;ruta=/opt/vacio/docker-compose.yml" in html
     nuevo = nav.get("/programas/nuevo?ct=205&ruta=/opt/vacio/.env").get_data(as_text=True)
     assert 'value="/opt/vacio/.env"' in nuevo
     assert 'value="/opt/x;rm"' not in nav.get("/programas/nuevo?ruta=/opt/x;rm").get_data(as_text=True)
@@ -72,7 +74,8 @@ def test_sin_desbloquear_no_se_busca(tmp_path, estado, doble, reloj, desbloqueo_
     nav = Navegador(create_app(hacer_config(estado), motor=doble, reloj=reloj))
     nav.get("/salud")
     r = nav.post("/maquinas/201/buscar", {})
-    assert r.status_code in (302, 403) and not [x for x in doble.llamadas if x[:2] == ("nodo", "buscar")]
+    assert r.status_code in (302, 403) and not [x for x in doble.llamadas if x[:2] in (("nodo", "buscar"),
+                                                                                         ("nodo", "explorar"))]
 
 
 def test_el_inventario_guardado_se_limpia(tmp_path):
