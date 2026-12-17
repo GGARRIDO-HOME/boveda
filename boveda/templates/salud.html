@@ -13,9 +13,11 @@
 {% set distintos = (deriva or []) | rejectattr("veredicto", "in", ["IDENTICO", "EQUIVALENTE"]) | rejectattr("entregado") | list %}
 {% if distintos %}{% set _ = fallos.append(distintos|length ~ " programa(s) con cambios sin entregar") %}{% endif %}
 {% if ocupado %}{% set _ = fallos.append("Hay una operación en curso: " ~ ocupado) %}{% endif %}
+{% if n_sobrantes %}{% set _ = fallos.append(n_sobrantes ~ " valor(es) del vault sin secreto en el mapa") %}{% endif %}
 <div class="caja resumen" role="status">
   {% if fallos %}<p class="mal"><strong>{{ fallos|length }} cosa(s) que revisar:</strong> {{ fallos|join(" · ") }}.</p>
   {% else %}<p class="ok"><strong>Todo en orden.</strong></p>{% endif %}
+  {% if n_sobrantes %}<p id="sobrantes"><a href="{{ url_for('vault_sobrantes') }}">Ver los valores sin secreto en el mapa</a></p>{% endif %}
   <form method="post" action="{{ url_for('verificar') }}" class="acciones">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <button type="submit">Comprobar los destinos ahora</button>{{ ayuda("salud.verificar") }}

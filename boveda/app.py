@@ -494,6 +494,48 @@ def secretos(mapa=None) -> list:
     return sorted(out, key=lambda x: x["nombre"])
 
 
+def clave_en_vault(nombre: str, seccion: str) -> str:
+    """Cómo se llama un secreto dentro del fichero SOPS: la misma regla que `motor.paquete.clave_vault` (la prueba
+    test_082_sobrantes lo comprueba). Aquí sin importar el motor."""
+    return nombre.upper() if seccion == "services" else nombre.lower()
+
+
+def sobrantes(mapa=None) -> list:
+    """0.8.2: las claves del vault sin secreto en el mapa. Quedan así cuando se quita una entrada del mapa a mano o en
+    un PR (la web, al retirar, quita las dos cosas). Solo nombres: nada se descifra. `igual_a` son los secretos del
+    mapa con la misma huella, es decir, con el mismo valor: quitar una copia así no pierde nada. Solo las de
+    `services` se pueden quitar desde aquí: las de infrastructure piden la clave «infra», que la bóveda no tiene."""
+    mapa = mapa if mapa is not None else motor().mapa()
+    vault = motor().claves_en_vault()
+    huellas = (motor().huellas() or {}).get("secretos") or {}
+
+    def huella(clave):
+        h = huellas.get(clave)
+        return h.get("huella") if isinstance(h, dict) else None
+
+    out = []
+    for seccion in S.SECCIONES:
+        del_mapa = {clave_en_vault(str(n), seccion): str(n) for n in (mapa.get(seccion) or {})}
+        for clave in sorted(vault.get(seccion, ())):
+            if clave in del_mapa:
+                continue
+            h = huella(clave)
+            nombre = str(clave).lower()
+            out.append({"clave": clave, "seccion": seccion, "nombre": nombre,
+                        "igual_a": sorted(n for c, n in del_mapa.items() if h and huella(c) == h),
+                        "se_quita": seccion == "services" and bool(S.NOMBRE_OK.fullmatch(nombre))})
+    return out
+
+
+def buscar_sobrante(nombre: str) -> dict:
+    if not S.NOMBRE_OK.fullmatch(nombre or ""):
+        abort(404)
+    for s in sobrantes():
+        if s["nombre"] == nombre and s["se_quita"]:
+            return s
+    abort(404)
+
+
 def buscar_secreto(nombre: str):
     if not S.NOMBRE_OK.match(nombre or ""):
         abort(404)
@@ -1559,8 +1601,12 @@ def _registrar(app: Flask) -> None:
             for b in d.get("bloques", []):
                 deriva.append({"ct": ct, "cuando": d.get("cuando"), "entregado": d.get("entregado"), **b})
         parche = m.diff_motor() if not e.anclado else ""
+        try:
+            n_sobrantes = len(sobrantes())
+        except Exception:                               # noqa: BLE001 - un mapa roto no tumba Diagnóstico
+            n_sobrantes = 0
         return render_template("salud.html", motor=e, parche=parche, huellas=huellas, coherencia=coherencia,
-                               estado=estado,
+                               estado=estado, n_sobrantes=n_sobrantes,
                                deriva=deriva, abiertas=ext("diario").abiertas(), ocupado=m.ocupado(),
                                verificacion=ext("verificacion").get("todo"))
 
@@ -2580,6 +2626,46 @@ def _registrar(app: Flask) -> None:
         return render_template("resultado.html", titulo=f"Retirado {nombre}", ok=True, avisos=avisos, revocar=True,
                                s=f, texto="Quitado del vault y del mapa. Borrar NO revoca: revócalo en el proveedor.",
                                volver=url_for("lista_secretos"))
+
+    # ── 0.8.2: valores del vault sin secreto en el mapa ─────────────────────
+    @app.get("/vault/sobrantes")
+    def vault_sobrantes():
+        return render_template("sobrantes.html", sobrantes=sobrantes())
+
+    @app.post("/vault/sobrantes/<nombre>/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def sobrante_ensayo(nombre):
+        s = buscar_sobrante(nombre)
+        p = nuevo_pendiente("quitar-sobrante", {"nombre": nombre, "clave": s["clave"]})
+        return render_template("sobrantes.html", sobrantes=sobrantes(), elegido=s, pendiente=p.id)
+
+    @app.post("/vault/sobrantes/<nombre>/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def sobrante_aplicar(nombre):
+        s = buscar_sobrante(nombre)
+        p = tomar_pendiente("quitar-sobrante")
+        if p.datos["nombre"] != nombre:
+            raise Conflicto("El ensayo confirmado ya no vale. Vuelve a ensayar.")
+        avisos = []
+        with motor().escritor(f"web quitar del vault {s['clave']} ({por()})"):
+            exigir_mismo_estado(p)
+            op = ext("diario").abrir("quitar-del-vault", nombre, [], por())
+            r = motor().quitar_del_vault(nombre, "services", g.sesion.clave())
+            if not r.ok:
+                ext("diario").cerrar(op, "fallo-vault")
+                raise Conflicto(f"No se pudo quitar del vault: {r.texto[:300]}")
+            ext("diario").paso(op, "vault", "quitado")
+            aviso = regenerar_huellas()
+            avisos += [aviso] if aviso else []
+            ext("diario").cerrar(op, "completada")
+        auditar("quitar-sobrante", secreto=nombre)
+        texto = (f"Quitado {s['clave']} del vault. Falta «Guardar» (commit). "
+                 + (f"Tenía el mismo valor que {', '.join(s['igual_a'])}: no se ha perdido nada."
+                    if s["igual_a"] else "Borrar NO revoca: si ese valor se usa en algún sitio, revócalo allí."))
+        return render_template("resultado.html", titulo=f"Quitado {s['clave']}", ok=True, avisos=avisos,
+                               texto=texto, volver=url_for("vault_sobrantes"))
 
     # ── Revelar ──────────────────────────────────────────────────────────────
     # ── Cambiar el valor (0.4): el CRUD de un secreto que ya existe ─────────

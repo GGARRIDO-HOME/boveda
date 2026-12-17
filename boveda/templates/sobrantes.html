@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titulo %}Valores sin secreto en el mapa{% endblock %}
+{% block contenido %}
+<h1>Valores sin secreto en el mapa</h1>
+<p class="suave">Claves que están en el vault pero no en el mapa: ningún servicio las recibe y la bóveda no las rota.
+Quedan así cuando una entrada del mapa se quita a mano o en un cambio del repo de datos. Solo se enseñan los
+nombres: no se descifra nada.</p>
+
+{% if elegido %}
+<section class="caja" id="ensayo">
+  <h2>Simulación: quitar {{ elegido.clave }}</h2>
+  <ul>
+    <li>Se quita <code>{{ elegido.clave }}</code> del vault ({{ elegido.seccion }}).</li>
+    <li>Se regeneran las huellas. El mapa no cambia: esta clave no está en él.</li>
+    <li>Después hace falta «Guardar» (commit), como con cualquier otro cambio.</li>
+  </ul>
+  {% if elegido.igual_a %}
+  <p class="ok">Tiene el mismo valor que {% for n in elegido.igual_a %}<a href="{{ url_for('ver_secreto', nombre=n) }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}:
+    quitarla no pierde nada.</p>
+  {% else %}
+  <div class="aviso grave">No hay ningún secreto del mapa con este valor: al quitarlo, la bóveda deja de tenerlo.
+    Borrar no revoca: si se usa en algún sitio, revócalo allí. Si lo necesitas, dalo de alta en el mapa en vez de
+    quitarlo.</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('sobrante_aplicar', nombre=elegido.nombre) }}" data-confirmar="¿Quitar {{ elegido.clave }} del vault?">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+    <button type="submit" class="peligro">Quitar del vault</button>
+    <a class="boton secundario" href="{{ url_for('vault_sobrantes') }}">Cancelar</a>
+  </form>
+</section>
+{% endif %}
+
+{% if sobrantes %}
+<div class="tabla"><table id="tabla-sobrantes"><caption class="solo-lector">Valores del vault sin secreto en el mapa</caption>
+<thead><tr><th scope="col">Clave</th><th scope="col">Sección</th><th scope="col">Mismo valor que</th><th scope="col"><span class="solo-lector">Acción</span></th></tr></thead>
+<tbody>
+{% for s in sobrantes %}
+<tr><td><code>{{ s.clave }}</code></td><td>{{ s.seccion }}</td>
+  <td>{% if s.igual_a %}{% for n in s.igual_a %}<a href="{{ url_for('ver_secreto', nombre=n) }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}{% else %}<span class="suave">ninguno</span>{% endif %}</td>
+  <td>{% if s.se_quita %}
+    <form method="post" action="{{ url_for('sobrante_ensayo', nombre=s.nombre) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Simular quitarla</button>
+    </form>
+  {% else %}<span class="suave">desde la consola: es de infrastructure</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}
+<p class="ok">Ninguno: cada clave del vault tiene su secreto en el mapa.</p>
+{% endif %}
+<p><a href="{{ url_for('salud') }}">Volver a Diagnóstico</a></p>
+{% endblock %}

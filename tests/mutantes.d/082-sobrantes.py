@@ -1,0 +1,53 @@
+# Mutantes de la 0.8.2: los valores del vault sin secreto en el mapa (boveda/app.py `sobrantes`, sus rutas y
+# templates/sobrantes.html). Misma forma que tests/mutantes.py.
+T = "tests/test_082_sobrantes.py::"
+AP = "boveda/app.py"
+SO = "boveda/templates/sobrantes.html"
+SA = "boveda/templates/salud.html"
+
+MUTANTES = [
+    ("082: los secretos del mapa salen como sobrantes", AP,
+     "            if clave in del_mapa:\n                continue\n            h = huella(clave)",
+     "            h = huella(clave)",
+     f"{T}test_lista_las_claves_sin_secreto_y_dice_cual_es_copia"),
+    ("082: «mismo valor» sin mirar la huella", AP,
+     '"igual_a": sorted(n for c, n in del_mapa.items() if h and huella(c) == h),',
+     '"igual_a": sorted(n for c, n in del_mapa.items()),',
+     f"{T}test_lista_las_claves_sin_secreto_y_dice_cual_es_copia"),
+    ("082: las de infrastructure se quitan desde la web", AP,
+     '"se_quita": seccion == "services" and bool(S.NOMBRE_OK.fullmatch(nombre))})',
+     '"se_quita": bool(S.NOMBRE_OK.fullmatch(nombre))})',
+     f"{T}test_las_de_infrastructure_no_se_quitan_desde_la_web"),
+    ("082: se busca cualquier sobrante, se pueda quitar o no", AP,
+     '        if s["nombre"] == nombre and s["se_quita"]:', '        if s["nombre"] == nombre:',
+     f"{T}test_las_de_infrastructure_no_se_quitan_desde_la_web"),
+    ("082: simular sin desbloquear", AP,
+     '    @app.post("/vault/sobrantes/<nombre>/ensayo")\n    @requiere_desbloqueo\n',
+     '    @app.post("/vault/sobrantes/<nombre>/ensayo")\n',
+     f"{T}test_quitar_pide_simular_y_desbloqueo"),
+    ("082: el ensayo de una clave quita otra", AP,
+     '        if p.datos["nombre"] != nombre:\n            raise Conflicto("El ensayo confirmado ya no vale. Vuelve a ensayar.")\n        avisos = []\n        with motor().escritor(f"web quitar del vault',
+     '        avisos = []\n        with motor().escritor(f"web quitar del vault',
+     f"{T}test_el_ensayo_no_vale_para_otra_clave"),
+    ("082: se quita aunque el vault haya cambiado", AP,
+     '            exigir_mismo_estado(p)\n            op = ext("diario").abrir("quitar-del-vault"',
+     '            op = ext("diario").abrir("quitar-del-vault"',
+     f"{T}test_si_el_vault_cambia_entre_simular_y_quitar_se_para"),
+    ("082: un fallo de sops se da por hecho", AP,
+     '            r = motor().quitar_del_vault(nombre, "services", g.sesion.clave())\n            if not r.ok:',
+     '            r = motor().quitar_del_vault(nombre, "services", g.sesion.clave())\n            if False:',
+     f"{T}test_si_el_motor_falla_no_se_da_por_hecho"),
+    ("082: sin regenerar las huellas", AP,
+     '            ext("diario").paso(op, "vault", "quitado")\n            aviso = regenerar_huellas()\n            avisos += [aviso] if aviso else []\n            ext("diario").cerrar(op, "completada")\n        auditar("quitar-sobrante"',
+     '            ext("diario").paso(op, "vault", "quitado")\n            aviso = ""\n            avisos += [aviso] if aviso else []\n            ext("diario").cerrar(op, "completada")\n        auditar("quitar-sobrante"',
+     f"{T}test_quitar_una_copia"),
+    ("082: sin auditoría", AP,
+     '        auditar("quitar-sobrante", secreto=nombre)', "        pass",
+     f"{T}test_queda_en_el_diario_y_en_la_auditoria"),
+    ("082: Diagnóstico no las cuenta", SA,
+     '{% if n_sobrantes %}{% set _ = fallos.append(', '{% if False %}{% set _ = fallos.append(',
+     f"{T}test_diagnostico_las_cuenta_y_enlaza"),
+    ("082: sin copia también dice que no se pierde nada", SO,
+     "  {% if elegido.igual_a %}\n  <p class=\"ok\">", "  {% if True %}\n  <p class=\"ok\">",
+     f"{T}test_sin_copia_avisa_antes_de_quitar"),
+]

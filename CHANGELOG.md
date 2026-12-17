@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.8.2
+Seguridad: no
+
+- **Valores sin secreto en el mapa** (`/vault/sobrantes`, enlazada desde Diagnóstico): las claves que siguen en el
+  vault cuando su entrada del mapa se quitó a mano o en un cambio del repo de datos. Solo nombres, sin descifrar
+  nada. Dice si el valor es igual al de un secreto del mapa (por la huella), y deja quitar del vault las de
+  `services`, con simulación, confirmación, diario y auditoría, como «Retirar». Las de infrastructure no, porque
+  piden la clave «infra». Salió con `PANEL_HEALTHCHECKS_CLAVE`, que era una copia de `healthchecks_api_key` y no
+  se podía quitar desde la bóveda.
+
 ## 0.8.1
 Seguridad: no
 
