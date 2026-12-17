@@ -106,8 +106,8 @@ def validar(crudo) -> Destino:
     dueno = crudo.get("dueno") or None
     if dueno is not None and (not isinstance(dueno, str) or not _registro.DUENO_OK.match(dueno)):
         raise Rechazado("dueno: un usuario de sistema (minúsculas, cifras, _ y -)")
-    if dueno and formato not in ("fichero", "pem"):
-        raise Rechazado("dueno solo vale en un fichero entero (formato fichero o pem)")
+    if dueno and formato not in _registro.FICHERO_ENTERO:
+        raise Rechazado("dueno solo vale en un fichero entero (formato fichero, pem o clave_ssh)")
 
     if formato is None:
         # Una línea de .env: la ruta sale del despliegue del servicio, no del destino.
@@ -132,14 +132,17 @@ def validar(crudo) -> Destino:
         if not fichero:
             raise Rechazado(f"el formato {formato} necesita fichero (o nombre de la base en postgres_fila)")
         ruta = str(fichero)
-        if formato in ("env_ml", "yaml", "yaml_lista", "php", "postgres_fila") and not nombre:
+        if formato in ("env_ml", "yaml", "yaml_lista", "php", "postgres_fila", "wireguard_par") and not nombre:
             raise Rechazado(f"el formato {formato} necesita clave")
-        if formato in ("fichero", "pem", "postfix_sasl") and nombre:
-            raise Rechazado(f"el formato {formato} no lleva clave: escribe el fichero entero")
+        if formato in ("fichero", "pem", "postfix_sasl", "clave_ssh", "wireguard", "authorized_keys") and nombre:
+            raise Rechazado(f"el formato {formato} no lleva clave")
+        if formato == "authorized_keys" and dentro:
+            raise Rechazado("authorized_keys no va dentro de un contenedor")
         if formato == "postgres_fila" and not FORMULA_POSTGRES.match(nombre):
             raise Rechazado("postgres_fila: la clave tiene que ser tabla.columna:id=N")
 
-    malo = entrada_valida(ruta, nombre, dentro, seccion, "postgres_fila" if formato == "postgres_fila" else None)
+    malo = entrada_valida(ruta, nombre, dentro, seccion,
+                          formato if formato in ("postgres_fila", "authorized_keys") else None)
     if malo:
         raise Rechazado(f"{malo}: caracteres no permitidos")
     return Destino(ct=ct, formato=formato, ruta=ruta, nombre=nombre, seccion=seccion, dentro=dentro,
@@ -181,7 +184,13 @@ def interpretar(d: Destino, lectura: dict) -> dict:
         return no(f"{d.nombre} aparece {lectura.get('FILAS', '?')} veces en {d.ruta} (se esperaba 1)")
 
     nombre = d.nombre or ""
-    if d.formato in ("fichero", "pem"):
+    if d.formato == "authorized_keys":
+        n = lectura.get("FILAS", 0)
+        base.update(ok=True, accion="autorizar", filas=n)
+        base["texto"] = (f"authorized_keys de {d.ruta}: la bóveda tiene {n} línea(s) suya(s); se pone la de este "
+                         "secreto y no se toca nada más.")
+        return base
+    if d.formato in ("fichero", "pem", "clave_ssh"):
         base["formato"] = d.formato
         if lectura.get("EXISTE") == 0:
             base.update(ok=True, accion="crear", texto=f"{d.ruta} no existe: se crea entero.")
@@ -228,6 +237,16 @@ def _lectura(d: Destino, conector) -> dict:
         lugar = conector.lugar_maquina(str(d.ct))
     else:
         lugar = conector.lugar(d.ct)
+    if d.formato == "authorized_keys":
+        # 0.7.3: no se lee el fichero (la receptora no deja leer un `.ssh`): solo cuántas líneas de la bóveda tiene.
+        try:
+            return {"ESTADO": "ok", "FILAS": len(conector.autorizadas(lugar, d.ruta))}
+        except _op.ErrorConexion:
+            raise
+        except _op.NoExiste:
+            return {"ESTADO": "no_existe"}
+        except _op.ErrorOrden:
+            return {"ESTADO": "error_guest"}
     if d.formato == "postgres_fila":
         tabla, _, cond = d.nombre.partition(":")
         rel, _, col = tabla.rpartition(".")
@@ -245,13 +264,13 @@ def _lectura(d: Destino, conector) -> dict:
         contenido = conector.leer(lugar, d.ruta, d.dentro or None)
     except _op.NoExiste:
         # Un fichero entero se crea si no existe; los demás formatos necesitan que exista.
-        return {"ESTADO": "ok" if d.formato in ("fichero", "pem") else "no_existe", "EXISTE": 0}
+        return {"ESTADO": "ok" if d.formato in ("fichero", "pem", "clave_ssh") else "no_existe", "EXISTE": 0}
     except _op.ErrorConexion:
         raise
     except _op.ErrorOrden:
         return {"ESTADO": "error_guest"}
     salida = {"EXISTE": 1, "ESTADO": "ok"}
-    if d.formato in ("fichero", "pem"):
+    if d.formato in ("fichero", "pem", "clave_ssh"):
         salida["LONGITUD"] = len(contenido)
         return salida
     # Un .env con variable suelta (sin formato) sigue la regla de env_linea: una línea CLAVE=, única.

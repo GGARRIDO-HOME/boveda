@@ -634,6 +634,92 @@ def _ficheros_por_orden(guest, entradas) -> str:
     return "".join(partes)
 
 
+FORMATOS_DE_CLAVE = ("wireguard", "wireguard_par", "authorized_keys")
+
+
+def autorizadas_de(guest, usuario: str):
+    """Las líneas «tipo blob boveda:x» de authorized_keys de `usuario` en `guest`, o None si no contesta."""
+    from ...conectores import operaciones as _op
+    from ...conectores import orden_forzada as of
+    po = por_orden(guest)
+    if po:
+        t, lugar = po
+        if not str(guest).isdigit():
+            lugar = t.lugar_maquina(str(guest))
+        try:
+            return t.autorizadas(lugar, usuario)
+        except _op.NoExiste:
+            return []
+        except _op.ErrorOrden:
+            return None
+    salida = remoto_guest_o_nodo(guest, f"sh -c {comillas(of.GUION_AUTORIZAR)} _ {comillas(usuario)} - leer\n")
+    return None if salida is None else [l for l in salida.splitlines() if l.strip()]
+
+
+def leer_fichero_de(guest, ruta: str):
+    """El texto de un fichero del guest (por las operaciones o por el camino de siempre), o None si no está."""
+    if por_orden(guest):
+        return leer_por_orden(guest, ruta)
+    salida = remoto_guest_o_nodo(guest, f"cat {comillas(ruta)} 2>/dev/null || echo '##NOEXISTE'\n")
+    if not salida or salida.strip() == "##NOEXISTE":
+        return None
+    return salida
+
+
+def comprobar_claves(entradas, vault, solo=None) -> tuple:
+    """0.7.3: los destinos de una clave que no son su fichero entero. La privada de WireGuard (`wireguard`) se compara
+    con el vault como cualquier valor. Lo PÚBLICO (`wireguard_par`, `authorized_keys`) se compara con la `publica`
+    del mapa: no hace falta descifrar nada, y una pública distinta de la del mapa es una clave que no es la del vault
+    (el mapa la apunta al dar de alta y al rotar). En authorized_keys tiene que haber UNA línea de ese secreto: dos
+    son una rotación a medias. -> (ok, distintos, no existen)."""
+    from ..escritores import formatos as F
+    ok = mal = falta = 0
+    print(f"\n{'─'*72}\n  Claves (WireGuard y authorized_keys)\n{'─'*72}")
+    for n, e, d, _sec in sorted(entradas, key=lambda x: (str(x[2].get("ct")), x[0])):
+        guest, fmt, ruta = str(d["ct"]), d["formato"], d["fichero"]
+        if solo and guest != solo:
+            continue
+        donde = f"authorized_keys de {ruta}" if fmt == "authorized_keys" else ruta
+        publica = " ".join(str(e.get("publica") or "").split()[:2])
+        if fmt == "authorized_keys":
+            lineas = autorizadas_de(guest, ruta)
+            if lineas is None:
+                print(f"    {AMAR}SIN RESPUESTA{FIN} {n:22} {GRIS}{guest} · {donde}{FIN}")
+                falta += 1
+                continue
+            tiene = [" ".join(l.split()[:2]) for l in lineas if l.split()[-1:] == [f"boveda:{n}"]]
+            if not tiene:
+                print(f"    {ROJO}NO EXISTE{FIN} {n:26} {GRIS}{guest} · {donde}{FIN}")
+                falta += 1
+            elif tiene == [publica]:
+                print(f"    {VERDE}OK       {FIN} {n:26} {h(publica)}  {GRIS}{guest} · {donde}{FIN}")
+                ok += 1
+            else:
+                cuantas = f"{len(tiene)} líneas (¿rotación a medias?)" if len(tiene) > 1 else f"fichero={h(tiene[0])}"
+                print(f"    {ROJO}DISTINTO {FIN} {n:26} {cuantas} mapa={h(publica)}  {GRIS}{guest} · {donde}{FIN}")
+                mal += 1
+            continue
+        texto = leer_fichero_de(guest, ruta)
+        valor = F.valor_en(fmt, texto, d.get("clave"), None) if texto is not None else None
+        if valor is None:
+            print(f"    {ROJO}NO EXISTE{FIN} {n:26} {GRIS}{guest} · {donde}{FIN}")
+            falta += 1
+            continue
+        if fmt == "wireguard":
+            clave = clave_para(vault.tiene, n, ruta)
+            bien = clave is not None and vault.coincide(clave, valor)
+            muestra = vault.muestra(clave) if clave is not None else "falta en el vault"
+        else:
+            bien, muestra = valor == publica, h(publica)
+        if bien:
+            print(f"    {VERDE}OK       {FIN} {n:26} {h(valor)}  {GRIS}{guest} · {donde}{FIN}")
+            ok += 1
+        else:
+            print(f"    {ROJO}DISTINTO {FIN} {n:26} fichero={h(valor)} esperado={muestra}  {GRIS}{guest} · {donde}{FIN}")
+            mal += 1
+    return ok, mal, falta
+
+
 def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=None):
     """Destinos que son un FICHERO SUELTO, no una variable de .env.
 
@@ -667,6 +753,7 @@ def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=No
     porguest = {}
     manuales = []
     sin_comprobador = []
+    de_clave = []             # 0.7.3: wireguard, wireguard_par y authorized_keys (ver comprobar_claves)
     for sec in ("services", "infrastructure"):
         for n, e in (mapa.get(sec) or {}).items():
             if not isinstance(e, dict):
@@ -688,10 +775,13 @@ def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=No
                 # convertidos en destino con variable: aquí se saltan a propósito.
                 if d.get("formato") in CON_LECTOR:
                     continue
+                if d.get("formato") in FORMATOS_DE_CLAVE:
+                    de_clave.append((n, e, d, sec))
+                    continue
                 # Cualquier otro formato sin variable (php, env_ml, env_linea…) NO se puede
                 # leer con este código. Antes se saltaba en silencio: un destino que nadie
                 # mira no es un destino que coincide (regla 23).
-                if d.get("formato") not in (None, "fichero", "pem"):
+                if d.get("formato") not in (None, "fichero", "pem", "clave_ssh"):
                     sin_comprobador.append((n, str(d["ct"]), d["fichero"], d["formato"], sec))
                     continue
                 # Escritura fuera de banda: el `fichero` es una descripcion,
@@ -795,6 +885,10 @@ def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=No
                 print(f"    {ROJO}DISTINTO {FIN} {nombre:26} fichero={h(crudo)} vault={vault.muestra(clave)}")
                 print(f"              {GRIS}{ruta}{FIN}")
                 mal += 1
+
+    if de_clave:
+        c_ok, c_mal, c_falta = comprobar_claves(de_clave, vault, solo)
+        ok, mal, falta = ok + c_ok, mal + c_mal, falta + c_falta
 
     if manuales and not solo:
         print(f"\n{'─'*72}\n  Destinos de escritura manual — este sistema no los comprueba\n{'─'*72}")

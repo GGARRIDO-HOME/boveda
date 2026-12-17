@@ -373,6 +373,39 @@ class Operaciones:
             raise ComprobacionFallida("respuesta de consulta mal formada")
         return int(m.group(1)), int(m.group(2))
 
+    # ── authorized_keys (0.7.3) ──────────────────────────────────────────────
+    def autorizar(self, lugar: Lugar, usuario: str, comentario: str, linea: str, anadir: bool = False) -> list:
+        """Pone la clave pública `linea` («tipo blob») con `comentario` en authorized_keys de `usuario`. Sin
+        `anadir`, queda como la ÚNICA con ese comentario; con `anadir`, se suma a las que haya (rotación). -> las
+        líneas de la bóveda con ese comentario tras escribir (la receptora ya comprobó que la nueva está)."""
+        _validar("usuario", usuario)
+        _validar("comentario", comentario)
+        crudo = " ".join((linea or "").split()[:2]).encode("ascii", errors="replace")
+        if not of.linea_autorizable(crudo):
+            raise OrdenRechazada("eso no es una clave pública «tipo blob»")
+        salida = self._correr(lugar, "autorizar", [usuario, comentario, "anadir" if anadir else "poner"],
+                              crudo + b"\n", TOPE_SALIDA_TEXTO)
+        return [l for l in salida.decode("ascii").split("\n") if l.endswith(" " + comentario)]
+
+    def autorizadas(self, lugar: Lugar, usuario: str) -> list:
+        """Las líneas «tipo blob boveda:x» de authorized_keys de `usuario` (las de la bóveda; las demás no salen)."""
+        _validar("usuario", usuario)
+        salida = self._correr(lugar, "autorizadas", [usuario], None, TOPE_SALIDA_TEXTO)
+        return [l for l in salida.decode("ascii").split("\n") if l]
+
+    def entrada(self, lugar: Lugar, accion: str, linea: str | None = None) -> list:
+        """0.7.3: las claves con las que la bóveda entra en una máquina («tipo blob», sin comentario). `anadir` suma
+        `linea` con las mismas restricciones que la que hay; `dejar` deja solo `linea`. -> las que quedan."""
+        _validar("accion_entrada", accion)
+        crudo = b""
+        if accion != "leer":
+            crudo = " ".join((linea or "").split()[:2]).encode("ascii", errors="replace")
+            if not of.linea_autorizable(crudo):
+                raise OrdenRechazada("eso no es una clave pública «tipo blob»")
+            crudo += b"\n"
+        salida = self._correr(lugar, "entrada", [accion], crudo, TOPE_SALIDA_TEXTO)
+        return claves_de_entrada_ok(salida, accion, crudo.strip().decode())
+
     def postfix_recargar(self, lugar: Lugar, mapa: str) -> None:
         if lugar.objetivo != CERROJO_NODO:
             raise OrdenRechazada("postfix_recargar va al nodo")
@@ -493,10 +526,22 @@ class Conexion:
     usuario: str = "root"
     ssh: str = "ssh"
     puerto: int = 22
+    con_vieja: bool = True       # 0.7.3: mientras dura una rotación de la clave de entrada, ofrecer también la vieja
+
+
+SUFIJO_VIEJA = ".vieja"          # la clave de entrada anterior, mientras se retira (motor/clave_entrada.py)
+
+
+def clave_vieja(clave: pathlib.Path) -> pathlib.Path:
+    return clave.with_name(clave.name + SUFIJO_VIEJA)
 
 
 def _opciones_ssh(c: Conexion) -> list:
     puerto = [] if c.puerto == 22 else ["-p", str(int(c.puerto))]
+    # 0.7.3: con una rotación a medias, la nueva primero y la vieja después: un sitio que aún no tiene la nueva sigue
+    # contestando, y uno que ya no tiene la vieja también.
+    vieja = clave_vieja(pathlib.Path(c.clave)) if c.con_vieja else None
+    otra = ["-i", str(vieja)] if vieja is not None and vieja.is_file() else []
     return [
         "-F", "/dev/null", "-T",
         "-o", "BatchMode=yes",
@@ -512,6 +557,7 @@ def _opciones_ssh(c: Conexion) -> list:
         "-o", "KbdInteractiveAuthentication=no",
         "-o", "ConnectTimeout=10",
         "-i", str(c.clave),
+        *otra,
         "-l", c.usuario,
         *puerto,
         "--", c.host,
@@ -763,6 +809,18 @@ class SshLibre(Guiones):
     def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
         if op in ("buscar", "servicios", "leer_adoptar", "huellas_copias"):
             return self._explorar(lugar, op, args, tope, entrada)
+        if op == "entrada":
+            # 0.7.3: sin receptor, la línea `boveda-libre` del usuario, con el mismo contrato que `entrada` del receptor.
+            rc, salida, _error, excedida = of.correr_con_tope(
+                self._argv(lugar, GUION_ENTRADA_LIBRE, [args[0]], None), entrada, tope, env=self._entorno(lugar))
+            if excedida:
+                raise SalidaExcesiva("entrada: la salida pasa del tope")
+            if rc == 255:
+                raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+            if rc != 0:
+                raise {3: NoExiste, 7: CambioConcurrente}.get(rc, OrdenRechazada if rc in (2, 8, 9) else FalloComando)(
+                    f"entrada en {lugar.nodo}: " + MOTIVOS_ENTRADA_LIBRE.get(rc, f"código {rc}"))
+            return salida
         guion, gargs, _tope, contenedor = of.ejecucion(op, [lugar.objetivo, *args])
         if op.startswith("cerrojo_"):
             gargs = [of.CERROJO_MAQUINA, *gargs[1:]]          # el de una máquina, como con el receptor
@@ -828,6 +886,59 @@ class SshLibre(Guiones):
         if op == "huellas_copias":
             return of.huellas_en_cosecha(salida, pedidas, raices, maquina=True)
         return of.servicios_de(salida, raices, maquina=True)
+
+
+# ── 0.7.3: la clave de entrada ──────────────────────────────────────────────
+
+def claves_de_entrada_ok(salida: bytes, accion: str, linea: str) -> list:
+    """Lo que devolvió `entrada`, comprobado: líneas «tipo blob» válidas, como mucho dos, y con `anadir` la nueva entre
+    ellas; con `dejar`, solo ella."""
+    try:
+        lineas = [l for l in salida.decode("ascii").split("\n") if l]
+    except UnicodeDecodeError:
+        raise ComprobacionFallida("entrada: respuesta que no es texto")
+    if len(lineas) > of.MAX_CLAVES_ENTRADA or not all(of.linea_autorizable(l.encode()) for l in lineas):
+        raise ComprobacionFallida("entrada: respuesta que no son claves de la bóveda")
+    if accion == "anadir" and linea not in lineas or accion == "dejar" and lineas != [linea]:
+        raise ComprobacionFallida("entrada: la clave no quedó como se pidió")
+    return lineas
+
+
+# Modo libre: la misma operación sobre ~/.ssh/authorized_keys del usuario y su línea `restrict,from="IP" tipo blob
+# boveda-libre` (instalar_nodo.LINEA_AK_LIBRE). $1: leer|anadir|dejar; la clave, por stdin. Salida: «tipo blob» de las
+# líneas de la bóveda que quedan. 2 no es una clave · 3 no hay línea de la bóveda · 7 ya está en otra línea ·
+# 8 ya hay dos · 9 enlace o no es un fichero.
+GUION_ENTRADA_LIBRE = r'''
+set -u
+umask 077
+d="$HOME/.ssh"; ak="$d/authorized_keys"
+{ [ -L "$d" ] || [ -L "$ak" ] || [ ! -d "$d" ]; } && exit 9
+[ -f "$ak" ] || exit 3
+nueva=$(head -c 9000 | head -n 1)
+case "$1" in leer) ;; *) printf '%s\n' "$nueva" | grep -Eq '^[a-z0-9-]{7,32} [A-Za-z0-9+/]{16,}={0,2}$' || exit 2 ;; esac
+tmp=$(mktemp "$d/.boveda-XXXXXX") || exit 4
+awk -v acc="$1" -v nueva="$nueva" '
+  function suya(l) { return l ~ /^restrict,from="[0-9A-Fa-f:.]+" [a-z0-9-]+ [A-Za-z0-9+\/=]+ boveda-libre$/ }
+  { l[NR] = $0; if (suya($0)) { n++; s[NR] = 1; if ($3 == nb) esta = 1 } else if ($0 !~ /^[ \t]*#/) {
+      for (i = 1; i <= NF; i++) if ($i == nb) otra = 1 } }
+  BEGIN { split(nueva, p, " "); nt = p[1]; nb = p[2] }
+  END {
+    if (acc != "leer") { if (otra) exit 7; if (!n) exit 3 }
+    if (acc == "anadir" && !esta && n >= 2) exit 8
+    if (acc == "dejar" && !esta) exit 2
+    for (i = 1; i <= NR; i++) {
+      if (acc == "dejar" && s[i]) { split(l[i], q, " "); if (q[3] != nb) continue }
+      print l[i]
+      if (s[i] && !primera) primera = i
+    }
+    if (acc == "anadir" && !esta) { split(l[primera], q, " "); print q[1] " " nt " " nb " boveda-libre" }
+  }' "$ak" > "$tmp" || { rc=$?; rm -f "$tmp"; exit "$rc"; }
+if [ "$1" != leer ]; then chmod 600 "$tmp" && mv -f "$tmp" "$ak" || { rm -f "$tmp"; exit 4; }; else rm -f "$tmp"; fi
+awk '/^restrict,from="[0-9A-Fa-f:.]+" [a-z0-9-]+ [A-Za-z0-9+\/=]+ boveda-libre$/ { print $2 " " $3 }' "$ak"
+'''
+MOTIVOS_ENTRADA_LIBRE = {2: "eso no es una clave de la bóveda aquí", 3: "no hay línea de la bóveda (boveda-libre)",
+                         7: "esa clave ya está en otra línea de authorized_keys", 8: "ya hay dos claves de la bóveda",
+                         9: "~/.ssh o authorized_keys es un enlace o no es lo que debe"}
 
 
 # ── configuración del nodo, desde el registro ───────────────────────────────
@@ -943,6 +1054,9 @@ def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
         if e.get("roles"):
             # 0.7.2: solo si hay alguno; así la configuración de quien no rota bases no cambia.
             donde[clave]["roles"] = {k: dict(sorted(v.items())) for k, v in sorted(e["roles"].items()) if v}
+        if e.get("autorizadas"):
+            # 0.7.3: lo mismo con las claves SSH que se ponen en authorized_keys.
+            donde[clave]["autorizadas"] = {u: sorted(c) for u, c in sorted(e["autorizadas"].items())}
     if maquina:
         cfg.setdefault("maquina", {"ficheros": {}, "directorios_compose": [], "unidades": [], "contenedores": {},
                                    "postgres": {}})
@@ -1041,6 +1155,20 @@ def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:
         t = ctx.ct(ct)["postgres"].setdefault(base, {}).setdefault(rel, {"columnas": set(), "condiciones": set()})
         t["columnas"].add(col)
         t["condiciones"].add(cond_col)
+        return False
+
+    if formato == "authorized_keys":
+        # 0.7.3: no es una ruta sino un usuario; la receptora lo escribe con `autorizar`, y solo si sus límites
+        # (`ssh_usuarios`, que pone la persona en la máquina) lo dejan.
+        usuario = d.get("fichero")
+        if es_nodo:
+            ctx.falta(donde, "authorized_keys en un nodo: va en una máquina o en un CT")
+            return False
+        if not (isinstance(usuario, str) and of.USUARIO_SSH.fullmatch(usuario)) or not of.COMENTARIO_AUT.fullmatch(
+                f"boveda:{secreto}"):
+            ctx.falta(donde, f"authorized_keys sin un usuario válido: {usuario!r}")
+            return False
+        ctx.ct(ct).setdefault("autorizadas", {}).setdefault(usuario, set()).add(f"boveda:{secreto}")
         return False
 
     if "dentro" in d:

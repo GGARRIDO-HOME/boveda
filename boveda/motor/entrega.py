@@ -37,9 +37,9 @@ from . import registro as _registro
 from .escritores import entrada_valida, escribir_resultado
 
 SECCIONES = ("services", "infrastructure")
-FICHERO_ENTERO = ("fichero", "pem")
-CLAVE_OBLIGATORIA = ("yaml", "yaml_lista", "php", "env_ml", "postgres_fila")
-SIN_CLAVE = ("fichero", "pem", "postfix_sasl")
+FICHERO_ENTERO = _registro.FICHERO_ENTERO
+CLAVE_OBLIGATORIA = ("yaml", "yaml_lista", "php", "env_ml", "postgres_fila", "wireguard_par")
+SIN_CLAVE = ("fichero", "pem", "postfix_sasl", "clave_ssh", "wireguard", "authorized_keys")
 CT_OK = re.compile(r"^(?:[0-9]{1,9}|[a-z][a-z0-9-]{0,62})\Z")
 MODO_OK = re.compile(r"^0[0-7]{3}\Z")
 NOMBRE_OK = re.compile(r"^[a-z0-9_]{1,64}\Z")
@@ -97,7 +97,7 @@ def plan(d: dict) -> dict:
     if destino_seccion and formato != "yaml":
         raise Negado("seccion solo vale con el formato yaml")
     malo = entrada_valida(ruta, clave, dentro, destino_seccion,
-                          "postgres_fila" if formato == "postgres_fila" else None)
+                          formato if formato in ("postgres_fila", "authorized_keys") else None)
     if malo:
         raise Negado(f"{malo}: caracteres no permitidos")
     modo = d.get("modo")
@@ -131,7 +131,8 @@ def entregar(nombre: str, indice: int, aplicar: bool, conector=None) -> Entrega:
     mapa = _registro.cargar()                 # un registro que no cumple el esquema no se entrega
     seccion, d = _destino(nombre, indice, mapa)
     p = plan(d)
-    descripcion = f"{p['formato']} en {p['ruta']} (CT {p['ct']})" + (f", en {p['dentro']}" if p["dentro"] else "")
+    donde = f"authorized_keys de {p['ruta']}" if p["formato"] == "authorized_keys" else f"{p['formato']} en {p['ruta']}"
+    descripcion = f"{donde} (CT {p['ct']})" + (f", en {p['dentro']}" if p["dentro"] else "")
     if not aplicar:
         return Entrega(True, [f"ensayo: se entregaría {descripcion}.", "Sin --aplicar no se escribe nada."])
     if conector is None:
@@ -142,7 +143,7 @@ def entregar(nombre: str, indice: int, aplicar: bool, conector=None) -> Entrega:
     # El modo y el dueño van en la misma escritura: la orden los fija y los confirma con stat (paso 10.9).
     with contextlib.redirect_stdout(io.StringIO()):
         esc = escribir_resultado(p["ct"], p["formato"], p["ruta"], valor, p["clave"], p["dentro"],
-                                 p["seccion"], conector=conector, modo=p["modo"], dueno=p["dueno"])
+                                 p["seccion"], conector=conector, modo=p["modo"], dueno=p["dueno"], secreto=nombre)
     if not esc.ok:
         motivo = _tapar(str(esc.motivo or "el escritor no confirmó la escritura"), valor)[:300]
         return Entrega(False, [f"NO entregado: {descripcion}. {motivo}"])

@@ -184,8 +184,12 @@ def test_paridad_de_contenido(caso, tmp_path, monkeypatch):
     assert resultados["ops_orden"][2] == resultados["guion"][2]
 
 
+# 0.7.3: los formatos de clave no tienen guion viejo con el que compararse; sus pruebas están en test_073_claves.py.
+SIN_GUION_VIEJO = {"clave_ssh", "wireguard", "wireguard_par", "authorized_keys", "authorized_keys_anadir"}
+
+
 def test_los_casos_cubren_todos_los_formatos():
-    assert {c["formato"] for c in CASOS} == set(E.FORMATOS)
+    assert {c["formato"] for c in CASOS} == set(E.FORMATOS) - SIN_GUION_VIEJO
 
 
 # ── diferencias DECLARADAS con el guion viejo (tabla de paridad del PR) ──────

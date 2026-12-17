@@ -53,6 +53,7 @@ _VALIDOS = {
     "seccion": re.compile(r"[A-Za-z0-9_.-]+"),
 }
 _BASE_DE_DATOS = re.compile(r"[A-Za-z0-9_]+")
+_USUARIO = re.compile(r"[a-z_][a-z0-9_.-]{0,31}")        # authorized_keys: la «ruta» es el usuario
 
 
 def h(v: str) -> str:
@@ -74,9 +75,15 @@ def entrada_valida(ruta, clave=None, dentro=None, seccion=None, formato=None) ->
     for campo, valor in (("ruta", ruta), ("clave", clave), ("dentro", dentro), ("seccion", seccion)):
         if valor in (None, "") and campo != "ruta":
             continue
-        patron = _BASE_DE_DATOS if (campo == "ruta" and formato == "postgres_fila") else _VALIDOS[campo]
+        patron = _VALIDOS[campo]
+        if campo == "ruta" and formato == "postgres_fila":
+            patron = _BASE_DE_DATOS
+        elif campo == "ruta" and formato in formatos.AUTORIZADAS:
+            patron = _USUARIO
         if not isinstance(valor, str) or not patron.fullmatch(valor):
             return campo
+    if formato in formatos.AUTORIZADAS:
+        return None
     if "/../" in ruta + "/" or ruta.endswith("/.."):
         return "ruta"
     return None
@@ -95,12 +102,15 @@ def _fallo(ruta: str, motivo: str) -> Escrito:
 
 
 def escribir_resultado(ct, formato, ruta, valor, clave=None, dentro=None, seccion=None,
-                       conector=None, modo=None, dueno=None, sello=None) -> Escrito:
+                       conector=None, modo=None, dueno=None, sello=None, secreto=None) -> Escrito:
     """`modo` y `dueno` solo se fijan en un fichero entero (fichero, pem, postfix_sasl). El resto deja el modo
-    como estaba (`-`): así lo hacían los guiones, y así lo pide la orden forzada."""
+    como estaba (`-`): así lo hacían los guiones, y así lo pide la orden forzada.
+
+    0.7.3: en authorized_keys, `ruta` es el usuario y `secreto` el nombre del secreto (da el comentario de la línea)."""
     try:
         formatos.comprobar(formato, clave, dentro, seccion)
-        malo = entrada_valida(ruta, clave, dentro, seccion, "postgres_fila" if formato == "postgres_fila" else None)
+        malo = entrada_valida(ruta, clave, dentro, seccion,
+                              formato if formato in ("postgres_fila", *formatos.AUTORIZADAS) else None)
         if malo:
             raise Rechazado(f"Rechazado: '{malo}' tiene caracteres no permitidos. No se ejecuta nada.")
     except Rechazado as e:
@@ -113,6 +123,8 @@ def escribir_resultado(ct, formato, ruta, valor, clave=None, dentro=None, seccio
     try:
         if formato == "postgres_fila":
             return _postgres(conector, ct, ruta, valor, clave)
+        if formato in formatos.AUTORIZADAS:
+            return _autorizar(conector, ct, ruta, secreto, valor, formato == "authorized_keys_anadir")
         if modo is None:
             modo = "0600" if formato in formatos.FIJA_MODO else "-"
         return _fichero(conector, ct, formato, ruta, valor, clave, dentro, seccion, modo, dueno, sello)
@@ -161,6 +173,28 @@ def _fichero(conector, ct, formato, ruta, valor, clave, dentro, seccion, modo, d
     return Escrito(True, h(esperado))
 
 
+def linea_autorizada(secreto, valor: str) -> tuple:
+    """(comentario, «tipo blob») de la clave del secreto: lo que se pone en authorized_keys. Rechazado si no se puede."""
+    from .. import claves
+    try:
+        return claves.comentario(secreto or ""), claves.publica("ssh", valor.rstrip("\n"))
+    except claves.ClaveNoValida as e:
+        raise Rechazado(f"authorized_keys: {e}") from None
+
+
+def _autorizar(conector, ct, usuario, secreto, valor, anadir) -> Escrito:
+    """0.7.3: la línea de la clave pública en authorized_keys de `usuario`, por la operación `autorizar` (la receptora
+    no deja escribir en un `.ssh` de otra forma). Sin `anadir`, tiene que quedar como la única de ese secreto."""
+    comentario, linea = linea_autorizada(secreto, valor)
+    lineas = conector.autorizar(_lugar(conector, ct, "authorized_keys"), usuario, comentario, linea, anadir=anadir)
+    tiene = [" ".join(l.split()[:2]) for l in lineas]
+    if (linea not in tiene) if anadir else (tiene != [linea]):
+        print(f"  {AMAR}ESCRITO PERO DISTINTO{FIN} authorized_keys de {usuario}")
+        return Escrito(False, h(linea), "distinto")
+    print(f"  {VERDE}OK{FIN} authorized_keys de {usuario}  {h(linea)}")
+    return Escrito(True, h(linea))
+
+
 def _postgres(conector, ct, base, valor, clave) -> Escrito:
     """Una columna de una fila: `esquema.tabla.columna:condicion`. El valor no pasa por la sentencia."""
     if not clave or ":" not in clave:
@@ -177,10 +211,10 @@ def _postgres(conector, ct, base, valor, clave) -> Escrito:
     return Escrito(True, h(v))
 
 
-def escribir(ct, formato, ruta, valor, clave=None, dentro=None, seccion=None, conector=None) -> bool:
+def escribir(ct, formato, ruta, valor, clave=None, dentro=None, seccion=None, conector=None, secreto=None) -> bool:
     """La firma de siempre (`ops/boveda.py` la llama así): True si quedó escrito
     y releído con la huella esperada."""
-    return escribir_resultado(ct, formato, ruta, valor, clave, dentro, seccion, conector).ok
+    return escribir_resultado(ct, formato, ruta, valor, clave, dentro, seccion, conector, secreto=secreto).ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -191,10 +225,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clave")
     ap.add_argument("--dentro", help="nombre del contenedor Docker, si la ruta vive dentro")
     ap.add_argument("--seccion", help="para yaml: parchear solo dentro de esta clave de primer nivel")
+    ap.add_argument("--secreto", help="authorized_keys: el secreto (da el comentario boveda:<secreto>)")
     a = ap.parse_args(argv)
     if a.formato in NECESITAN_CLAVE and not a.clave:
         return print(f"  {ROJO}--clave es obligatoria para {a.formato}{FIN}") or 2
     valor = sys.stdin.read()
     if not valor:
         return print(f"  {ROJO}No llego ningun valor por stdin.{FIN}") or 2
-    return 0 if escribir(a.ct, a.formato, a.ruta, valor, a.clave, a.dentro, a.seccion) else 1
+    return 0 if escribir(a.ct, a.formato, a.ruta, valor, a.clave, a.dentro, a.seccion, secreto=a.secreto) else 1

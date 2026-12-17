@@ -1,4 +1,4 @@
-# Destinos (0.7.1, 0.7.2): cualquier máquina Linux por SSH, con la clave de la bóveda
+# Destinos (0.7.1 a 0.7.3): cualquier máquina Linux por SSH, con la clave de la bóveda
 
 Un destino es una máquina a la que la bóveda entra por SSH **con su propia clave** (`.ssh/id_ed25519_nodos` del
 estado) para escribir los ficheros de los servicios: un VPS, un servidor, una VM con `sshd`. No hace falta Proxmox
@@ -84,6 +84,52 @@ todas las páginas.
 
 Con un receptor anterior a la 0.7.2, Explorar enseña los ficheros pero no los servicios, y avisa de que hay que
 actualizarlo (volver a pegar la línea del alta).
+
+## Claves SSH y de WireGuard (0.7.3)
+
+Un secreto de `services` puede ser una **clave**: al crearlo eliges «Clave SSH» o «Clave de WireGuard» y la bóveda la
+genera (Ed25519 o X25519) o comprueba la que pegas (una SSH con frase se rechaza: quítasela con `ssh-keygen -p`). En
+el mapa lleva `tipo` (`ssh` o `wireguard`) y `publica`; la ficha enseña la pública y su huella, nunca la privada.
+
+| Formato | `fichero` | Qué escribe |
+|---|---|---|
+| `clave_ssh` | ruta | la privada entera, `0600` (se puede dar `dueno`). Mejor fuera de `.ssh`, con `IdentityFile` |
+| `authorized_keys` | el USUARIO | la línea pública `tipo blob boveda:<secreto>` en su `authorized_keys` (operación `autorizar`) |
+| `wireguard` | ruta del `.conf` | `PrivateKey` del único `[Interface]` |
+| `wireguard_par` | ruta del `.conf` | `PublicKey` del `[Peer]` que lleva la marca `# boveda: CLAVE` (`clave` en el destino) |
+
+```yaml
+services:
+  deploy_key:
+    tipo: ssh
+    publica: "ssh-ed25519 AAAA…"
+    destinos:
+      - {ct: ci, formato: clave_ssh, fichero: /opt/ci/deploy_key, dueno: ci}
+      - {ct: vps-web, formato: authorized_keys, fichero: git}
+```
+
+`authorized_keys` necesita que la persona haya dejado ese usuario en los límites de la máquina: el campo «Usuarios en
+cuyo authorized_keys…» del alta (o `--ssh-usuario` al instalar). Solo se tocan las líneas `boveda:*`; una clave que
+ya esté sin esa marca no se convierte.
+
+**Buscar copias** no encuentra una clave privada SSH copiada a mano: compara valores de una línea, y la clave son
+varias. **Rotar** una clave SSH no deja a nadie fuera: se añade la pública nueva a cada `authorized_keys`, se entregan las
+privadas, se reinicia, se quita la vieja y se verifica. La pública nueva se apunta en el mapa.
+
+## La clave de entrada de la bóveda (0.7.3)
+
+La clave con la que la bóveda entra en nodos y destinos vive en el estado (`.ssh/id_ed25519_nodos`), no en el repo.
+**Rotar la clave de entrada**, al pie de la página:
+
+1. crea la nueva y la suma en cada destino por la conexión de ahora (operación `entrada anadir`; en libre, la línea
+   `boveda-libre`), con las mismas restricciones;
+2. cuando la tienen todos, la nueva pasa a ser la de entrar; mientras dure, ssh ofrece las dos;
+3. en cada destino, entrando solo con la nueva, deja solo ella (`entrada dejar`).
+
+Un nodo de Proxmox no deja cambiar esa línea por su orden forzada: vuelve a pegar en su Shell la orden de «Nodos» (que
+instala la clave de ahora) y luego la de retirar la vieja que enseña la página. Si algo no contesta, la rotación queda
+a medias y se retoma con **Seguir**; mientras se añade, **Cancelar** quita la nueva. Desde la consola:
+`python -m boveda.motor.clave_entrada estado|empezar|seguir|cancelar`.
 
 ## Comprobar, enviar configuración y quitar
 

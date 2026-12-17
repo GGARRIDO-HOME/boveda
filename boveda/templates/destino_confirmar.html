@@ -14,7 +14,7 @@ máquina y no se da de alta.</p>
 <form method="post" action="{{ url_for('destinos_web.confirmar') }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {% for k in ("nombre", "host", "puerto", "usuario", "modo") %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
-  <input type="hidden" name="raices" value="{{ raices }}">
+  <input type="hidden" name="raices" value="{{ raices }}"><input type="hidden" name="ssh_usuarios" value="{{ ssh_usuarios }}">
   <input type="hidden" name="tipo" value="{{ clave[0] }}">
   <input type="hidden" name="blob" value="{{ clave[1] }}">
   <label for="huella_destino">La huella que imprimió la máquina</label>

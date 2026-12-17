@@ -31,6 +31,7 @@ from . import presentacion as PRE
 from . import seguridad as S
 from .config import Config
 from .motor import CONTRATO, CambiadoPorOtro, ErrorMotor, Motor, MotorDesanclado, Ocupado
+from .motor import claves as CL
 from .registros import Auditoria, CacheEnsayos, Diario, ValorEnRegistro
 
 COOKIE = "boveda_sid"
@@ -337,7 +338,19 @@ def ficha(nombre: str, seccion: str, e, vault: dict) -> dict:
         "usuario": str(e.get("usuario") or ""), "procedimiento": str(e.get("procedimiento") or ""),
         "aviso_rotacion": str(e.get("aviso_rotacion") or ""),
         "prueba": pf if isinstance(pf, dict) else ({"tipo": "ninguna (declarado)"} if pf == "none" else None),
+        # 0.7.3: una clave (ssh, wireguard). La pública no es secreta: se enseña, con su huella.
+        "tipo": str(e.get("tipo") or ""), "publica": str(e.get("publica") or ""),
+        "huella_publica": _huella_publica(e),
     }
+
+
+def _huella_publica(e: dict) -> str:
+    if not e.get("tipo") or not e.get("publica"):
+        return ""
+    try:
+        return CL.huella(str(e["tipo"]), str(e["publica"]))
+    except CL.ClaveNoValida:
+        return "(la pública del mapa no se entiende)"
 
 
 MAX_ACTIVIDAD = 2000
@@ -465,11 +478,21 @@ def ensayar(ct: int):
     return r, bloques
 
 
-def leer_valor(prefijo: str = "", seccion: str | None = None) -> bytearray:
+def leer_valor(prefijo: str = "", seccion: str | None = None, tipo: str = "") -> bytearray:
     """El valor de un formulario de alta/rotación: pegado o generado. `seccion`,
-    la de verdad cuando el secreto ya existe (no la que diga el formulario)."""
+    la de verdad cuando el secreto ya existe (no la que diga el formulario).
+    0.7.3: con `tipo` (ssh, wireguard), una clave: generada con su algoritmo o pegada y comprobada."""
     origen = request.form.get(prefijo + "origen", "pegado")
     seccion = seccion or request.form.get(prefijo + "seccion", "services")
+    if tipo:
+        if seccion != "services":
+            raise S.EntradaInvalida("Una clave va en services: la bóveda la tiene que poder descifrar para entregarla.")
+        try:
+            if origen == "generado":
+                return bytearray(CL.generar(tipo).encode())
+            return bytearray(CL.normalizar(tipo, request.form.get(prefijo + "valor", "")).encode())
+        except CL.ClaveNoValida as e:
+            raise S.EntradaInvalida(f"No es una {CL.NOMBRE_TIPO.get(tipo, tipo)} válida: {e}.") from None
     if origen == "generado":
         try:
             n = int(request.form.get(prefijo + "longitud", "32"))
@@ -556,8 +579,9 @@ def _valores_visibles(tpl: str | None) -> list:
 # ── Destinos de cualquier formato (paso 5c, B1) ──────────────────────────────
 # La web valida la forma de cada campo; las reglas del registro (formato, clave, combinaciones) las
 # comprueba el hijo en el ensayo (`boveda.motor.localizar`), antes de que nada se guarde.
-FORMATOS_WEB = ("fichero", "pem", "env_ml", "yaml", "yaml_lista", "php", "postfix_sasl", "postgres_fila")
-FORMATOS_ENTERO = ("fichero", "pem")
+FORMATOS_WEB = ("fichero", "pem", "env_ml", "yaml", "yaml_lista", "php", "postfix_sasl", "postgres_fila",
+                "clave_ssh", "authorized_keys", "wireguard", "wireguard_par")
+FORMATOS_ENTERO = ("fichero", "pem", "clave_ssh")
 CLAVE_DESTINO = re.compile(r"^[A-Za-z0-9_.:=@+-]{1,128}$")
 TRAMO_DESTINO = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 BASE_DESTINO = re.compile(r"^[A-Za-z0-9_]{1,63}$")
@@ -591,6 +615,10 @@ def _destino_del_formulario(ct: int, svc: str) -> dict:
     if formato == "postgres_fila":
         if not BASE_DESTINO.match(fichero):
             raise S.EntradaInvalida("En postgres_fila el fichero es el nombre de la base (letras, cifras y _).")
+    elif formato == "authorized_keys":
+        if not DUENO_DESTINO.match(fichero):
+            raise S.EntradaInvalida("En authorized_keys el fichero es el USUARIO cuyas claves se gestionan "
+                                    "(minúsculas, cifras, _ y -).")
     else:
         fichero = S.validar_ruta(fichero)
     destino = {"ct": ct, "servicio": svc, "formato": formato, "fichero": fichero}
@@ -607,7 +635,8 @@ def _destino_del_formulario(ct: int, svc: str) -> dict:
     dueno = request.form.get("dueno", "").strip()
     if modo or dueno:
         if formato not in FORMATOS_ENTERO:
-            raise S.EntradaInvalida("Modo y dueño solo se fijan en un fichero entero (formato fichero o pem).")
+            raise S.EntradaInvalida("Modo y dueño solo se fijan en un fichero entero (formato fichero, pem o "
+                                    "clave_ssh).")
         if modo:
             if not MODO_DESTINO.match(modo):
                 raise S.EntradaInvalida("El modo es octal de cuatro cifras, como 0600.")
@@ -874,6 +903,12 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
     resultados.append({"ct": "vault", "ok": r.ok, "texto": r.texto})
     if ok:
         ext("diario").paso(op, "vault", "escrito")
+        tipo = (motor().mapa().get("services") or {}).get(nombre, {}).get("tipo")
+        if tipo:
+            # 0.7.3: una clave nueva tiene otra parte pública: el mapa la apunta para comprobar sus destinos.
+            publica = CL.publica(tipo, bytes(p.valor).decode())
+            motor().editar_mapa(lambda t: MT.marcar_campo(t, nombre, "publica", publica))
+            ext("diario").paso(op, "publica", "apuntada")
         # Las huellas van ANTES de desplegar: el despliegue las lee tal como quedan.
         aviso = regenerar_huellas()
         avisos += [aviso] if aviso else []
@@ -1684,7 +1719,8 @@ def _registrar(app: Flask) -> None:
     @app.get("/secretos/nuevo")
     @requiere_desbloqueo
     def nuevo_secreto():
-        return render_template("nuevo_secreto.html", modos=S.MODOS, alfabetos=sorted(S.ALFABETOS))
+        return render_template("nuevo_secreto.html", modos=S.MODOS, alfabetos=sorted(S.ALFABETOS),
+                               tipos=CL.TIPOS, NOMBRE_TIPO=CL.NOMBRE_TIPO)
 
     def _alta(nombre: str, seccion: str, modo: str, valor: bytearray, destinos: list, extra: dict) -> list:
         """Mapa + vault (+ huellas). Bajo el escritor. Devuelve avisos."""
@@ -1713,8 +1749,15 @@ def _registrar(app: Flask) -> None:
                 if "\n" in v or len(v) > 500:
                     raise S.EntradaInvalida(f"El campo {campo} es demasiado largo o tiene saltos de línea.")
                 extra[campo] = v
-        valor = leer_valor()
+        tipo = request.form.get("tipo", "")
+        if tipo and tipo not in CL.TIPOS:
+            raise S.EntradaInvalida("Tipo de clave desconocido.")
+        valor = leer_valor(tipo=tipo)
         g.sesion.recordar(valor)
+        if tipo:
+            # 0.7.3: la parte pública va al mapa (no es secreta): se enseña y con ella se comprueban los destinos.
+            extra["tipo"] = tipo
+            extra["publica"] = CL.publica(tipo, bytes(valor).decode())
         try:
             with motor().escritor(f"web alta {nombre} ({por()})"):
                 op = ext("diario").abrir("alta", nombre, [], por())
@@ -2449,7 +2492,7 @@ def _registrar(app: Flask) -> None:
         if f["seccion"] != "services":
             return error("Los secretos de infrastructure no se cambian desde la web: hace falta la clave «infra», "
                          "que la bóveda no tiene.", 409)
-        valor = leer_valor(seccion=f["seccion"])
+        valor = leer_valor(seccion=f["seccion"], tipo=f["tipo"])
         g.sesion.recordar(valor)
         cts = cts_desplegables(f)
         bloques = []

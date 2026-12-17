@@ -38,14 +38,21 @@ class Rechazado(Exception):
 
 
 # Formatos que escriben el fichero entero. Pueden crear el fichero: si no existe, no hay huella previa.
-FICHERO_ENTERO = ("fichero", "pem")
+# 0.7.3: clave_ssh es una clave privada de OpenSSH, guardada en el vault con los saltos escapados (`motor/claves.py`).
+FICHERO_ENTERO = ("fichero", "pem", "clave_ssh")
 # Formatos que FIJAN el modo del fichero (el registro, 0600 por defecto). Los demás dejan el modo como está:
 # así lo hacían los guiones. postfix_sasl es un fichero de credenciales: su guion siempre lo dejaba en 0600.
-FIJA_MODO = ("fichero", "pem", "postfix_sasl")
+FIJA_MODO = ("fichero", "pem", "postfix_sasl", "clave_ssh")
+# 0.7.3: authorized_keys no se parchea como un fichero: la receptora lo escribe con su operación `autorizar` (el
+# escritor la llama), porque nunca deja escribir en un `.ssh`. `authorized_keys_anadir` es el paso de la rotación que
+# AÑADE la clave nueva sin quitar la vieja; no se declara en el mapa.
+AUTORIZADAS = ("authorized_keys", "authorized_keys_anadir")
 FORMATOS = ("fichero", "pem", "yaml", "env_linea", "env_ml", "yaml_lista", "php", "postgres_fila",
-            "postfix_sasl")
-SIN_CLAVE = ("fichero", "pem")
-NECESITAN_CLAVE = ("yaml", "php", "env_linea", "env_ml", "yaml_lista")
+            "postfix_sasl", "clave_ssh", "wireguard", "wireguard_par", *AUTORIZADAS)
+# En authorized_keys, la «ruta» es el USUARIO cuyas claves se gestionan (como en postgres_fila es la base).
+SIN_CLAVE = ("fichero", "pem", "clave_ssh", "wireguard", *AUTORIZADAS)
+# En wireguard_par la clave es la marca del [Peer] (`# boveda: X`).
+NECESITAN_CLAVE = ("yaml", "php", "env_linea", "env_ml", "yaml_lista", "wireguard_par")
 
 
 def _valor(valor: str) -> str:
@@ -126,6 +133,13 @@ def localizar_linea(formato: str, texto: str, clave: str, seccion) -> int:
         idx = [i for i, _ in _php_hits(texto, clave)]
     elif formato == "postfix_sasl":
         idx = [i for i, l in enumerate(lineas) if l.strip() and not _comentada(l) and _RE_SASL.match(l)]
+    elif formato in ("wireguard", "wireguard_par"):
+        desde, hasta = _bloque_wg(lineas, formato, clave)
+        campo = "PrivateKey" if formato == "wireguard" else "PublicKey"
+        idx = [i for i in range(desde, hasta) if _RE_CAMPO_WG(campo).match(lineas[i])]
+        if not idx:
+            raise Rechazado(f"no hay clave '{campo}'")
+        return _unica(idx, formato, campo)
     else:
         raise Rechazado(f"formato sin localizador: {formato}")
     return _unica(idx, formato, clave)
@@ -386,15 +400,122 @@ def _valor_postfix_sasl(formato, texto, clave, seccion):
     return m.group(1) if m else None
 
 
+# ── wireguard y wireguard_par (0.7.3): la configuración de wg-quick ──────────────
+# `wireguard`: la línea `PrivateKey = …` de la ÚNICA sección [Interface]. `wireguard_par`: la línea `PublicKey = …`
+# del ÚNICO [Peer] que lleva la marca `# boveda: CLAVE`, con la pública que sale de la privada del vault. Los
+# nombres de campo de wg no distinguen mayúsculas. Si el campo no está, se añade justo detrás de la cabecera (o de la
+# marca): un [Peer] nuevo no se inventa, porque necesita AllowedIPs y Endpoint que la bóveda no sabe.
+
+def _RE_CAMPO_WG(campo):
+    return re.compile(r"^\s*" + campo + r"\s*=", re.IGNORECASE)
+
+
+_RE_SECCION_WG = re.compile(r"^\s*\[([A-Za-z]+)\]\s*$")
+
+
+def _marca_wg(clave: str):
+    return re.compile(r"^\s*#\s*boveda:\s*" + re.escape(clave) + r"\s*$")
+
+
+def _bloques_wg(lineas: list) -> list:
+    """[(nombre, desde, hasta)]: desde es la línea siguiente a la cabecera."""
+    cab = [(i, m.group(1).lower()) for i, l in enumerate(lineas) for m in [_RE_SECCION_WG.match(l)] if m]
+    return [(n, i + 1, cab[k + 1][0] if k + 1 < len(cab) else len(lineas)) for k, (i, n) in enumerate(cab)]
+
+
+def _bloque_wg(lineas: list, formato: str, clave) -> tuple:
+    bloques = _bloques_wg(lineas)
+    if formato == "wireguard":
+        elegidos = [(d, h) for n, d, h in bloques if n == "interface"]
+        donde = "[Interface]"
+    else:
+        marca = _marca_wg(clave)
+        elegidos = [(d, h) for n, d, h in bloques if n == "peer" and any(marca.match(lineas[i]) for i in range(d, h))]
+        donde = f"[Peer] con «# boveda: {clave}»"
+    if not elegidos:
+        raise Rechazado(f"no hay sección {donde}")
+    if len(elegidos) != 1:
+        raise Rechazado(f"wireguard: {donde} aparece {len(elegidos)} veces (se esperaba 1)")
+    return elegidos[0]
+
+
+def _clave_wg(valor: str) -> str:
+    from .. import claves
+    try:
+        claves.normalizar("wireguard", valor)
+    except claves.ClaveNoValida as e:
+        raise Rechazado(f"wireguard: {e}") from None
+    return valor.strip()
+
+
+def _esperado_wg(formato: str, valor: str) -> str:
+    v = _clave_wg(valor)
+    if formato == "wireguard":
+        return v
+    from .. import claves
+    return claves.publica("wireguard", v)
+
+
+def _aplicar_wireguard(formato, texto, clave, seccion, valor):
+    v = _esperado_wg(formato, valor)
+    campo = "PrivateKey" if formato == "wireguard" else "PublicKey"
+    lineas = _sin_finales(texto)
+    desde, hasta = _bloque_wg(lineas, formato, clave)
+    idx = [i for i in range(desde, hasta) if _RE_CAMPO_WG(campo).match(lineas[i])]
+    if len(idx) > 1:
+        raise Rechazado(f"wireguard: '{campo}' aparece {len(idx)} veces (se esperaba 1)")
+    if idx:
+        lineas[idx[0]] = f"{campo} = {v}"
+    else:
+        tras = desde - 1 if formato == "wireguard" else next(
+            i for i in range(desde, hasta) if _marca_wg(clave).match(lineas[i]))
+        lineas.insert(tras + 1, f"{campo} = {v}")
+    return "\n".join(lineas) + "\n"
+
+
+def _valor_wireguard(formato, texto, clave, seccion):
+    if texto is None:
+        return None
+    try:
+        i = localizar_linea(formato, texto, clave, seccion)
+    except Rechazado:
+        return None
+    return _sin_finales(texto)[i].split("=", 1)[1].strip()
+
+
+# ── clave_ssh (0.7.3): el fichero de una clave privada de OpenSSH ──────────────────
+# En el vault va escapada (una línea); en el fichero, con sus saltos. Lo que se relee se vuelve a escapar, así que
+# `valor_en` y `esperado` comparan la forma del vault.
+
+def _aplicar_clave_ssh(valor: str) -> str:
+    from .. import claves
+    try:
+        return claves.fichero_ssh(_valor(valor))
+    except claves.ClaveNoValida as e:
+        raise Rechazado(f"clave_ssh: {e}") from None
+
+
+def _valor_clave_ssh(texto):
+    if texto is None:
+        return None
+    from .. import claves
+    try:
+        return claves.escapar(texto)
+    except claves.ClaveNoValida:
+        return None
+
+
 # ── despacho ─────────────────────────────────────────────────────────────────
 
 _APLICAR = {
     "yaml": _aplicar_yaml, "env_linea": _aplicar_env_linea, "env_ml": _aplicar_env_ml,
     "yaml_lista": _aplicar_yaml_lista, "php": _aplicar_php, "postfix_sasl": _aplicar_postfix_sasl,
+    "wireguard": _aplicar_wireguard, "wireguard_par": _aplicar_wireguard,
 }
 _VALOR_EN = {
     "yaml": _valor_yaml, "env_linea": _valor_env_linea, "env_ml": _valor_env_ml,
     "yaml_lista": _valor_yaml_lista, "php": _valor_php, "postfix_sasl": _valor_postfix_sasl,
+    "wireguard": _valor_wireguard, "wireguard_par": _valor_wireguard,
 }
 
 
@@ -408,12 +529,18 @@ def comprobar(formato: str, clave, dentro, seccion) -> None:
         raise Rechazado(f"el formato {formato} escribe el fichero entero: no lleva clave")
     if seccion and formato != "yaml":
         raise Rechazado("seccion solo vale con el formato yaml")
-    if dentro and formato not in ("fichero", "pem", "php"):
+    if dentro and formato not in ("fichero", "pem", "php", "clave_ssh"):
         raise Rechazado(f"el formato {formato} no escribe dentro de un contenedor")
+    if formato == "wireguard_par" and not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", clave or ""):
+        raise Rechazado("wireguard_par: la marca del [Peer] es una palabra (letras, números, _ . -)")
 
 
 def aplicar(formato: str, texto, clave, seccion, valor: str) -> str:
     """El texto nuevo del fichero, con solo el valor cambiado. `texto` None si el fichero no existe."""
+    if formato in AUTORIZADAS:
+        raise Rechazado("authorized_keys no se parchea como fichero: va por la operación autorizar")
+    if formato == "clave_ssh":
+        return _aplicar_clave_ssh(valor)
     if formato in FICHERO_ENTERO:
         return _aplicar_entero(formato, texto, clave, seccion, valor)
     if texto is None:
@@ -423,8 +550,10 @@ def aplicar(formato: str, texto, clave, seccion, valor: str) -> str:
 
 def valor_en(formato: str, texto, clave, seccion):
     """El valor que tiene ahora el texto (para releer lo escrito). None si no está."""
-    if formato == "postgres_fila":
+    if formato in ("postgres_fila", *AUTORIZADAS):
         return None
+    if formato == "clave_ssh":
+        return _valor_clave_ssh(texto)
     if formato in FICHERO_ENTERO:
         return _valor_entero(formato, texto, clave, seccion)
     return _VALOR_EN[formato](formato, texto, clave, seccion)
@@ -434,6 +563,8 @@ def esperado(formato: str, valor: str) -> str:
     """Lo que `valor_en` tiene que devolver tras escribir `valor`. Para env_ml, el salto final que repone."""
     if formato == "env_ml":
         return _valor(valor) + "\n"
+    if formato in ("wireguard", "wireguard_par"):
+        return _esperado_wg(formato, valor)
     return _valor(valor)
 
 
@@ -449,7 +580,7 @@ def diagnostico(formato: str, texto: str, clave, seccion) -> dict:
         if "no hay clave" in msg:
             if formato == "postfix_sasl":            # el fichero no tiene la forma de un sasl_passwd
                 return {"ESTADO": "formato"}
-            return {"ESTADO": "anadir" if formato == "env_linea" else "sin_clave"}
+            return {"ESTADO": "anadir" if formato in ("env_linea", "wireguard", "wireguard_par") else "sin_clave"}
         if "sección" in msg:
             return {"ESTADO": "sin_seccion"}
         return {"ESTADO": "formato"}

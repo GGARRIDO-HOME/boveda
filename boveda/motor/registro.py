@@ -46,7 +46,13 @@ VAR_OK = re.compile(r"^[A-Za-z0-9_.:=@+-]+\Z")
 SECCION_OK = re.compile(r"^[A-Za-z0-9_.-]+\Z")
 SERVICIO_OK = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 MODOS_ROTACION = ("interna", "externa", "postgres", "mysql", "no_rotar", "derivada", "manual")
-FORMATOS = ("fichero", "pem", "env_ml", "yaml", "yaml_lista", "php", "postfix_sasl", "postgres_fila")
+FORMATOS = ("fichero", "pem", "env_ml", "yaml", "yaml_lista", "php", "postfix_sasl", "postgres_fila",
+            "clave_ssh", "authorized_keys", "wireguard", "wireguard_par")
+# 0.7.3: los formatos que solo valen para un secreto con `tipo` (y cuál), y lo que llevan.
+FORMATOS_DE_TIPO = {"clave_ssh": "ssh", "authorized_keys": "ssh", "wireguard": "wireguard",
+                    "wireguard_par": "wireguard"}
+FICHERO_ENTERO = ("fichero", "pem", "clave_ssh")       # los que fijan modo y dueño
+USUARIO_SSH_OK = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}\Z")
 SECCIONES_SECRETOS = ("services", "infrastructure")
 SECCIONES_LISTA = ("por_revocar", "fuera_de_alcance", "falsos_positivos")
 SECCIONES = ("esquema", *SECCIONES_SECRETOS, "en_base_de_datos", *SECCIONES_LISTA, "despliegues")
@@ -153,6 +159,9 @@ def _destino(donde: str, d) -> list[str]:
         elif formato == "postgres_fila":
             if not BASE_OK.match(fichero):
                 p.append(f"{donde}: en postgres_fila `fichero` es el nombre de la base: {fichero!r}")
+        elif formato == "authorized_keys":
+            if not USUARIO_SSH_OK.match(fichero):
+                p.append(f"{donde}: en authorized_keys `fichero` es el usuario cuyas claves se gestionan: {fichero!r}")
         elif not manual and (not RUTA_DESTINO_OK.match(fichero) or ".." in fichero.split("/")):
             p.append(f"{donde}: `fichero` tiene que ser una ruta absoluta sin comillas, $, espacios ni `..` "
                      f"(o `escritura: manual…`): {fichero!r}")
@@ -163,8 +172,16 @@ def _destino(donde: str, d) -> list[str]:
     if dueno is not None:
         if not (isinstance(dueno, str) and DUENO_OK.match(dueno)):
             p.append(f"{donde}: `dueno` es un usuario de sistema (minúsculas, cifras, _ y -): {dueno!r}")
-        elif formato not in ("fichero", "pem"):
-            p.append(f"{donde}: `dueno` solo vale en un fichero entero (formato fichero o pem)")
+        elif formato not in FICHERO_ENTERO:
+            p.append(f"{donde}: `dueno` solo vale en un fichero entero (formato fichero, pem o clave_ssh)")
+    if formato in ("authorized_keys", "wireguard_par", "clave_ssh", "wireguard") and not fichero:
+        p.append(f"{donde}: el formato {formato} necesita `fichero`")
+    if formato == "wireguard_par" and not (isinstance(d.get("clave"), str) and d["clave"]):
+        p.append(f"{donde}: wireguard_par necesita `clave`: la marca del [Peer] (`# boveda: CLAVE`)")
+    if formato in ("authorized_keys", "clave_ssh", "wireguard") and d.get("clave"):
+        p.append(f"{donde}: el formato {formato} no lleva `clave`")
+    if formato == "authorized_keys" and "dentro" in d:
+        p.append(f"{donde}: authorized_keys no va dentro de un contenedor")
     if formato is None and ct is not None and "var" not in d and "fichero" not in d:
         p.append(f"{donde}: un destino .env necesita `var`")
     return p
@@ -196,6 +213,30 @@ def _derivada(donde: str, e: dict) -> list[str]:
     return p
 
 
+def _tipo(donde: str, seccion: str, e: dict) -> list[str]:
+    """0.7.3: `tipo` (ssh, wireguard) dice que el valor es una clave y cómo se genera al rotar; `publica`, su parte
+    pública (no es secreta: se enseña y con ella se comprueba authorized_keys sin descifrar). Los formatos de clave
+    solo van en un secreto de su tipo."""
+    from .claves import TIPOS
+    tipo = e.get("tipo")
+    p = []
+    if tipo is not None:
+        if tipo not in TIPOS:
+            p.append(f"{donde}: `tipo` tiene que ser uno de {', '.join(TIPOS)}: {tipo!r}")
+        if seccion != "services":
+            p.append(f"{donde}: una clave con `tipo` va en services (la bóveda la tiene que poder descifrar)")
+        pub = e.get("publica")
+        if not isinstance(pub, str) or not pub or set(pub) & set("\n\r\0") or len(pub) > 16384:
+            p.append(f"{donde}: una clave con `tipo` lleva su `publica` (una línea)")
+    elif "publica" in e:
+        p.append(f"{donde}: `publica` solo va en un secreto con `tipo`")
+    for i, d in enumerate(e.get("destinos") or []):
+        f = d.get("formato") if isinstance(d, dict) else None
+        if f in FORMATOS_DE_TIPO and FORMATOS_DE_TIPO[f] != tipo:
+            p.append(f"{donde}.destinos[{i}]: el formato {f} solo va en un secreto de tipo {FORMATOS_DE_TIPO[f]}")
+    return p
+
+
 def _entrada(seccion: str, nombre, e) -> list[str]:
     donde = f"{seccion}.{nombre}"
     if not isinstance(nombre, str) or not SECRETO_OK.match(nombre):
@@ -217,6 +258,7 @@ def _entrada(seccion: str, nombre, e) -> list[str]:
     if "captura" in e and not isinstance(e["captura"], list):
         p.append(f"{donde}: `captura` tiene que ser una lista")
     p += _derivada(donde, e)
+    p += _tipo(donde, seccion, e)
     if "procedimiento" in e and not isinstance(e["procedimiento"], str):
         p.append(f"{donde}: `procedimiento` tiene que ser texto")
     pf = e.get("prueba_funcional")

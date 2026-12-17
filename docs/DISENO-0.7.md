@@ -257,3 +257,24 @@ Al hacer la 0.7.2:
   bóveda; es lo mismo que ya hacía `leer` con un fichero gestionado. En libre se mira todo: la clave ya da una shell.
 - **Un usuario, un modo**: dos destinos con la misma máquina y el mismo usuario tienen que tener el mismo modo
   (`destinos.choque_de_modo`).
+
+Al hacer la 0.7.3:
+
+- **Una clave es un secreto de `services` con `tipo`** (`ssh` | `wireguard`, `motor/registro.py`) y su `publica` en el
+  mapa. La privada SSH se guarda en una línea, con los saltos como «\n» (el vault de `services` es un dotenv de una
+  línea por valor); `clave_ssh` la escribe con sus saltos. Se genera con `cryptography` (ya venía con `webauthn`;
+  ahora es dependencia propia) y se comprobó contra `ssh-keygen` y el vector de la RFC 7748.
+- **`authorized_keys` no es un fichero que se escribe**: el receptor veta `.ssh`, y así sigue. Es una operación propia
+  (`autorizar`), limitada a los usuarios que la persona pone en los LÍMITES (`ssh_usuarios`), a los comentarios
+  `boveda:<secreto>` que dice la configuración firmada y a líneas sin opciones. Corre como ese usuario (`runuser` o
+  `setpriv`) para que un enlace puesto por él no lleve a root a escribir en otro sitio. Descartado: escribir el
+  fichero entero (pisaría las claves de la persona) y abrir `.ssh` a `escribir` (cualquier fichero de ahí).
+- **Rotar una clave SSH**: vault → `publica` en el mapa → `authorized_keys_anadir` (formato interno) → privadas y
+  demás formatos → reinicios → `authorized_keys` (quita la vieja) → verificar. En ningún momento falta una que funcione.
+- **La clave de entrada se rota por la conexión que hay** (`motor/clave_entrada.py`, operación `entrada`): la línea
+  nueva copia las opciones de la que está (no puede ampliar nada) y nunca hay más de dos, así que quien tuviera la
+  clave vieja no puede dejar una suya escondida: `dejar` quita todo lo de la bóveda que no sea la nueva. La fase la
+  dicen los ficheros `.nueva` y `.vieja` del estado, y mientras dura ssh ofrece las dos. En un nodo de Proxmox no se
+  abre esa vía: sigue siendo la consola (orden de «Nodos» y `--retirar-clave-ssh`).
+- **WireGuard**: `PrivateKey` del único `[Interface]` y `PublicKey` del `[Peer]` marcado con `# boveda: X`; sin marca o
+  con dos bloques, no se adivina. **Wi-Fi**: alfabeto `wifi` (sin 0, O, 1, l, I), hasta 63.

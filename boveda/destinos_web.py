@@ -62,6 +62,7 @@ def _pagina(codigo: int = 200, **extra):
               "puerto": request.values.get("puerto", "22"), "usuario": request.values.get("usuario", "root")}
     return render_template("destinos.html", destinos=destinos, fallo=fallo, por_migrar=_por_migrar(destinos),
                            huella_pub=NC.huella(pub.split()[1]) if pub else "", previo=previo,
+                           fase_clave=fase_clave(_estado()),
                            falta_firma=not (_estado() / FIRMA_PUB).exists(), **extra), codigo
 
 
@@ -79,7 +80,9 @@ def _campos() -> dict:
     puerto = DS.validar_puerto(request.form.get("puerto", "22"))
     usuario = DS.validar_usuario(request.form.get("usuario", "root"), modo)
     raices = DS.validar_raices(request.form.get("raices", "")) if modo == "restringido" else []
-    return {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario, "modo": modo, "raices": raices}
+    ssh_usuarios = DS.validar_ssh_usuarios(request.form.get("ssh_usuarios", "")) if modo == "restringido" else []
+    return {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario, "modo": modo, "raices": raices,
+            "ssh_usuarios": ssh_usuarios}
 
 
 def _claves(modo: str = "restringido") -> tuple:
@@ -105,7 +108,7 @@ def _programa(c: dict, ip: str) -> bytes:
     pub, firma = _claves(c["modo"])
     try:
         return DA.programa(nombre=c["nombre"], modo=c["modo"], ip=ip, raices=c["raices"], clave_pub=pub,
-                           firmante_pub=firma)
+                           firmante_pub=firma, ssh_usuarios=c.get("ssh_usuarios") or [])
     except DA.ErrorAlta as e:
         raise DS.ErrorDestinos(str(e)) from None
 
@@ -170,7 +173,8 @@ def preparar():
         anterior = None
     A.auditar("destino-alta-preparada", destino=c["nombre"], host=c["host"], modo=c["modo"], huella=sha[:16])
     return render_template("destino_alta.html", c=c, ip=ip, linea=linea, sha=sha, anterior=anterior,
-                           linea_descargado=DA.linea_descargado(sha), raices=",".join(c["raices"]))
+                           linea_descargado=DA.linea_descargado(sha), raices=",".join(c["raices"]),
+                           ssh_usuarios=",".join(c["ssh_usuarios"]))
 
 
 @bp.post("/destinos/descargar")
@@ -195,7 +199,8 @@ def alta_programa(codigo):
         return Response("Ese código no vale: caducó o ya se usó. Prepara el alta otra vez en «Destinos».\n",
                         status=404, mimetype="text/plain")
     try:
-        contenido = _programa({k: a[k] for k in ("nombre", "modo", "raices")}, a["ip"])
+        contenido = _programa({**{k: a[k] for k in ("nombre", "modo", "raices")},
+                               "ssh_usuarios": a.get("ssh_usuarios") or []}, a["ip"])
     except (DS.ErrorDestinos, KeyError):
         contenido = b""
     if not contenido or DA.huella(contenido) != a.get("sha"):
@@ -222,7 +227,7 @@ def escanear():
     except DS.ErrorDestinos:
         anterior = None
     return render_template("destino_confirmar.html", c=c, clave=claves[0], anterior=anterior,
-                           raices=",".join(c["raices"]))
+                           raices=",".join(c["raices"]), ssh_usuarios=",".join(c["ssh_usuarios"]))
 
 
 def _comprobar_y_configurar(nombre: str, modo: str):
@@ -324,4 +329,35 @@ def quitar(nombre):
 
 
 DS_LIBRE = "boveda-libre"                 # instalar_nodo.COMENTARIO_LIBRE
+
+
+# ── 0.7.3: rotar la clave de entrada (motor/clave_entrada.py) ────────────────────────────────────────
+
+def fase_clave(estado) -> str:
+    """La fase de la rotación por los ficheros del estado, sin llamar al motor (lo mismo que `clave_entrada.fase`)."""
+    clave = estado / NC.CLAVE
+    if clave.with_name(clave.name + ".nueva").exists():
+        return "anadiendo"
+    if clave.with_name(clave.name + ".vieja").exists():
+        return "retirando"
+    return "ninguna"
+
+
+@bp.post("/destinos/clave-entrada/<accion>")
+@A.requiere_desbloqueo
+@A.escritura()
+def clave_entrada(accion):
+    import json
+    if accion not in ("empezar", "seguir", "cancelar"):
+        return _pagina(404, aviso="esa acción no existe")
+    with A.motor().escritor(f"web clave de entrada {accion} ({A.por()})"):      # Ocupado: 409 (app.py)
+        r = A.motor().clave_entrada(accion)
+    try:
+        datos = json.loads(r.texto)
+        if not isinstance(datos, dict):
+            raise ValueError
+    except ValueError:
+        datos = {"error": "el motor no devolvió el estado de la rotación"}
+    A.auditar("clave-entrada", paso=accion, resultado="ok" if r.ok else "fallo", fase=str(datos.get("fase", "?")))
+    return _pagina(200 if r.ok else 502, clave_resultado=datos)
 

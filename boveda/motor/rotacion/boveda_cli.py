@@ -38,7 +38,7 @@ NO IMPRIME NI UN VALOR: nombres, rutas y huellas.
 """
 import getpass, os, pathlib, re, subprocess, sys, time
 
-from .. import cerrojo, diario, escritores, huellas, parche_env, registro
+from .. import cerrojo, claves, diario, escritores, huellas, parche_env, registro
 from ... import registros as _registros
 from .. import datos as _datos
 from . import _orden
@@ -122,9 +122,19 @@ def _reiniciar(ct, svc) -> bool:
     return r.returncode == 0
 
 
+def tipo_de(nombre: str, mapa: dict = None):
+    """0.7.3: el `tipo` del secreto (ssh, wireguard) o None si es una cadena."""
+    e = (_mapa(mapa).get("services") or {}).get(nombre)
+    return e.get("tipo") if isinstance(e, dict) else None
+
+
 def generar_como(rot, nombre: str) -> str:
     """Igual que rotar.py: misma longitud (32-64) y mismo prefijo que el valor
-    actual. Solo se descifra ESTE secreto, para medirlo; nunca se imprime."""
+    actual. Solo se descifra ESTE secreto, para medirlo; nunca se imprime.
+    0.7.3: una clave con `tipo` se genera con su algoritmo (no se descifra la vieja)."""
+    tipo = tipo_de(nombre)
+    if tipo:
+        return claves.generar(tipo)
     viejo, _ = rot.valor_del_vault(nombre)
     viejo = viejo or ""
     return rot.conservar_prefijo(viejo, rot.generar(max(32, min(len(viejo), 64))))
@@ -155,6 +165,12 @@ def con_rotado(texto: str, nombre: str, fecha: str) -> str:
     """El mapa con `rotado: <fecha>` en el bloque de `nombre`. Edita el TEXTO
     (no vuelca el YAML) para conservar los comentarios, que son media
     documentación. Si el bloque no aparece exactamente una vez, no adivina."""
+    return con_campo(texto, nombre, "rotado", fecha)
+
+
+def con_campo(texto: str, nombre: str, campo: str, valor: str) -> str:
+    """`campo: valor` en el bloque de `nombre` (lo cambia si está, lo añade si no). Lo usan `rotado` y, desde la
+    0.7.3, `publica` (la parte pública de una clave, que cambia al rotarla)."""
     lineas = texto.split("\n")
     cab = [i for i, l in enumerate(lineas) if l == f"  {nombre}:"]
     if len(cab) != 1:
@@ -164,11 +180,28 @@ def con_rotado(texto: str, nombre: str, fecha: str) -> str:
     while fin < len(lineas) and (lineas[fin].startswith("    ") or not lineas[fin].strip()):
         fin += 1
     for j in range(i, fin):
-        if lineas[j].startswith("    rotado:"):
-            lineas[j] = f"    rotado: {fecha}"
+        if lineas[j].startswith(f"    {campo}:"):
+            lineas[j] = f"    {campo}: {valor}"
             return "\n".join(lineas)
-    lineas.insert(i, f"    rotado: {fecha}")
+    lineas.insert(i, f"    {campo}: {valor}")
     return "\n".join(lineas)
+
+
+PUBLICA_OK = re.compile(r"[A-Za-z0-9+/= -]{16,8192}")
+
+
+def con_publica(texto: str, nombre: str, publica: str) -> str:
+    """El mapa con la `publica` nueva de una clave. Entre comillas dobles: el base64 no lleva ni comillas ni
+    barras invertidas, y así ningún carácter (`:` o `#`) cambia el sentido de la línea."""
+    if not PUBLICA_OK.fullmatch(publica):
+        raise NoRotable("la parte pública de la clave no tiene la forma esperada")
+    return con_campo(texto, nombre, "publica", f'"{publica}"')
+
+
+def apuntar_publica(nombre: str, publica: str, mapa: pathlib.Path = None) -> None:
+    mapa = mapa or _datos.datos().mapa
+    leida = cerrojo.huella(mapa)
+    cerrojo.escribir_si_no_cambio(mapa, leida, con_publica(mapa.read_text(), nombre, publica))
 
 
 def marcar_rotado(nombre: str, fecha: str, mapa: pathlib.Path = None) -> None:
@@ -178,10 +211,12 @@ def marcar_rotado(nombre: str, fecha: str, mapa: pathlib.Path = None) -> None:
 
 
 def _reinicios_formato(formatos: list) -> set:
-    """Un destino de formato reinicia su servicio solo si el registro lo declara en ese CT."""
+    """Un destino de formato reinicia su servicio solo si el registro lo declara en ese CT. authorized_keys no reinicia
+    nada (sshd lo lee en cada conexión)."""
     regs = registro.despliegues()
     return {(d["ct"], d["servicio"]) for d in formatos
-            if d.get("servicio") in regs and regs[d["servicio"]]["ct"] == d.get("ct")}
+            if d.get("servicio") in regs and regs[d["servicio"]]["ct"] == d.get("ct")
+            and d.get("formato") != "authorized_keys"}
 
 
 def _cerrar_si_listo(op: str, nombre: str) -> int:
@@ -271,6 +306,10 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
     for ct, svc, ruta, var, linea in plan:
         print(f"  CT{ct} {svc:<18} {ruta}  {var}  → huella de la línea {huellas.h(linea)}")
     for d in formatos:
+        if d.get("formato") == "authorized_keys":
+            print(f"  CT{d['ct']} authorized_keys    de {d.get('fichero', '')}  → se añade la nueva y, al final, "
+                  "se quita la vieja")
+            continue
         print(f"  CT{d['ct']} {d['formato']:<18} {d.get('fichero', '')}  {d.get('var') or ''}  → escritor de formato")
     reinicios = sorted({(ct, svc) for ct, svc, *_ in plan} | _reinicios_formato(formatos))
     print(f"  Reinicios: {', '.join(f'{s}@CT{c}' for c, s in reinicios) or 'ninguno'}")
@@ -312,6 +351,27 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
             diario.cerrar(op, "fallo-vault")
             return 1
         diario.paso(op, "vault", "escrito", huellas.h(nuevo))
+        # 0.7.3: una clave SSH se rota sin dejar a nadie fuera. Primero se AÑADE la pública nueva a cada
+        # authorized_keys (la vieja sigue valiendo), luego van las privadas nuevas, y solo al final se quita la vieja.
+        autorizadas = [d for d in formatos if d.get("formato") == "authorized_keys"]
+        formatos = [d for d in formatos if d.get("formato") != "authorized_keys"]
+        tipo = tipo_de(nombre)
+        if tipo:
+            try:
+                publica = claves.publica(tipo, nuevo)
+                apuntar_publica(nombre, publica)
+            except (claves.ClaveNoValida, NoRotable, cerrojo.CambiadoPorOtro) as ex:
+                print(f"  {ROJO}No se pudo apuntar la parte pública nueva en el mapa ({ex}). "
+                      f"Operación ABIERTA (reanudar).{FIN}")
+                return 1
+            diario.paso(op, "publica", "apuntada", huellas.h(publica))
+        for d in autorizadas:
+            if not escritores.escribir(str(d["ct"]), "authorized_keys_anadir", d.get("fichero", ""), nuevo,
+                                       secreto=nombre):
+                print(f"  {ROJO}No se pudo añadir la clave nueva a authorized_keys de {d.get('fichero')} "
+                      f"(CT {d['ct']}). La vieja sigue puesta. Operación ABIERTA (reanudar).{FIN}")
+                return 1
+            diario.paso(op, f"{d['ct']}:{d.get('fichero', '')}", "anadida", huellas.h(nuevo))
         print(f"  2/5 reescribiendo {len(plan)} línea(s)" + (f" y {len(formatos)} destino(s) de formato" if formatos else "")
               + ", sin descifrar las demás...")
         for ct, svc, ruta, var, linea in plan:
@@ -322,7 +382,8 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
             diario.paso(op, f"{ct}:{ruta}", "aplicado", huellas.h(linea))
         for d in formatos:
             ok = escritores.escribir(str(d["ct"]), d["formato"], d.get("fichero", ""), nuevo,
-                                     clave=d.get("var"), dentro=d.get("dentro"), seccion=d.get("seccion"))
+                                     clave=d.get("clave") or d.get("var"), dentro=d.get("dentro"),
+                                     seccion=d.get("seccion"))
             if not ok:
                 print(f"  {ROJO}Falló CT{d['ct']} {d.get('fichero', '')}. La operación queda ABIERTA: "
                       f"`python3 ops/boveda.py reanudar` la completa con otro valor.{FIN}")
@@ -334,6 +395,13 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
                 print(f"  {ROJO}{svc}@CT{ct} no arrancó bien. Operación ABIERTA (reanudar).{FIN}")
                 return 1
             diario.paso(op, f"{ct}:{svc}", "reiniciado")
+        for d in autorizadas:
+            # Las privadas ya son las nuevas: ahora sí se quita la pública vieja.
+            if not escritores.escribir(str(d["ct"]), "authorized_keys", d.get("fichero", ""), nuevo, secreto=nombre):
+                print(f"  {ROJO}No se pudo quitar la clave vieja de authorized_keys de {d.get('fichero')} "
+                      f"(CT {d['ct']}). Operación ABIERTA (reanudar).{FIN}")
+                return 1
+            diario.paso(op, f"{d['ct']}:{d.get('fichero', '')}", "aplicado", huellas.h(nuevo))
         print(f"  4/5 comprobando contra el proceso vivo...")
         if not rot.verificar_vivo(secreto=nombre):
             print(f"  {ROJO}El proceso no usa el valor nuevo. Operación ABIERTA (reanudar).{FIN}")

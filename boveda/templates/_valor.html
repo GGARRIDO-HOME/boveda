@@ -9,6 +9,6 @@
   <div data-grupo="origen" data-valor="generado" hidden>
     <label for="longitud">Longitud (caracteres){{ ayuda("valor.longitud") }}</label><input id="longitud" type="number" name="longitud" value="32" min="16" max="256">
     <label for="alfabeto">Qué caracteres usa{{ ayuda("valor.alfabeto") }}</label>
-    <select id="alfabeto" name="alfabeto">{% for a in alfabetos or ["alnum", "hex", "simbolos", "urlsafe"] %}<option value="{{ a }}">{{ NOMBRE_ALFABETO.get(a, a) }}</option>{% endfor %}</select>
+    <select id="alfabeto" name="alfabeto">{% for a in alfabetos or ["alnum", "hex", "simbolos", "urlsafe", "wifi"] %}<option value="{{ a }}">{{ NOMBRE_ALFABETO.get(a, a) }}</option>{% endfor %}</select>
   </div>
 </fieldset>

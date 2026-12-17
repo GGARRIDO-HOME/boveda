@@ -102,8 +102,8 @@ def test_servicios_no_lleva_argumentos(maquina):
     assert _orden(maquina, "servicios local /etc")[0] != 0
 
 
-def test_la_version_del_receptor_es_la_0_7_2():
-    assert of.VERSION_RECEPTOR == "0.7.2"
+def test_la_version_del_receptor_es_la_de_hoy():
+    assert of.VERSION_RECEPTOR == "0.7.3"      # 0.7.3: autorizar y autorizadas (claves SSH en authorized_keys)
 
 
 # ── el transporte ───────────────────────────────────────────────────────────────────────────────────

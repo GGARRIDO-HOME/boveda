@@ -47,6 +47,7 @@ NOMBRE = {nombre!r}
 MODO = {modo!r}
 IP_BOVEDA = {ip!r}
 RAICES = {raices!r}
+SSH_USUARIOS = {ssh_usuarios!r}
 CLAVE_BOVEDA = {clave!r}
 FIRMANTE = {firmante!r}
 FUENTES = {{
@@ -93,6 +94,8 @@ def main():
             args = ["--maquina", NOMBRE, "--clave-pub", os.path.join(d, "clave.pub"),
                     "--firmante-pub", os.path.join(d, "firmante.pub"), "--ip-boveda", IP_BOVEDA,
                     "--raices", ",".join(RAICES)]
+            if SSH_USUARIOS:
+                args += ["--ssh-usuario", ",".join(SSH_USUARIOS)]
         rc = instalar_nodo.main(args)
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -117,7 +120,8 @@ def _fuente(nombre: str) -> bytes:
     return (pathlib.Path(of.__file__).parent / nombre).read_bytes()
 
 
-def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmante_pub: str) -> bytes:
+def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmante_pub: str,
+             ssh_usuarios=()) -> bytes:
     """El fichero de alta. Valida todo lo que va dentro: el programa se ejecuta como root en el destino."""
     if not of.NODO.fullmatch(nombre or ""):
         raise ErrorAlta("el nombre del destino: minúsculas, cifras y guion, empezando por letra")
@@ -128,7 +132,11 @@ def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmant
     raices = list(raices or [])
     if modo == "restringido" and (not raices or not all(of.raiz_valida_maquina(r) for r in raices)):
         raise ErrorAlta("las carpetas: rutas absolutas que no sean del sistema (p. ej. /srv, /opt/app)")
+    ssh_usuarios = sorted(set(ssh_usuarios or []))
+    if not all(of.USUARIO_SSH.fullmatch(u) for u in ssh_usuarios):
+        raise ErrorAlta("los usuarios de authorized_keys: nombres de usuario del sistema")
     if modo == "libre":
+        ssh_usuarios = []          # en libre la bóveda ya entra con una shell: no hay límites que ampliar
         firmante_pub = ""          # en libre no hay receptor ni configuración firmada: no lleva clave de firma
     elif not CLAVE.match(firmante_pub or ""):
         raise ErrorAlta("la clave de firma no tiene la forma esperada")
@@ -137,11 +145,14 @@ def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmant
     fuentes = "\n".join(f"    {n!r}: {base64.b64encode(_fuente(n)).decode('ascii')!r}," for n in FUENTES)
     que = ("  - la orden forzada de la bóveda en /usr/local/lib/boveda, con sus límites en /etc/boveda;\n"
            "  - la clave de la bóveda en /root/.ssh/authorized_keys, con command=, restrict y from=."
+           + ("\n  - permiso para que la bóveda ponga y quite SUS claves (líneas boveda:*) en authorized_keys de: "
+              + ", ".join(ssh_usuarios) + "." if ssh_usuarios else "")
            if modo == "restringido" else
            "  - solo la clave de la bóveda en ~/.ssh/authorized_keys de quien lo ejecuta, con restrict y from=\n"
            "    (modo libre: quien tenga esa clave tiene una shell de este usuario).")
     texto = PLANTILLA.format(nombre=nombre, modo=modo, ip=ip, raices=raices if modo == "restringido" else [],
-                             clave=clave_pub, firmante=firmante_pub, fuentes=fuentes, que=que)
+                             ssh_usuarios=ssh_usuarios, clave=clave_pub, firmante=firmante_pub, fuentes=fuentes,
+                             que=que)
     return texto.encode("utf-8")
 
 

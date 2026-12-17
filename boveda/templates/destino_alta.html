@@ -34,7 +34,7 @@ solo si su huella es la de arriba, y no lleva ningún secreto.</p>
 <form method="post" action="{{ url_for('destinos_web.descargar') }}" class="enlinea">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {% for k in ("nombre", "host", "puerto", "usuario", "modo") %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
-  <input type="hidden" name="raices" value="{{ raices }}"><input type="hidden" name="ip" value="{{ ip }}">
+  <input type="hidden" name="raices" value="{{ raices }}"><input type="hidden" name="ssh_usuarios" value="{{ ssh_usuarios }}"><input type="hidden" name="ip" value="{{ ip }}">
   <button type="submit" class="secundario">Descargar el programa</button>
 </form>
 </details>
@@ -42,7 +42,7 @@ solo si su huella es la de arriba, y no lleva ningún secreto.</p>
 <form method="post" action="{{ url_for('destinos_web.escanear') }}" class="caja">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {% for k in ("nombre", "host", "puerto", "usuario", "modo") %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
-  <input type="hidden" name="raices" value="{{ raices }}">
+  <input type="hidden" name="raices" value="{{ raices }}"><input type="hidden" name="ssh_usuarios" value="{{ ssh_usuarios }}">
   <button type="submit">Ya lo pegué: comprobar la máquina</button>
 </form>
 <p><a href="{{ url_for('destinos_web.pagina') }}">Volver</a></p>

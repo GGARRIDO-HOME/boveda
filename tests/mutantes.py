@@ -592,7 +592,8 @@ MUTANTES = [
      '            if False:\n                raise ErrorConfig("Producción no arranca',
      "tests/test_driver.py::test_comprobar_modo_separa_taller_de_produccion"),
     ("Destino sin validar en el hijo (llega al guest)", "boveda/motor/localizar.py",
-     '    malo = entrada_valida(ruta, nombre, dentro, seccion, "postgres_fila" if formato == "postgres_fila" else None)',
+     '    malo = entrada_valida(ruta, nombre, dentro, seccion,\n'
+     '                          formato if formato in ("postgres_fila", "authorized_keys") else None)',
      '    malo = None',
      "tests/test_motor_localizar.py::test_entrada_hostil_se_rechaza_sin_llegar_al_destino"),
     ("Texto del ensayo sin acotar", "boveda/motor/paquete.py",
@@ -676,7 +677,8 @@ MUTANTES = [
      '    if str(d.get("escritura") or "").startswith("manual"):', '    if False:',
      "tests/test_motor_entrega.py::test_destino_de_escritura_manual_no_se_escribe"),
     ('Entrega: no se aplican modo ni dueño', 'boveda/motor/entrega.py',
-     'conector=conector, modo=p["modo"], dueno=p["dueno"])', 'conector=conector, modo=None, dueno=None)',
+     'conector=conector, modo=p["modo"], dueno=p["dueno"], secreto=nombre)',
+     'conector=conector, modo=None, dueno=None, secreto=nombre)',
      'tests/test_motor_entrega.py::test_pem_con_modo_y_dueno_se_aplican_y_se_releen'),
     ("Entrega: sin --aplicar escribe", "boveda/motor/entrega.py",
      '    if not aplicar:\n', '    if False:\n',
@@ -686,7 +688,7 @@ MUTANTES = [
      '        motivo = str(esc.motivo or "el escritor no confirmó la escritura")[:300]',
      "tests/test_motor_entrega.py::test_el_valor_no_sale_si_el_guest_lo_repite_en_un_error"),
     ("Registro: dueno en un formato que no es fichero", "boveda/motor/registro.py",
-     '        elif formato not in ("fichero", "pem"):', '        elif False:',
+     '        elif formato not in FICHERO_ENTERO:', '        elif False:',
      "tests/test_motor_entrega.py::test_dueno_solo_en_fichero_entero_en_el_registro "
      "tests/test_motor_localizar.py::test_dueno_solo_en_fichero_entero_y_con_nombre_de_sistema"),
     ("Mapa: cambiar un destino fuera de rango", "boveda/mapa_texto.py",

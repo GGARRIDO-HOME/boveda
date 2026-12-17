@@ -564,6 +564,42 @@ class MotorDoble(Motor):
             return Resultado(0, f"el nodo {nodo} contesta por su orden forzada")
         return Resultado(0, f"el nodo {nodo} aceptó la configuración (serie 1 huella 0123456789abcdef)")
 
+    # 0.7.3: la rotación de la clave de entrada, sin red: la fase avanza con cada acción; `sitios_clave` lo cambian las
+    # pruebas (un sitio con estado «error» deja la fase donde está).
+    fase_clave = "ninguna"
+    sitios_clave: list = []
+
+    def clave_entrada(self, accion):
+        self._exigir_anclado()
+        if accion not in ("estado", "empezar", "seguir", "cancelar"):
+            raise ErrorMotor("acción de la clave de entrada no válida")
+        if accion != "estado":
+            self._exigir_escritor()
+        self._anotar("clave_entrada", accion)
+        f = self._fallo("clave_entrada")
+        if f:
+            return f
+        sitios = [dict(s) for s in self.sitios_clave]
+        atasco = any(s.get("estado") == "error" for s in sitios)
+        rc, texto = 0, ""
+        if accion == "empezar":
+            if self.fase_clave != "ninguna":
+                return Resultado(1, json.dumps({"error": "ya hay una rotación de la clave de entrada a medias"}))
+            self.fase_clave = "anadiendo"
+        if accion == "cancelar":
+            if self.fase_clave != "anadiendo":
+                return Resultado(1, json.dumps({"error": "solo se cancela mientras se añade la clave nueva"}))
+            self.fase_clave, texto = "ninguna", "cancelada"
+        elif accion in ("empezar", "seguir") and self.fase_clave != "ninguna":
+            if atasco:
+                rc, texto = 1, "falta en algunos sitios"
+            else:
+                self.fase_clave, texto = "ninguna", "rotada: la bóveda entra solo con la clave nueva"
+        out = {"fase": self.fase_clave, "actual": "SHA256:" + "A" * 43, "sitios": sitios, "texto": texto or "sin rotación"}
+        if self.fase_clave == "anadiendo":
+            out["nueva"] = "SHA256:" + "B" * 43
+        return Resultado(rc, json.dumps(out))
+
     def entregar_destino(self, nombre, indice, clave):
         self._exigir_anclado()
         self._exigir_escritor()

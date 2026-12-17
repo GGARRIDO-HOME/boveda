@@ -30,7 +30,11 @@ ALFABETOS = {
     "urlsafe": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
     # Sin $ ` ' " \ ni espacio: un valor GENERADO no debe necesitar comillas en un .env.
     "simbolos": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#%+,-.:=@^_~",
+    # 0.7.3: una contraseña de Wi-Fi se teclea en un móvil o una tele: sin 0/O, 1/l/I, ni símbolos. WPA admite de 8
+    # a 63 caracteres (más es una clave en hexadecimal, no una frase).
+    "wifi": "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789",
 }
+MAX_ALFABETO = {"wifi": 63}
 LONGITUD_MIN, LONGITUD_MAX = 16, 256
 
 
@@ -138,8 +142,9 @@ def nombres_de_env_example(texto: str) -> list:
 def generar_valor(longitud: int, alfabeto: str) -> bytearray:
     if alfabeto not in ALFABETOS:
         raise EntradaInvalida("Alfabeto desconocido.")
-    if not (LONGITUD_MIN <= longitud <= LONGITUD_MAX):
-        raise EntradaInvalida(f"La longitud va de {LONGITUD_MIN} a {LONGITUD_MAX}.")
+    maximo = MAX_ALFABETO.get(alfabeto, LONGITUD_MAX)
+    if not (LONGITUD_MIN <= longitud <= maximo):
+        raise EntradaInvalida(f"La longitud va de {LONGITUD_MIN} a {maximo}.")
     a = ALFABETOS[alfabeto]
     return bytearray("".join(secrets.choice(a) for _ in range(longitud)).encode())
 

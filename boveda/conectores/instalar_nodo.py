@@ -38,6 +38,9 @@ página «Destinos» (boveda/destinos_alta.py), nunca a mano:
   - `--maquina NOMBRE --clave-pub F --firmante-pub F --ip-boveda IP --raices R[,R…]`: lo mismo que en un nodo, con
     límites de máquina (`"modo": "maquina"`, sin CT) y una configuración inicial con `maquina` vacía. Además deja este
     instalador junto a la orden forzada, para poder retirar la clave después (`--retirar-clave-ssh`). Como root.
+  - `--ssh-usuario U[,U…]` (0.7.3, con `--nodo` o `--maquina`): los usuarios en cuyo authorized_keys la bóveda puede
+    poner y quitar SUS claves (las líneas `tipo blob boveda:<secreto>`, operación `autorizar`); el resto del fichero no
+    lo toca nunca. Se suman a los que ya hubiera, como las raíces.
   - `--libre --clave-pub F --ip-boveda IP`: el modo libre. Solo la línea de la clave en authorized_keys DEL USUARIO
     QUE LO EJECUTA, con `from=` y `restrict` pero sin `command=`: quien tenga la clave tiene una shell de ese usuario.
     No instala nada más.
@@ -61,7 +64,7 @@ sys.path.insert(0, HERE)
 import orden_forzada as of  # noqa: E402  (al lado de este fichero; `python3 -I` no añade el directorio)
 
 CONFIG_REAL = "/etc/boveda/orden-forzada.json"
-CMD_REAL = f"python3 -I /usr/local/lib/boveda/orden_forzada.py {CONFIG_REAL}"
+CMD_REAL = f"python3 -I {of.PROGRAMA_REAL} {CONFIG_REAL}"     # la que reconoce `entrada` del receptor (0.7.3)
 TIPOS_CLAVE = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521")
 BLOB = re.compile(r"[A-Za-z0-9+/=]{16,}")
 CT = re.compile(r"[0-9]{1,9}")
@@ -395,8 +398,16 @@ def retirar_clave_ssh(raiz: str, huella: str, *, registrar=None) -> int:
     return len(quitadas)
 
 
+def _ssh_usuarios(previos: dict, nuevos) -> dict:
+    """0.7.3: los usuarios cuyo authorized_keys puede tocar la bóveda (solo sus líneas `boveda:*`). Como las raíces,
+    solo se amplían desde aquí; sin ninguno, la clave no aparece en los límites."""
+    u = sorted(set(previos.get("ssh_usuarios", [])) | set(nuevos))
+    return {"ssh_usuarios": u} if u else {}
+
+
 def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str,
-             firmante_pub: str = None, raices_nodo: list = (), registrar=None, excluidos: list = ()) -> list:
+             firmante_pub: str = None, raices_nodo: list = (), registrar=None, excluidos: list = (),
+             ssh_usuarios: list = ()) -> list:
     """Hace la instalación. -> lista de lo que cambió (vacía si ya estaba todo)."""
     def en(*partes):
         return os.path.join(raiz, *partes)
@@ -436,6 +447,7 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
             **({"excluidos": excl} if excl else {}),
             "raices": sorted(set(previos.get("raices", [])) | set(raices)),
             "raices_nodo": sorted(set(previos.get("raices_nodo", [])) | set(raices_nodo)),
+            **_ssh_usuarios(previos, ssh_usuarios),
         })
     except of.ConfiguracionNoValida as e:
         raise ErrorInstalacion(str(e))
@@ -479,7 +491,7 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
 
 
 def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre: str, firmante_pub: str,
-                     registrar=None) -> list:
+                     registrar=None, ssh_usuarios: list = ()) -> list:
     """0.7.1: el receptor en una máquina sin Proxmox. Como `instalar`, con límites de máquina (sus raíces se AMPLÍAN,
     el nombre queda fijado), una configuración inicial con `maquina` vacía y este instalador al lado de la orden
     forzada (para `--retirar-clave-ssh`). Se niega en un nodo de Proxmox ya preparado: ahí se usa «Nodos».
@@ -504,7 +516,8 @@ def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre
                                "no se cambia desde aquí")
     try:
         limites = of.validar_limites({"version": 1, "modo": of.MODO_MAQUINA, "nodo": nombre,
-                                      "raices": sorted(set((lim_actual or {}).get("raices", [])) | set(raices))})
+                                      "raices": sorted(set((lim_actual or {}).get("raices", [])) | set(raices)),
+                                      **_ssh_usuarios(lim_actual or {}, ssh_usuarios)})
     except of.ConfiguracionNoValida as e:
         raise ErrorInstalacion(str(e))
     if os.path.exists(ruta_firmante):
@@ -585,6 +598,9 @@ def main(argv=None) -> int:
                     help="0.7.1: instala el receptor en esta máquina (sin Proxmox) con ese nombre")
     ap.add_argument("--libre", action="store_true",
                     help="0.7.1: modo libre, solo la clave (sin command=) en authorized_keys de este usuario")
+    ap.add_argument("--ssh-usuario", default="",
+                    help="0.7.3: usuarios (separados por coma) en cuyo authorized_keys la bóveda puede poner y quitar "
+                         "SUS claves (líneas boveda:<secreto>); nada más de ese fichero")
     ap.add_argument("--raiz", default="/", help="prefijo de las rutas: solo para pruebas (sin él, root)")
     a = ap.parse_args(argv)
     if a.libre or a.maquina is not None:
@@ -599,7 +615,8 @@ def main(argv=None) -> int:
         return 2
     try:
         if rotacion:
-            if a.firmante_pub is not None or a.nodo or a.clave_pub or a.ip_boveda or a.ct or a.raices or a.raices_nodo:
+            if a.firmante_pub is not None or a.nodo or a.clave_pub or a.ip_boveda or a.ct or a.raices or a.raices_nodo \
+                    or a.ssh_usuario:
                 print("instalar_nodo: las operaciones de rotación no se combinan con las de instalación",
                       file=sys.stderr)
                 return 2
@@ -629,12 +646,16 @@ def main(argv=None) -> int:
         raices_nodo = _lista(a.raices_nodo, "--raices-nodo", lambda r: of.raiz_valida(r, True), vacia_ok=True)
         cambios = instalar(a.raiz, a.clave_pub, a.ip_boveda, cts, raices, nodo=a.nodo,
                            firmante_pub=a.firmante_pub, raices_nodo=raices_nodo, registrar=_registrar_syslog,
-                           excluidos=excluidos)
+                           excluidos=excluidos, ssh_usuarios=_usuarios(a))
     except ErrorInstalacion as e:
         print(f"instalar_nodo: {e}", file=sys.stderr)
         return 2
     print("instalar_nodo: " + (f"cambió: {', '.join(cambios)}" if cambios else "ya estaba todo"))
     return 0
+
+
+def _usuarios(a) -> list:
+    return _lista(a.ssh_usuario, "--ssh-usuario", lambda u: bool(of.USUARIO_SSH.fullmatch(u)), vacia_ok=True)
 
 
 def _main_maquina(a) -> int:
@@ -646,7 +667,7 @@ def _main_maquina(a) -> int:
         return 2
     try:
         if a.libre:
-            if a.clave_pub is None or a.ip_boveda is None or a.raices or a.firmante_pub:
+            if a.clave_pub is None or a.ip_boveda is None or a.raices or a.firmante_pub or a.ssh_usuario:
                 print("instalar_nodo: --libre lleva --clave-pub y --ip-boveda, nada más", file=sys.stderr)
                 return 2
             import pwd
@@ -663,7 +684,8 @@ def _main_maquina(a) -> int:
                 return 2
             raices = _lista(a.raices, "--raices", of.raiz_valida_maquina)
             cambios = instalar_maquina(a.raiz, a.clave_pub, a.ip_boveda, raices, nombre=a.maquina,
-                                       firmante_pub=a.firmante_pub, registrar=_registrar_syslog)
+                                       firmante_pub=a.firmante_pub, registrar=_registrar_syslog,
+                                       ssh_usuarios=_usuarios(a))
     except ErrorInstalacion as e:
         print(f"instalar_nodo: {e}", file=sys.stderr)
         return 2

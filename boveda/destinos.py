@@ -82,6 +82,16 @@ def validar_modo(modo: str) -> str:
     return modo
 
 
+def validar_ssh_usuarios(texto: str) -> list:
+    """0.7.3: los usuarios cuyo authorized_keys podrá tocar la bóveda en ese destino (solo sus líneas boveda:*).
+    Opcional: vacía, ninguno."""
+    usuarios = sorted({u.strip() for u in re.split(r"[,\s]+", texto or "") if u.strip()})
+    malos = [u for u in usuarios if not of.USUARIO_SSH.fullmatch(u)]
+    if malos:
+        raise ErrorDestinos(f"esos usuarios no valen ({', '.join(malos)}): nombres de usuario del sistema")
+    return usuarios
+
+
 def validar_raices(texto: str) -> list:
     raices = sorted({r.strip().rstrip("/") for r in re.split(r"[,\s]+", texto or "") if r.strip()})
     if not raices:
@@ -226,7 +236,7 @@ def _guardar_altas(estado: pathlib.Path, altas: dict) -> None:
 
 
 def preparar_alta(estado: pathlib.Path, ahora: float, *, nombre: str, host: str, puerto: int, usuario: str, modo: str,
-                  raices: list, ip: str, sha: str) -> str:
+                  raices: list, ip: str, sha: str, ssh_usuarios: list = ()) -> str:
     """Apunta un alta y devuelve su código (de un solo uso, caduca en VIDA_ALTA). Se guarda la huella del código, no el
     código. Una nueva para el mismo destino sustituye a la anterior."""
     if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
@@ -237,6 +247,7 @@ def preparar_alta(estado: pathlib.Path, ahora: float, *, nombre: str, host: str,
     codigo = secrets.token_urlsafe(24)
     altas[_huella_codigo(codigo)] = {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario,
                                      "modo": modo, "raices": list(raices), "ip": ip, "sha": sha,
+                                     "ssh_usuarios": list(ssh_usuarios),
                                      "caduca": ahora + VIDA_ALTA}
     _guardar_altas(estado, altas)
     return codigo

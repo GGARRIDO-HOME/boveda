@@ -73,11 +73,14 @@ NOMBRE_MODO_CORTO = {m: t.rsplit(" (", 1)[0] for m, t in NOMBRE_MODO.items()}
 NOMBRE_SECCION = {"services": "De programas: una línea, va a un .env",
                   "infrastructure": "De infraestructura: puede tener varias líneas (claves, ficheros)"}
 NOMBRE_ALFABETO = {"alnum": "Letras y números", "hex": "Hexadecimal (0-9, a-f)", "simbolos": "Con símbolos (sin comillas ni espacios)",
-                   "urlsafe": "Seguro para URL (letras, números, - y _)"}
+                   "urlsafe": "Seguro para URL (letras, números, - y _)",
+                   "wifi": "Para una red Wi-Fi (letras y números que no se confunden; hasta 63)"}
+# 0.7.3: las claves que la bóveda sabe generar (motor/claves.py).
+NOMBRE_TIPO = {"ssh": "clave SSH (ed25519)", "wireguard": "clave de WireGuard"}
 MODOS_SECRETO = tuple((m, NOMBRE_MODO[m]) for m in ("interna", "externa", "derivada", "no_rotar"))
 
 
 def registrar(app) -> None:
     app.jinja_env.globals.update(ayuda=boton, ayudas_usadas=usadas, NOMBRE_REINICIO=NOMBRE_REINICIO,
                                  NOMBRE_MODO=NOMBRE_MODO, NOMBRE_MODO_CORTO=NOMBRE_MODO_CORTO, NOMBRE_SECCION=NOMBRE_SECCION,
-                                 NOMBRE_ALFABETO=NOMBRE_ALFABETO, MODOS_SECRETO=MODOS_SECRETO)
+                                 NOMBRE_ALFABETO=NOMBRE_ALFABETO, MODOS_SECRETO=MODOS_SECRETO, NOMBRE_TIPO=NOMBRE_TIPO)

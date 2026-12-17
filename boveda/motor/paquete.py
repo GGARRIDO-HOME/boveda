@@ -79,6 +79,7 @@ M_COPIAS = "boveda.motor.copias"
 M_LOCALIZAR = "boveda.motor.localizar"
 M_ENTREGA = "boveda.motor.entrega"
 M_NODOS = "boveda.motor.nodos"
+M_CLAVE_ENTRADA = "boveda.motor.clave_entrada"
 FIRMAR_SI_CAMBIA = "si-cambia"          # el mismo valor que conectores/elegir.MODO_SI_CAMBIA (lo comprueba un test)
 M_ROTAR_BD = "boveda.motor.rotacion.rotar_clave_bd"
 M_DERIVADA = "boveda.motor.rotacion.derivada_web"
@@ -897,6 +898,17 @@ class MotorPaquete(Motor):
         extra = [str(guest)] if guest is not None else []
         return self._correr(self._mod(M_NODOS, accion, nodo, *extra), clave=clave if accion == "configurar" else None,
                             tiempo=600 if accion == "explorar" else 300 if accion in ("inventario", "buscar") else 120)
+
+    def clave_entrada(self, accion: str) -> Resultado:
+        """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta."""
+        if accion not in ("estado", "empezar", "seguir", "cancelar"):
+            raise ErrorMotor("acción de la clave de entrada no válida")
+        args = self._mod(M_CLAVE_ENTRADA, accion)
+        if accion == "estado":
+            return self._correr(args, tiempo=60)
+        self._exigir_escritor()
+        with self._sin_cerrojo():
+            return self._correr(args, tiempo=900)
 
     def entregar_destino(self, nombre: str, indice: int, clave: str) -> Resultado:
         self._exigir_escritor()

@@ -44,6 +44,9 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `postgres_probar` | objetivo, contenedor o `-`, base, rol | sí | 0.7.2. ¿Conecta ese rol a esa base con la clave de stdin? (`PGPASSWORD`, `SELECT 1`) |
 | `mysql_usuario` | objetivo, `rol`, host, huella de la clave | sí | 0.7.2. `ALTER USER` con la clave de stdin. El usuario ha de estar en `roles.mysql` (`rol@host`) |
 | `mysql_probar` | objetivo, base, rol | sí | 0.7.2. ¿Conecta? (`MYSQL_PWD`) |
+| `autorizar` | objetivo, usuario, `boveda:<secreto>`, `poner` o `anadir` | sí: «tipo blob» | 0.7.3. La línea de una clave pública en `~/.ssh/authorized_keys` de ese usuario, con el comentario `boveda:<secreto>`. `poner` la deja como la única con ese comentario (quita la vieja); `anadir` la suma (rotación). Las demás líneas no se tocan. El usuario ha de estar en `ssh_usuarios` de los LÍMITES y el comentario en `autorizadas` de la configuración. Corre COMO ESE USUARIO (`runuser` o `setpriv`; sin ellos, no se hace), por renombrado y con `chmod 600`. Una clave que ya esté en una línea sin esa marca se niega (7); un `.ssh` o un `authorized_keys` que es un enlace, también (9) |
+| `autorizadas` | objetivo, usuario | no | 0.7.3. Las líneas `tipo blob boveda:x` de ese usuario (las demás no salen) |
+| `entrada` | `local`, `leer`, `anadir` o `dejar` | sí: «tipo blob» (vacío con `leer`) | 0.7.3, solo en modo máquina. Las claves con las que entra la bóveda: las líneas de `authorized_keys` de root con SU orden forzada. `anadir` suma otra clave con las MISMAS opciones (`command=`, `restrict`, `from=` de la que hay), nunca más de dos; `dejar` deja solo esa y quita las otras de la bóveda. No toca otras líneas ni sigue enlaces. Devuelve «tipo blob» de las que quedan. En un nodo de Proxmox se niega: allí la clave se cambia desde su consola |
 
 La clave de las cuatro operaciones de base de datos tiene que casar con `[A-Za-z0-9._~+-]{12,128}` y con la huella
 anunciada; nunca va en argv. En la configuración firmada, un CT o la `maquina` pueden llevar
@@ -372,6 +375,11 @@ El mismo programa, instalado en una máquina que no es Proxmox (`docs/DESTINOS.m
 - **Cerrojo**: `/run/lock/boveda.lock`.
 - **Retirar**: `instalar_nodo.py --retirar-clave-ssh HUELLA` puede dejar `authorized_keys` vacío en una máquina (en un
   nodo se niega, para no dejarlo sin acceso).
+- **`ssh_usuarios`** (0.7.3, opcional): `["git", …]` en los límites, que solo pone la persona en la máquina
+  (`instalar_nodo.py --ssh-usuario`, o el campo del alta). Son los usuarios en cuyo `authorized_keys` la bóveda puede
+  poner las líneas de sus secretos de tipo clave SSH (`autorizar`). Se suman, como las raíces. En la configuración
+  firmada, `maquina` (o un CT) lleva `"autorizadas": {USUARIO: ["boveda:<secreto>", …]}`, y cada usuario tiene que
+  estar en los límites.
 
 Probado contra un `sshd` real (ensayo de la 0.7.1): la clave no da `id` ni `cat`, ni pty, ni reenvío (`-W`), ni lee
 `/etc/shadow` o escribe `authorized_keys` aunque se pidan como `leer`/`escribir local`.

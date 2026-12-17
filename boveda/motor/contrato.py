@@ -167,6 +167,12 @@ class Motor(abc.ABC):
     # nodo; necesita la clave). El nodo tiene que estar conectado (boveda/nodos_conexion.py).
 
     @abc.abstractmethod
+    def clave_entrada(self, accion: str) -> Resultado: ...
+    # 0.7.3, página «Destinos»: rotar la clave con la que la bóveda entra en nodos y destinos
+    # (motor/clave_entrada.py). `estado` (solo lectura) | `empezar` | `seguir` | `cancelar` (con el escritor). JSON en
+    # `texto`: fase, huellas y cómo está cada sitio.
+
+    @abc.abstractmethod
     def entregar_destino(self, nombre: str, indice: int, clave: str) -> Resultado: ...
     # Escribe UN destino con formato del secreto `nombre` (su posición `indice` en `destinos`). El valor
     # lo lee el proceso hijo del vault; la web no lo ve.

@@ -1,5 +1,31 @@
 # Cambios
 
+## 0.7.3
+Seguridad: no
+
+Cuarta parte de la 0.7 (`docs/DISENO-0.7.md`): **claves SSH y de WireGuard como secreto**, y rotar la clave con la
+que entra la bóveda.
+
+- **Secretos de tipo clave** (`tipo: ssh` o `wireguard` en `services`, con su `publica` en el mapa): la bóveda la
+  genera (Ed25519, X25519) o comprueba la que pegas; la ficha enseña la pública y su huella. Una clave SSH con frase
+  se rechaza.
+- **Formatos nuevos**: `clave_ssh` (la privada entera, `0600`), `authorized_keys` (la línea pública
+  `tipo blob boveda:<secreto>` en el `authorized_keys` de un usuario), `wireguard` (`PrivateKey` del `[Interface]`) y
+  `wireguard_par` (`PublicKey` del `[Peer]` marcado `# boveda: X`).
+- **Receptor 0.7.3**: operaciones `autorizar` y `autorizadas`, solo para los usuarios que la persona deja en los
+  límites (`--ssh-usuario`, o el campo nuevo del alta) y solo con las líneas `boveda:*`; corren como ese usuario.
+  Operación `entrada` (solo en una máquina) para rotar la clave de la bóveda. Hay que volver a pegar la línea del
+  alta para tenerlo.
+- **Rotar una clave SSH** sin dejar a nadie fuera: añade la pública nueva, entrega las privadas, reinicia, quita la
+  vieja y verifica. El verificador compara `authorized_keys` y los `.conf` de WireGuard con el mapa y el vault.
+- **Rotar la clave de entrada** desde «Destinos» (`python -m boveda.motor.clave_entrada`): la nueva se suma por la
+  conexión de ahora, pasa a ser la de entrar y se retira la vieja; mientras dura, ssh ofrece las dos. Los nodos de
+  Proxmox, desde su consola.
+- Alfabeto **Wi-Fi** en los generadores (sin caracteres que se confunden, hasta 63).
+- `cryptography` pasa a ser dependencia propia (ya se instalaba con `webauthn`; la versión no cambia).
+- La CI contra `sshd` real prueba además `authorized_keys` con un inicio de sesión de verdad y la rotación de la
+  clave de entrada.
+
 ## 0.7.2
 Seguridad: no
 

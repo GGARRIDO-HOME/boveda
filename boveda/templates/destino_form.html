@@ -16,19 +16,19 @@
     <label for="sec">Secreto</label>
     <select id="sec" name="secreto">{% for n in nombres %}<option value="{{ n }}" {{ 'selected' if n == secreto }}>{{ n }}</option>{% endfor %}</select>
   {% endif %}
-  <label for="fmt">Formato</label>
+  <label for="fmt">Formato{{ ayuda("destino.formato") }}</label>
   <select id="fmt" name="formato">{% for f in formatos %}<option value="{{ f }}" {{ 'selected' if f == v.get('formato') }}>{{ f }}</option>{% endfor %}</select>
-  <label for="fich">Fichero (ruta absoluta en el CT; en postgres_fila, el nombre de la base)</label>
+  <label for="fich">Fichero (ruta absoluta en el CT; en postgres_fila, el nombre de la base; en authorized_keys, el usuario)</label>
   <input id="fich" type="text" name="fichero" value="{{ v.get('fichero', '') }}" required spellcheck="false">
-  <label for="cl">Clave o variable (yaml, php, env_ml, yaml_lista; en postgres_fila, tabla.columna:id=N)</label>
+  <label for="cl">Clave o variable (yaml, php, env_ml, yaml_lista; en postgres_fila, tabla.columna:id=N; en wireguard_par, la marca del [Peer])</label>
   <input id="cl" type="text" name="clave" value="{{ v.get('clave') or v.get('var') or '' }}" spellcheck="false">
   <label for="sc">Sección (solo yaml)</label>
   <input id="sc" type="text" name="seccion" value="{{ v.get('seccion', '') }}" spellcheck="false">
   <label for="dt">Contenedor Docker, si el fichero vive dentro de uno</label>
   <input id="dt" type="text" name="dentro" value="{{ v.get('dentro', '') }}" spellcheck="false">
-  <label for="md">Modo del fichero entero (fichero o pem)</label>
+  <label for="md">Modo del fichero entero (fichero, pem o clave_ssh)</label>
   <input id="md" type="text" name="modo" value="{{ v.get('modo', '') }}" placeholder="0600" spellcheck="false">
-  <label for="du">Dueño del fichero entero (fichero o pem)</label>
+  <label for="du">Dueño del fichero entero (fichero, pem o clave_ssh)</label>
   <input id="du" type="text" name="dueno" value="{{ v.get('dueno', '') }}" spellcheck="false">
   <button type="submit" class="secundario">Ensayar</button>
   <a class="boton secundario" href="{{ url_for('ver_programa', svc=svc) }}">Cancelar</a>

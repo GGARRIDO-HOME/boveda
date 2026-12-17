@@ -66,6 +66,8 @@ enlace simbólico, base sin fila) · 7 el fichero cambió desde la lectura · 8 
 Registro: una línea por operación (operación, objetivo, argumentos y resultado) en el fichero que
 dice `registro` de la configuración, o en syslog si no lo dice. NUNCA contenidos.
 """
+import base64
+import binascii
 import fcntl
 import fnmatch
 import hashlib
@@ -122,7 +124,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.7.2"
+VERSION_RECEPTOR = "0.7.3"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -148,6 +150,18 @@ UNIDAD = re.compile(r"[A-Za-z0-9@_][A-Za-z0-9@_.-]{0,127}")
 BASE = re.compile(r"[A-Za-z0-9_]{1,63}")
 RELACION = re.compile(r"[a-z_][a-z0-9_]{0,62}(\.[a-z_][a-z0-9_]{0,62})?")
 IDENT = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+# 0.7.3: authorized_keys. El usuario del sistema cuyas claves se gestionan, el comentario de la línea que lleva la
+# bóveda (`boveda:<secreto>`, distinto de los de su propia clave: «boveda» y «boveda-libre») y la clave pública que
+# llega por stdin, sin opciones: «tipo blob».
+USUARIO_SSH = re.compile(NOMBRE_DUENO)
+COMENTARIO_AUT = re.compile(r"boveda:[a-z0-9_]{1,64}")
+ACCION_AUT = re.compile(r"poner|anadir")
+# 0.7.3, `entrada`: la clave con la que la bóveda entra en esta máquina (la línea de root con la orden forzada).
+ACCION_ENTRADA = re.compile(r"leer|anadir|dejar")
+PROGRAMA_REAL = "/usr/local/lib/boveda/orden_forzada.py"
+MAX_CLAVES_ENTRADA = 2          # la de ahora y la nueva, mientras dura una rotación
+TIPOS_CLAVE_AUT = (b"ssh-ed25519", b"ecdsa-sha2-nistp256", b"ecdsa-sha2-nistp384", b"ecdsa-sha2-nistp521", b"ssh-rsa")
+LINEA_AUT = re.compile(rb"(" + b"|".join(TIPOS_CLAVE_AUT) + rb") ([A-Za-z0-9+/]{16,8192}={0,2})\n?")
 CONDICION = re.compile(r"[a-z_][a-z0-9_]{0,62}=[0-9]{1,18}")
 NODO = re.compile(r"[a-z][a-z0-9-]{0,62}")
 QUIEN = re.compile(r"[A-Za-z0-9@._:-]{1,120}")
@@ -349,6 +363,10 @@ VALIDOS = {
     "host_mysql": HOST_MYSQL.fullmatch,
     "url": URL_PRUEBA.fullmatch,
     "segundos": SEGUNDOS.fullmatch,
+    "usuario": USUARIO_SSH.fullmatch,
+    "comentario": COMENTARIO_AUT.fullmatch,
+    "accion": ACCION_AUT.fullmatch,
+    "accion_entrada": ACCION_ENTRADA.fullmatch,
 }
 
 # operación -> (tipos de argumento, ¿lleva contenido por stdin?)
@@ -381,6 +399,13 @@ OPERACIONES = {
     "mysql_usuario": (("objetivo", "rol", "host_mysql", "huella"), True),
     "mysql_probar": (("objetivo", "base", "rol"), True),
     "postfix_recargar": (("objetivo", "ruta"), False),
+    # 0.7.3: la línea de una clave pública en `authorized_keys` de un usuario de los límites (`ssh_usuarios`), y las
+    # líneas de la bóveda que tiene. La clave llega por stdin.
+    "autorizar": (("objetivo", "usuario", "comentario", "accion"), True),
+    "autorizadas": (("objetivo", "usuario"), False),
+    # 0.7.3: rotar la clave con la que la bóveda entra en una máquina (solo `local`, en modo máquina): leer las suyas,
+    # añadir otra con las MISMAS opciones (`command=`, `restrict`, `from=`) o dejar solo una. La clave, por stdin.
+    "entrada": (("objetivo", "accion_entrada"), True),
     "cerrojo_tomar": (("objetivo", "quien"), False),
     "cerrojo_leer": (("objetivo",), False),
     "cerrojo_soltar": (("objetivo", "quien"), False),
@@ -391,7 +416,8 @@ OPERACIONES_DE_LECTURA_LIBRE = {"inventario", "buscar", "leer_adoptar", "huellas
 OPERACIONES_DE_CT = {"buscar", "leer_adoptar", "servicios", "vivo",
                      "reiniciar", "estado", "en_fallo", "contenedores", "prueba_http", "recrear",
                      "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado",
-                     "postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar"}
+                     "postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar",
+                     "autorizar", "autorizadas"}
 OPERACIONES_DE_CLAVE_BD = {"postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar"}
 OPERACIONES_DE_NODO = {"inventario", "postfix_recargar", "cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar",
                        OPERACION_CONFIGURAR}
@@ -536,6 +562,58 @@ GUION_REINICIAR = 'exec systemctl restart "$1"'
 GUION_ESTADO = 'systemctl is-active "$1" 2>/dev/null\nexit 0'
 GUION_EN_FALLO = "systemctl --failed --plain --no-legend --no-pager 2>/dev/null | cut -d ' ' -f 1\nexit 0"
 GUION_POSTFIX = 'postmap "$1" || exit 4\nsystemctl reload postfix 2>/dev/null || systemctl restart postfix'
+
+# 0.7.3: `authorized_keys` de un usuario. La parte que toca el fichero corre COMO ESE USUARIO (runuser o setpriv): un
+# usuario que cambie su `.ssh` por un enlace a la de root entre la comprobación y el `mv` solo puede escribir donde ya
+# podía. Solo se tocan las líneas «tipo blob COMENTARIO» con el comentario exacto de este secreto; las demás quedan
+# tal cual y en su orden. Si la clave ya está en otra línea (la de la propia bóveda con su `command=`, o una que puso
+# la persona), se niega (7): no se cambian las restricciones de una línea ajena. `poner` deja una sola línea con ese
+# comentario (en el sitio de la primera); `anadir` añade la nueva al final y conserva las otras (la rotación quita la
+# vieja después). `leer` da las líneas de la bóveda. Códigos: 3 no existe el usuario, 5 no hay cómo cambiar de
+# usuario, 9 `.ssh` o el fichero no son lo que deben (un enlace, un directorio).
+GUION_AUTORIZAR_DENTRO = r'''
+set -u
+umask 077
+d="$1/.ssh"; f="$d/authorized_keys"
+[ -L "$d" ] && exit 9
+if [ ! -d "$d" ]; then
+  [ "$3" = leer ] && exit 0
+  [ -e "$d" ] && exit 9
+  mkdir -m 700 "$d" || exit 4
+fi
+[ -L "$f" ] && exit 9
+src=/dev/null
+if [ -e "$f" ]; then [ -f "$f" ] || exit 9; src=$f; fi
+if [ "$3" = leer ]; then
+  awk 'NF == 3 && $3 ~ /^boveda:[a-z0-9_]+$/' "$src"; exit 0
+fi
+t=$(mktemp "$d/.boveda-XXXXXX") || exit 4
+awk -v c="$2" -v l="$4" -v a="$3" '
+BEGIN { split(l, k, " "); b = k[2]; p = 0; aj = 0 }
+NF == 3 && $3 == c { if (a == "poner") { if (!p) { print l " " c; p = 1 } next } if ($2 == b) next; print; next }
+{ for (i = 1; i <= NF; i++) if ($i == b) aj = 1; print }
+END { if (aj) exit 7; if (!p) print l " " c }' "$src" > "$t" || { r=$?; rm -f "$t"; exit $r; }
+chmod 600 "$t" && mv -f "$t" "$f" || { rm -f "$t"; exit 4; }
+awk -v c="$2" 'NF == 3 && $3 == c' "$f"
+'''
+GUION_AUTORIZAR = (r"""
+set -u
+u=$1; c=$2; a=$3; l=
+if [ "$a" != leer ]; then l=$(head -c 9000) || exit 4; fi
+ent=$(getent passwd "$u") || exit 3
+h=$(printf '%s\n' "$ent" | cut -d: -f6)
+case "$h" in /?*) ;; *) exit 3 ;; esac
+g=""" + "'" + GUION_AUTORIZAR_DENTRO.replace("'", "'\\''") + "'" + r"""
+if [ "$(id -u "$u")" = 0 ]; then
+  sh -c "$g" _ "$h" "$c" "$a" "$l"
+elif command -v runuser >/dev/null 2>&1; then
+  runuser -u "$u" -- sh -c "$g" _ "$h" "$c" "$a" "$l"
+elif command -v setpriv >/dev/null 2>&1; then
+  setpriv --reuid="$(id -u "$u")" --regid="$(id -g "$u")" --init-groups -- sh -c "$g" _ "$h" "$c" "$a" "$l"
+else
+  exit 5
+fi
+""")
 
 # Estado de los contenedores para el healthcheck: `docker ps -a` y el contador de reinicios de cada
 # uno. Sin Docker, dice SIN_DOCKER y el cliente mira la unidad de systemd. Una línea «SIN_DOCKER» o
@@ -872,7 +950,7 @@ def _validar_ficheros(f, donde):
 
 
 def _validar_ct(ct, e):
-    claves = {"ficheros", "directorios_compose", "unidades", "contenedores", "postgres", "roles"}
+    claves = {"ficheros", "directorios_compose", "unidades", "contenedores", "postgres", "roles", "autorizadas"}
     if set(e) - claves:
         raise ConfiguracionNoValida(f"CT {ct}: claves desconocidas {sorted(set(e) - claves)}")
     _validar_ficheros(e.get("ficheros", {}), f"CT {ct}.ficheros")
@@ -898,6 +976,11 @@ def _validar_ct(ct, e):
                         raise ConfiguracionNoValida(f"CT {ct}: columna no válida ({col!r})")
     if "roles" in e:
         _validar_roles(ct, e["roles"])
+    aut = e.get("autorizadas", {})
+    if not isinstance(aut, dict) or not all(
+            isinstance(u, str) and USUARIO_SSH.fullmatch(u) and isinstance(cs, list) and cs
+            and all(isinstance(x, str) and COMENTARIO_AUT.fullmatch(x) for x in cs) for u, cs in aut.items()):
+        raise ConfiguracionNoValida(f"CT {ct}: autorizadas es usuario -> [boveda:secreto]")
 
 
 def _validar_roles(ct, roles):
@@ -978,7 +1061,8 @@ def validar_limites(l):
     0.7.1: con `"modo": "maquina"`, los límites de una máquina sin Proxmox (`_validar_limites_maquina`)."""
     if isinstance(l, dict) and l.get("modo") == MODO_MAQUINA:
         return _validar_limites_maquina(l)
-    if not isinstance(l, dict) or set(l) - {"version", "nodo", "cts", "excluidos", "raices", "raices_nodo", "pve"} \
+    if not isinstance(l, dict) or set(l) - {"version", "nodo", "cts", "excluidos", "raices", "raices_nodo", "pve",
+                                            "ssh_usuarios"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites: forma no válida (version 1, nodo, cts, excluidos, raices, "
                                     "raices_nodo)")
@@ -998,12 +1082,22 @@ def validar_limites(l):
     if not isinstance(raices_nodo, list) or not all(raiz_valida(r, True) for r in raices_nodo):
         raise ConfiguracionNoValida("los límites: raices_nodo tiene que ser una lista (puede estar vacía) de rutas "
                                     "absolutas del nodo")
+    _validar_ssh_usuarios(l)
     return l
+
+
+def _validar_ssh_usuarios(l):
+    """0.7.3: los usuarios cuyo `authorized_keys` puede tocar la bóveda (solo sus líneas `boveda:*`). Opcional."""
+    u = l.get("ssh_usuarios", [])
+    if not isinstance(u, list) or not all(isinstance(x, str) and USUARIO_SSH.fullmatch(x) for x in u) \
+            or len(set(u)) != len(u):
+        raise ConfiguracionNoValida("los límites: ssh_usuarios tiene que ser una lista de usuarios del sistema")
 
 
 def _validar_limites_maquina(l):
     """Los límites de una máquina: versión, modo, su nombre y sus raíces (de su propio disco). Nada más."""
-    if set(l) != {"version", "modo", "nodo", "raices"} or l.get("version") != 1:
+    if not {"version", "modo", "nodo", "raices"} <= set(l) <= {"version", "modo", "nodo", "raices", "ssh_usuarios"} \
+            or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites de la máquina: forma no válida (version 1, modo, nodo, raices)")
     if not isinstance(l["nodo"], str) or not NODO.fullmatch(l["nodo"]):
         raise ConfiguracionNoValida("los límites: nodo tiene que ser el nombre de la máquina")
@@ -1011,6 +1105,7 @@ def _validar_limites_maquina(l):
     if not isinstance(raices, list) or not raices or not all(raiz_valida_maquina(r) for r in raices):
         raise ConfiguracionNoValida("los límites de la máquina: raices tiene que ser una lista de rutas absolutas que "
                                     "no sean del sistema")
+    _validar_ssh_usuarios(l)
     return l
 
 
@@ -1074,6 +1169,7 @@ def comprobar_limites(c, l):
     for ct, e in c.get("cts", {}).items():
         if not guest_en_limites(l, ct):
             raise ConfiguracionNoValida(f"el CT {ct} no está en los límites del nodo")
+        _autorizadas_en_limites(e, l, f"CT {ct}")
         for ruta in e.get("ficheros", {}):
             dentro(ruta, f"CT {ct}")
         for d in e.get("directorios_compose", []):
@@ -1091,6 +1187,12 @@ def comprobar_limites(c, l):
         ajenos = [p for p in c["ruta_binarios"].split(":") if p not in RUTA_BINARIOS_DEFECTO.split(":")]
         if ajenos:
             raise ConfiguracionNoValida("ruta_binarios: directorios fuera de los del sistema")
+
+
+def _autorizadas_en_limites(e, l, donde: str) -> None:
+    fuera = sorted(set(e.get("autorizadas", {})) - set(l.get("ssh_usuarios", [])))
+    if fuera:
+        raise ConfiguracionNoValida(f"{donde}: los límites no dejan gestionar las claves SSH de {', '.join(fuera)}")
 
 
 def _comprobar_limites_maquina(c, l):
@@ -1113,6 +1215,7 @@ def _comprobar_limites_maquina(c, l):
             raise ConfiguracionNoValida(f"ruta bloqueada en la máquina: {donde} ({ruta!r})")
 
     e = c.get("maquina", {})
+    _autorizadas_en_limites(e, l, "la máquina")
     for ruta in e.get("ficheros", {}):
         dentro(ruta, "fichero")
     for d in e.get("directorios_compose", []):
@@ -1299,6 +1402,10 @@ def ejecucion(op, args):
         return GUION_MYSQL_PROBAR, [args[1], args[2]], TOPE_SALIDA_TEXTO, None
     if op == "postfix_recargar":
         return GUION_POSTFIX, [args[1]], TOPE_SALIDA_TEXTO, None
+    if op == "autorizar":
+        return GUION_AUTORIZAR, [args[1], args[2], args[3]], TOPE_SALIDA_TEXTO, None
+    if op == "autorizadas":
+        return GUION_AUTORIZAR, [args[1], "-", "leer"], TOPE_SALIDA_TEXTO, None
     if op == "cerrojo_tomar":
         return GUION_CERROJO_TOMAR, [CERROJO, args[1]], TOPE_SALIDA_TEXTO, None
     if op == "cerrojo_leer":
@@ -1380,6 +1487,18 @@ def traducir(op, rc, salida, contenido=None):
         if rc != 0:
             raise Parada(FALLO, "postmap o postfix no recargaron")
         return b""
+    if op in ("autorizar", "autorizadas"):
+        if rc == 3:
+            raise Parada(NO_EXISTE, "ese usuario no existe")
+        if rc == 5:
+            raise Parada(FALLO, "no hay runuser ni setpriv para escribir como ese usuario")
+        if rc == 7:
+            raise Parada(RECHAZO, "esa clave ya está en authorized_keys en una línea que no es de la bóveda")
+        if rc == 9:
+            raise Parada(RECHAZO, ".ssh o authorized_keys no es un directorio o un fichero normal (¿un enlace?)")
+        if rc != 0:
+            raise Parada(FALLO, "no se pudo escribir authorized_keys")
+        return lineas_autorizadas(salida, contenido)
     if op == "cerrojo_tomar":
         if rc != 0:
             raise Parada(OCUPADO, "el cerrojo lo tiene otro")
@@ -1397,6 +1516,124 @@ def traducir(op, rc, salida, contenido=None):
             raise Parada(FALLO, "no se pudo soltar el cerrojo")
         return b""
     raise Parada(RECHAZO, "operación desconocida")
+
+
+def linea_autorizable(entrada) -> bool:
+    """La clave pública que llega por stdin: «tipo blob», sin opciones, y el tipo de dentro del blob es el de fuera."""
+    m = LINEA_AUT.fullmatch(entrada or b"")
+    if not m:
+        return False
+    try:
+        blob = base64.b64decode(m.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    n = int.from_bytes(blob[:4], "big") if len(blob) >= 4 else 0
+    return 4 + n <= len(blob) and blob[4:4 + n] == m.group(1)
+
+
+# ── 0.7.3: la clave con la que entra la bóveda ──────────────────────────────────────────────────────
+
+def _linea_de_entrada(ruta_config: str):
+    """La línea de root con la orden forzada de la bóveda, como la escribe `instalar_nodo` (LINEA_AK), para ESTA
+    configuración. -> expresión con (from, tipo, blob)."""
+    orden = f"python3 -I {PROGRAMA_REAL} {ruta_config}"
+    return re.compile(r'command="' + re.escape(orden) + r'",restrict,from="([0-9A-Fa-f:.]{2,45})" ('
+                      + "|".join(re.escape(t.decode()) for t in TIPOS_CLAVE_AUT) + r') ([A-Za-z0-9+/]{16,8192}={0,2})'
+                      r' boveda')
+
+
+def _ruta_entrada(ruta_config: str) -> str:
+    """authorized_keys de root: el de la raíz donde está la configuración (`/etc/boveda/…` -> `/root/.ssh/…`). Así las
+    pruebas, con su configuración en otra raíz, nunca tocan el de verdad."""
+    base = os.path.dirname(os.path.abspath(ruta_config))            # …/etc/boveda
+    raiz = os.path.dirname(os.path.dirname(base))
+    return os.path.join(raiz, "root", ".ssh", "authorized_keys")
+
+
+def _de_quien_es(ruta: str, directorio: bool) -> None:
+    try:
+        st = os.lstat(ruta)
+    except FileNotFoundError:
+        raise Parada(NO_EXISTE, "no hay authorized_keys de root: la bóveda no entra por aquí")
+    if stat.S_ISLNK(st.st_mode) or not (stat.S_ISDIR(st.st_mode) if directorio else stat.S_ISREG(st.st_mode)):
+        raise Parada(RECHAZO, f"{ruta} es un enlace o no es {'un directorio' if directorio else 'un fichero'}: "
+                              "no se toca")
+    if st.st_uid != os.geteuid() or st.st_mode & 0o022:
+        raise Parada(RECHAZO, f"{ruta} no es solo de root: no se toca")
+
+
+def claves_de_entrada(accion: str, entrada, ruta_config: str) -> bytes:
+    """`entrada local leer|anadir|dejar`: las claves con las que la bóveda entra aquí (las líneas con SU orden forzada),
+    «tipo blob» por línea. `anadir` suma la de stdin con las mismas opciones que la que hay (nunca más de
+    MAX_CLAVES_ENTRADA); `dejar` deja solo la de stdin y quita las otras de la bóveda. Las demás líneas, tal cual."""
+    ruta = _ruta_entrada(ruta_config)
+    _de_quien_es(os.path.dirname(ruta), True)
+    _de_quien_es(ruta, False)
+    patron = _linea_de_entrada(ruta_config)
+    nueva = None
+    if accion != "leer":
+        if not linea_autorizable(entrada):
+            raise Parada(RECHAZO, "eso no es una clave pública «tipo blob» sin opciones")
+        nueva = LINEA_AUT.fullmatch(entrada).group(1, 2)
+        nueva = (nueva[0].decode(), nueva[1].decode())
+    fd = os.open(os.path.join(os.path.dirname(os.path.abspath(ruta_config)), CERROJO_CONFIG),
+                 os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            crudo = _leer_seguro(ruta, "authorized_keys de root", tope=TOPE_ENTRADA)
+        except ConfiguracionNoValida as e:
+            raise Parada(RECHAZO, f"{e}: no se toca")
+        lineas = crudo.decode("utf-8", "surrogateescape").splitlines(keepends=True)
+        suyas = [(i, patron.fullmatch(l.rstrip("\n"))) for i, l in enumerate(lineas)]
+        suyas = [(i, m) for i, m in suyas if m]
+        salida = lineas
+        if nueva is not None:
+            esta = [i for i, m in suyas if m.group(2, 3) == nueva]
+            otra = [l for i, l in enumerate(lineas) if i not in {j for j, _ in suyas}
+                    and not l.lstrip().startswith("#") and re.search(r"(^|\s)" + re.escape(nueva[1]) + r"(\s|$)", l)]
+            if otra:
+                raise Parada(CAMBIO, "esa clave ya está en authorized_keys de root en una línea que no es de la bóveda")
+            if not suyas:
+                raise Parada(NO_EXISTE, "authorized_keys de root no tiene la línea de la bóveda")
+            if accion == "anadir" and not esta:
+                if len(suyas) >= MAX_CLAVES_ENTRADA:
+                    raise Parada(RECHAZO, f"ya hay {len(suyas)} claves de la bóveda: termina la rotación antes")
+                desde = suyas[0][1].group(1)
+                orden = f"python3 -I {PROGRAMA_REAL} {ruta_config}"
+                linea = f'command="{orden}",restrict,from="{desde}" {nueva[0]} {nueva[1]} boveda\n'
+                if not patron.fullmatch(linea.rstrip("\n")):
+                    raise Parada(FALLO, "la línea nueva no tiene la forma de la de la bóveda")
+                salida = [*lineas]
+                if salida and not salida[-1].endswith("\n"):
+                    salida[-1] += "\n"
+                salida.append(linea)
+            elif accion == "dejar":
+                if not esta:
+                    raise Parada(RECHAZO, "esa clave no es una de las de la bóveda aquí: no se quita ninguna")
+                quitar = {i for i, m in suyas if m.group(2, 3) != nueva}
+                salida = [l for i, l in enumerate(lineas) if i not in quitar]
+            if salida != lineas:
+                _escribir_atomico(ruta, "".join(salida).encode("utf-8", "surrogateescape"), 0o600)
+        quedan = [patron.fullmatch(l.rstrip("\n")) for l in salida]
+        return "".join(f"{m.group(2)} {m.group(3)}\n" for m in quedan if m).encode()
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def lineas_autorizadas(salida: bytes, contenido=None) -> bytes:
+    """Las líneas de la bóveda que devolvió el guion, comprobadas; con `contenido` (autorizar), la clave tiene que
+    estar entre ellas."""
+    lineas = [l for l in salida.decode("ascii", errors="replace").split("\n") if l]
+    for l in lineas:
+        partes = l.split(" ")
+        if len(partes) != 3 or not COMENTARIO_AUT.fullmatch(partes[2]) \
+                or not linea_autorizable(" ".join(partes[:2]).encode()):
+            raise Parada(COMPROBACION, "authorized_keys devolvió una línea que no es de la bóveda")
+    if contenido is not None and contenido.strip().decode("ascii") not in {" ".join(l.split(" ")[:2]) for l in lineas}:
+        raise Parada(COMPROBACION, "la clave no quedó en authorized_keys")
+    return "".join(l + "\n" for l in lineas).encode("ascii")
 
 
 def _comprobar_escritura(salida: bytes, contenido) -> bytes:
@@ -1612,6 +1849,12 @@ def permisos(cfg, op, args):
         if op == "mysql_probar" and not any(u.split("@")[0] == args[2] and x.get("base") == args[1]
                                             for u, x in usuarios.items()):
             raise Parada(RECHAZO, "usuario de MySQL no permitido aquí")
+    elif op == "autorizar":
+        if args[2] not in _ct(cfg, objetivo).get("autorizadas", {}).get(args[1], []):
+            raise Parada(RECHAZO, "esa clave no se gestiona en authorized_keys de ese usuario aquí")
+    elif op == "autorizadas":
+        if args[1] not in _ct(cfg, objetivo).get("autorizadas", {}):
+            raise Parada(RECHAZO, "las claves de ese usuario no se gestionan aquí")
     elif op == "postfix_recargar":
         if args[1] != cfg.get("postfix_mapa"):
             raise Parada(RECHAZO, "mapa de postfix no permitido en este nodo")
@@ -1726,6 +1969,15 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
         comprobar_fichero_nodo(args[1], limites["raices"], maquina=True)
     if op == "vivo":
         return hacer_vivo(cfg, args[0], entrada, tipo)
+    if op == "entrada":
+        if not maquina or args[0] != OBJETIVO_LOCAL:
+            raise Parada(RECHAZO, "la clave de entrada de un nodo de Proxmox se cambia desde su consola")
+        return claves_de_entrada(args[1], entrada, ruta_config)
+    if op in ("autorizar", "autorizadas") and args[1] not in limites.get("ssh_usuarios", []):
+        # 0.7.3: los usuarios cuyas claves puede tocar la bóveda los pone la persona en la máquina, no la configuración.
+        raise Parada(RECHAZO, "los límites de esta máquina no dejan gestionar las claves de ese usuario")
+    if op == "autorizar" and not linea_autorizable(entrada):
+        raise Parada(RECHAZO, "eso no es una clave pública «tipo blob» sin opciones")
     guion, gargs, tope, cont = ejecucion(op, args)
     if op.startswith("cerrojo_"):
         # La ruta del cerrojo es la de la configuración del nodo (por defecto, la del desplegador; en una máquina, la

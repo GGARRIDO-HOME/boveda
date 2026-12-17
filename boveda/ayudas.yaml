@@ -347,6 +347,16 @@ secreto.retirar:
   que: "Lo quita de la bóveda y de la lista de secretos. Borrarlo no lo desactiva: el valor sigue activo en el proveedor."
   cuidado: "No se puede quitar mientras lo usen programas. Primero hay que quitarlo de ellos."
 
+secreto.clave:
+  titulo: "Una clave con parte pública"
+  que: "Este secreto es una clave. La privada solo la tiene el vault; la pública no es secreta y sale aquí, con su huella, para reconocerla."
+  cuidado: "Al rotar una clave SSH, la bóveda añade la pública nueva, entrega la privada y solo al final quita la vieja: nadie se queda fuera."
+
+destino.formato:
+  titulo: "Cómo se escribe el secreto"
+  que: "fichero y pem escriben el fichero entero. yaml, php, env_ml y yaml_lista cambian una línea. clave_ssh escribe una clave privada SSH. authorized_keys pone la pública en las claves de un usuario. wireguard cambia PrivateKey y wireguard_par cambia PublicKey en el [Peer] marcado con «# boveda: MARCA»."
+  cuidado: "authorized_keys solo vale si en esa máquina se instaló la receptora con --ssh-usuario para ese usuario. La privada se entrega fuera de .ssh y se usa con IdentityFile."
+
 secreto.panel:
   titulo: "Dónde se gestiona"
   que: "Enlace a la página del proveedor donde se crea o se borra este valor. Abrirlo no cambia nada."
@@ -369,6 +379,11 @@ nuevo_secreto.seccion:
   que: "Una línea es un valor normal, como una contraseña. Varias líneas son certificados o ficheros enteros."
   cuidado: "Esta web solo cambia los de una línea."
 
+nuevo_secreto.tipo:
+  titulo: "Una clave SSH o de WireGuard"
+  que: "La bóveda puede generar la clave o guardar la que pegues. La privada va cifrada en el vault; la pública se guarda en el mapa y se enseña. Al rotarla, la bóveda genera otra del mismo tipo."
+  dudas: "Para entregarla: «clave_ssh» escribe la privada en un fichero, «authorized_keys» pone la pública en las claves de un usuario y «wireguard» o «wireguard_par» tocan la configuración de wg-quick."
+
 nuevo_secreto.modo:
   titulo: "Quién genera el valor nuevo"
   que: "Decide cómo se cambiará este secreto más adelante. Mira el glosario de modos para elegir el que corresponde."
@@ -390,7 +405,7 @@ valor.longitud:
 
 valor.alfabeto:
   titulo: "Caracteres permitidos"
-  que: "Qué letras, cifras y signos puede tener el valor generado. «Letras y números» sirve para casi todo. «Hexadecimal» usa solo 0 a 9 y de la a a la f. «Con símbolos» añade signos, pero nunca comillas ni espacios. «Seguro para URL» solo usa letras, números, - y _."
+  que: "Qué letras, cifras y signos puede tener el valor generado. «Letras y números» sirve para casi todo. «Hexadecimal» usa solo 0 a 9 y de la a a la f. «Con símbolos» añade signos, pero nunca comillas ni espacios. «Seguro para URL» solo usa letras, números, - y _. «Wi-Fi» evita los que se confunden al teclearlos (0 y O, 1 y l) y llega hasta 63."
 
 rotar.copias:
   titulo: "Buscar copias antes de cambiar"
@@ -607,6 +622,17 @@ destinos.modo:
   que: "Restringido: en la máquina se instala el receptor de la bóveda y su clave solo puede pedir sus operaciones, dentro de las carpetas que digas. Libre: solo la clave, sin receptor."
   dudas: "Elige restringido. El libre es para máquinas sin python3."
   cuidado: "En modo libre, quien entre en la bóveda tiene una shell en esa máquina con ese usuario."
+
+destinos.ssh_usuarios:
+  titulo: "Claves SSH en authorized_keys"
+  que: "Si un secreto es una clave SSH, la bóveda puede poner su parte pública en authorized_keys de estos usuarios, y quitarla al rotar. Solo toca sus propias líneas, las que terminan en «boveda:» y el nombre del secreto."
+  cuidado: "Quien controle la bóveda podrá entrar como esos usuarios con una clave suya. Pon solo los que lo necesiten; root, solo si de verdad hace falta."
+
+destinos.clave_entrada:
+  titulo: "Rotar la clave de entrada"
+  que: "Crea una clave nueva y la suma en cada destino por la conexión de ahora; cuando la tienen todos, entra con la nueva y quita la vieja. Mientras dura, ofrece las dos, así que nada deja de contestar."
+  dudas: "Un nodo de Proxmox recibe la nueva desde su Shell: vuelve a pegar la orden de «Nodos» y después la de retirar la vieja que sale aquí."
+  cuidado: "Un destino que no contesta deja la rotación a medias: pulsa «Seguir» cuando vuelva."
 
 destinos.migrar:
   titulo: "Las máquinas por migrar"
