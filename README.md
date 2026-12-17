@@ -237,7 +237,8 @@ valor. Ver [`empaquetado/boveda.env.ejemplo`](empaquetado/boveda.env.ejemplo).
 | `BOVEDA_AGENTES_TECHO_DIA` | Propuestas por testigo y día (UTC), con o sin valor; al llegar, 429 para todos. | `200` |
 | `BOVEDA_SIN_TAILSCALE` | `1` = arrancar sin `BOVEDA_LOGINS`. Solo para el taller y la demo, que lo ponen solos | `0` |
 | `BOVEDA_COOKIE_SEGURA` | Cookie `Secure` | `1` |
-| `BOVEDA_SESION_MIN` | Minutos sin uso hasta bloquear | `15` |
+| `BOVEDA_SESION_MIN` | Minutos sin uso hasta bloquear. Cuenta el uso de verdad (teclado, ratón, rueda) y avisa dos minutos antes, con «Seguir trabajando» | `15` |
+| `BOVEDA_SESION_MAX_HORAS` | Horas como mucho desde que se desbloquea, se use o no; luego hay que volver a poner la frase (`0` = sin tope) | `12` |
 | `BOVEDA_INTENTOS` / `BOVEDA_VENTANA_MIN` | Fallos de frase por login (o IP) y su ventana | `5` / `15` |
 | `BOVEDA_PIMIENTA` | Pimienta de las huellas. Antes se llamaba `HOMELAB_PIMIENTA`, y ese nombre sigue aceptándose | `/var/lib/boveda/pimienta-huellas` |
 | `BOVEDA_CERROJO`, `BOVEDA_DIARIO` | Se pasan a las herramientas; el cerrojo y el diario son los mismos para la web y para la CLI de rescate dentro del CT, así se excluyen la una a la otra | — |

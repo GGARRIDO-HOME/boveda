@@ -293,6 +293,8 @@ class Sesion:
     login: str = ""
     identidad: bytearray | None = None
     expira: float = 0.0
+    # 0.7.5: cuándo se desbloqueó. El uso alarga `expira`, pero nunca más allá de abierta + el tope de horas.
+    abierta: float = 0.0
     pendientes: dict = field(default_factory=dict)
     # Valores que han pasado por esta sesión (pegados, generados, revelados).
     # Sirven para rechazar un mensaje de commit que los lleve; se borran al bloquear.
@@ -300,6 +302,17 @@ class Sesion:
 
     def desbloqueada(self, ahora: float) -> bool:
         return self.identidad is not None and ahora < self.expira
+
+    def alargar(self, ahora: float, minutos: float, horas_max: float) -> None:
+        """Hay uso: la sesión sigue `minutos` más, sin pasar del tope desde que se desbloqueó (0 = sin tope)."""
+        fin = ahora + minutos * 60
+        if horas_max > 0:
+            fin = min(fin, self.abierta + horas_max * 3600)
+        self.expira = fin
+
+    def en_el_tope(self, horas_max: float) -> bool:
+        """El tope de horas es lo que manda: seguir usándola ya no la alarga."""
+        return horas_max > 0 and self.expira >= self.abierta + horas_max * 3600
 
     def clave(self) -> str:
         """La identidad como str para SOPS_AGE_KEY. Copia efímera e inevitable."""
@@ -313,6 +326,7 @@ class Sesion:
         borrar(self.identidad)
         self.identidad = None
         self.expira = 0.0
+        self.abierta = 0.0
         for p in self.pendientes.values():
             borrar(p.valor)
             p.valor = None

@@ -34,6 +34,6 @@
   <label for="frase">Frase de tu identidad</label>
   <input id="frase" type="password" name="frase" autocomplete="current-password" required autofocus>
   <button type="submit">Desbloquear</button>
-  <p class="suave">La identidad se abre en la memoria del servidor y se borra al bloquear o tras {{ config_min|default(15) }} min sin uso.</p>
+  <p class="suave">La identidad se abre en la memoria del servidor y se borra al bloquear o tras {{ sesion_min }} min sin uso (te avisa dos minutos antes y puedes seguir){% if sesion_max_horas > 0 %}, y como mucho a las {{ sesion_max_horas }} h{% endif %}.</p>
 </form>
 {% endblock %}

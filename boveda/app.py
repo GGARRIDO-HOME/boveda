@@ -37,6 +37,7 @@ from .registros import Auditoria, CacheEnsayos, Diario, ValorEnRegistro
 COOKIE = "boveda_sid"
 CSP = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
 VIDA_PENDIENTE = 600
+SESION_AVISO = 120                   # 0.7.5: segundos antes del bloqueo por inactividad en que sale el aviso
 URL_PANEL = re.compile(r"https?://[^\s'\"<>]+")
 DOMINIO_PANEL = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}(/[^\s'\"<>]*)?$")
 VIDA_COPIAS = 3600                       # una búsqueda de copias vale una hora para autorizar una rotación
@@ -1185,12 +1186,15 @@ def _registrar(app: Flask) -> None:
         if request.method == "POST":
             if g.cookie_nueva or not S.csrf_valido(g.sesion, request.form.get("_csrf")):
                 abort(403)
+        # 0.7.5: preguntar cuánto queda (/sesion/estado) no es usarla: ni la alarga ni va al registro.
+        solo_mira = request.endpoint == "sesion_estado"
         if g.sesion.desbloqueada(ahora()):
-            g.sesion.expira = ahora() + cfg().sesion_min * 60      # 15 min SIN USO
+            if not solo_mira:                                      # 15 min SIN USO, con el tope de horas
+                g.sesion.alargar(ahora(), cfg().sesion_min, cfg().sesion_max_horas)
         elif g.sesion.identidad is not None:
             g.sesion.bloquear()                                    # caducó: se borra ya
             auditar("sesion-caducada")
-        if request.method == "GET" and not anonimo:      # sin entrar no se audita cada GET (se llenaría el log)
+        if request.method == "GET" and not anonimo and not solo_mira:   # sin entrar no se audita cada GET
             auditar("acceso", ruta=request.path)
 
     @app.after_request
@@ -1213,10 +1217,15 @@ def _registrar(app: Flask) -> None:
     @app.context_processor
     def contexto():
         s = g.get("sesion")
-        restante = int((s.expira - ahora()) // 60) if s is not None and s.desbloqueada(ahora()) else 0
+        abierta = s is not None and s.desbloqueada(ahora())
+        restante = int((s.expira - ahora()) // 60) if abierta else 0
         return {"csrf": s.csrf if s else "", "desbloqueada": desbloqueada(), "quien": g.get("quien", ""),
                 "acceso_clave": cfg().acceso == "clave", "con_acceso": bool(g.get("acceso")),
                 "minutos": restante,
+                # 0.7.5: lo que necesita el aviso de inactividad (base.html y static/sesion.js).
+                "sesion_quedan": int(s.expira - ahora()) if abierta else 0,
+                "sesion_tope": abierta and s.en_el_tope(cfg().sesion_max_horas),
+                "sesion_min": cfg().sesion_min, "sesion_max_horas": cfg().sesion_max_horas, "sesion_aviso": min(SESION_AVISO, cfg().sesion_min * 30),
                 # Instalando, aún no hay bóveda: el aviso de solo lectura («créala en Arranque») confunde. En su lugar,
                 # base.html dice que se sigue en el asistente (0.4.2, visto en la primera instalación real).
                 "instalando": cfg().instalacion,
@@ -1671,7 +1680,8 @@ def _registrar(app: Flask) -> None:
             return _pagina_desbloqueo(403, fallo=True)
         g.sesion.bloquear()
         g.sesion.identidad = ident
-        g.sesion.expira = ahora() + cfg().sesion_min * 60
+        g.sesion.abierta = ahora()
+        g.sesion.alargar(ahora(), cfg().sesion_min, cfg().sesion_max_horas)
         ext("sesiones").rotar(g.sesion)
         g.cookie_rotada = True
         auditar("desbloqueo")
@@ -1690,6 +1700,24 @@ def _registrar(app: Flask) -> None:
         siguiente = request.form.get("siguiente", "")
         # Solo rutas locales: «//host» o «/\\host» serían otro sitio (redirección abierta).
         return redirect(siguiente if re.fullmatch(r"/(?!/)[a-z0-9/_-]*", siguiente or "") else url_for("inicio"))
+
+    # ── 0.7.5: el aviso de inactividad (static/sesion.js) ────────────────────
+    # El navegador cuenta el uso de verdad (teclado, ratón, rueda, tocar): antes solo contaban las peticiones, y leer
+    # o rellenar un formulario largo bloqueaba la bóveda con el dueño delante. Dos minutos antes avisa y deja seguir.
+    def _estado_sesion():
+        s = g.sesion
+        abierta = s.desbloqueada(ahora())
+        return jsonify({"desbloqueada": abierta,
+                        "quedan": max(0, int(s.expira - ahora())) if abierta else 0,
+                        "tope": abierta and s.en_el_tope(cfg().sesion_max_horas)})
+
+    @app.get("/sesion/estado")
+    def sesion_estado():
+        return _estado_sesion()
+
+    @app.post("/sesion/seguir")
+    def sesion_seguir():
+        return _estado_sesion()            # el uso ya la alargó en antes(); aquí solo se cuenta lo que queda
 
     @app.post("/bloquear")
     def bloquear():

@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.7.5
+Seguridad: no
+
+- **La sesión desbloqueada no se cierra con el dueño delante.** Antes solo contaban las peticiones: leer una página o
+  rellenar un formulario largo durante `BOVEDA_SESION_MIN` minutos bloqueaba la bóveda. Ahora el navegador cuenta el
+  uso de verdad (teclado, ratón, rueda, tocar) y se lo dice al servidor como mucho una vez por minuto
+  (`POST /sesion/seguir`, con CSRF).
+- **Aviso como el de los bancos**, dos minutos antes del bloqueo por inactividad: «¿Sigues ahí?», con cuenta atrás,
+  «Seguir trabajando» y «Bloquear ahora». Antes de avisar pregunta al servidor (`GET /sesion/estado`, que ni alarga
+  la sesión ni va al registro): si otra pestaña la usó, no molesta. Al llegar a cero lleva a «Desbloquear» y vuelve
+  a la misma página.
+- **Tope de horas** (`BOVEDA_SESION_MAX_HORAS`, 12 por defecto, `0` = sin tope): desde que se desbloquea, se use o
+  no; el aviso lo dice y ya no ofrece alargar.
+- La cabecera dice «abierta» sin los minutos, que engañaban: el aviso llega a tiempo.
+
 ## 0.7.4
 Seguridad: no
 

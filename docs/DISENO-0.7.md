@@ -193,7 +193,8 @@ remota, 0.6.0), **cómo se llega a la web** y el primer destino (opcional).
 | 0.7.1 | Receptor en modo `maquina`, página Destinos, alta con línea, transporte SSH directo, migración de las máquinas de la 0.4 |
 | 0.7.2 | Explorar (`servicios`), adoptar en cualquier destino, rotar contraseña de base de datos por operaciones (A2, A3) |
 | 0.7.3 | Claves SSH como secreto (crear, entregar, `authorized_keys`, rotar), WireGuard y generadores |
-| 0.7.4 | «Darle acceso directo» a un guest por el nodo. Imagen Docker |
+| 0.7.4 | «Darle acceso directo» a un guest por el nodo (la imagen Docker, tras la 0.8) |
+| 0.7.5 | La sesión sigue mientras se usa: aviso de inactividad y tope de horas |
 
 Cada fase con sus pruebas y mutantes, como hasta ahora. Las pruebas del receptor en modo `maquina` corren contra un
 `sshd` de verdad en un contenedor de la CI.
@@ -290,3 +291,19 @@ Al hacer la 0.7.4:
 - **El mapa no se reescribe solo**: `ct: 151` sigue yendo por el nodo, que es lo que hay que hacer mientras el CT
   esté en él. Lo dice la página al terminar.
 - **La imagen Docker queda para el final**, tras la 0.8, como se acordó.
+
+Al hacer la 0.7.5 (pedida tras probar la web: «si estoy dentro no quiero que se bloquee»):
+
+- **Desbloquear sigue siendo distinto de entrar.** Entrar (contraseña o passkey, `boveda/acceso.py`) dice quién
+  eres. Desbloquear descifra la identidad age, que vive en memoria mientras la sesión está abierta. Juntarlos haría
+  falta guardar la identidad cifrada con algo de la entrada, y eso sería otra copia de la llave. Lo descartado es
+  eso. Lo que se arregla es que la sesión desbloqueada no caduque con el dueño usándola.
+- **Cuenta el uso de verdad**, no solo las peticiones. `static/sesion.js` manda como mucho un `POST /sesion/seguir`
+  por minuto de uso, con CSRF y sin datos. El servidor sigue mandando: caduca a los `BOVEDA_SESION_MIN` sin uso y el
+  hilo de purga borra la identidad aunque el navegador esté cerrado.
+- **Un aviso como el de los bancos**, 2 min antes (como mucho la mitad de la sesión). Con el aviso abierto, mover el
+  ratón no cuenta; solo su botón o Escape. Antes de avisar, y antes de mandar a «Desbloquear», pregunta a
+  `GET /sesion/estado`, que no la alarga, por si otra pestaña la usó.
+- **Un tope absoluto** de `BOVEDA_SESION_MAX_HORAS` (12) desde el desbloqueo. Cubre a quien deja la pestaña abierta
+  con algo que la toque sin parar. Se descartó la caducidad fija sin uso, porque era lo que molestaba, y también la
+  sesión sin límite.

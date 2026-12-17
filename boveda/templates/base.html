@@ -7,6 +7,7 @@
 <title>{% block titulo %}Bóveda{% endblock %} · Bóveda</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 <script src="{{ url_for('static', filename='confirmar.js') }}" defer></script>
+{% if desbloqueada %}<script src="{{ url_for('static', filename='sesion.js') }}" defer></script>{% endif %}
 {% if acceso_clave %}<script src="{{ url_for('static', filename='passkeys.js') }}" defer></script>{% endif %}
 </head>
 <body>
@@ -42,7 +43,7 @@
   </nav>
   <div class="sesion">
     {% if desbloqueada %}
-      <span class="etiqueta ok">abierta · {{ minutos }} min</span>
+      <span title="Se bloquea tras {{ sesion_min }} min sin usarla; antes te avisa" class="etiqueta ok">abierta</span>
       <form method="post" action="{{ url_for('bloquear') }}" class="enlinea">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <button type="submit">Bloquear</button>
@@ -92,6 +93,28 @@
   <form method="dialog"><button type="submit" autofocus>Entendido</button></form>
 </dialog>
 {% endfor %}
+{% if desbloqueada %}
+{# 0.7.5: el aviso de inactividad. static/sesion.js lo abre {{ sesion_aviso }} s antes del bloqueo; sin JS, la sesión
+   caduca igual (en el servidor) a los {{ sesion_min }} min sin peticiones. #}
+<div id="sesion-vigia" hidden data-quedan="{{ sesion_quedan }}" data-aviso="{{ sesion_aviso }}"
+     data-tope="{{ '1' if sesion_tope else '0' }}" data-csrf="{{ csrf }}"
+     data-estado="{{ url_for('sesion_estado') }}" data-seguir="{{ url_for('sesion_seguir') }}"
+     data-desbloquear="{{ url_for('desbloquear') }}"></div>
+<dialog class="confirmar" id="sesion-aviso" aria-labelledby="sesion-aviso-t" aria-describedby="sesion-aviso-texto">
+  <h2 id="sesion-aviso-t">¿Sigues ahí?</h2>
+  <p id="sesion-aviso-texto">Hace rato que no usas la bóveda. Por seguridad se bloqueará en
+    <strong id="sesion-cuenta">2:00</strong>: lo que esté a medias sin guardar se pierde.</p>
+  <p id="sesion-aviso-tope" hidden>La sesión llega a su tope de horas y no se puede alargar más: para seguir, vuelve
+    a desbloquear con la frase.</p>
+  <div class="acciones">
+    <form method="post" action="{{ url_for('bloquear') }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" class="secundario">Bloquear ahora</button>
+    </form>
+    <button type="button" id="sesion-seguir" autofocus>Seguir trabajando</button>
+  </div>
+</dialog>
+{% endif %}
 <dialog class="confirmar" id="confirmar-global" aria-labelledby="confirmar-t">
   <h2 id="confirmar-t">¿Seguro?</h2>
   <p id="confirmar-texto"></p>

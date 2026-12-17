@@ -194,9 +194,11 @@ Antes de actualizar, `tailscale serve` tiene que estar activo (`tailscale serve 
 ## El límite de Python con la identidad en memoria
 
 La identidad se descifra (age con scrypt, `pyrage.passphrase`) **en memoria**,
-en un `bytearray` que se sobrescribe con ceros al bloquear o tras
-`BOVEDA_SESION_MIN` minutos sin uso. Un hilo la purga aunque no lleguen
-peticiones.
+en un `bytearray` que se sobrescribe con ceros al bloquear, tras
+`BOVEDA_SESION_MIN` minutos sin uso o a las `BOVEDA_SESION_MAX_HORAS` de
+desbloquearla. Un hilo la purga aunque no lleguen peticiones. El navegador
+cuenta el uso que el servidor no ve y avisa antes del bloqueo; sin JS, la
+sesión caduca igual a los minutos sin peticiones.
 
 **Pero Python deja copias inmutables.** Hay varias:
 

@@ -179,6 +179,8 @@ class Config:
     sin_tailscale: bool = False
     cookie_segura: bool = True
     sesion_min: int = 15
+    # 0.7.5: horas como mucho desde que se desbloqueó, se use o no (0 = sin tope).
+    sesion_max_horas: int = 12
     intentos: int = 5
     ventana_min: int = 15
     pimienta: pathlib.Path | None = None
@@ -256,6 +258,7 @@ class Config:
             sin_tailscale=_bool("BOVEDA_SIN_TAILSCALE", False),
             cookie_segura=_bool("BOVEDA_COOKIE_SEGURA", True),
             sesion_min=_int("BOVEDA_SESION_MIN", 15),
+            sesion_max_horas=_int("BOVEDA_SESION_MAX_HORAS", 12),
             intentos=_int("BOVEDA_INTENTOS", 5),
             ventana_min=_int("BOVEDA_VENTANA_MIN", 15),
             pimienta=(_ruta("BOVEDA_PIMIENTA") or _ruta("HOMELAB_PIMIENTA")       # el nombre de antes de la 0.4
