@@ -1,5 +1,36 @@
 # Cambios
 
+## 0.7.1
+Seguridad: no
+
+Segunda parte de la 0.7 (`docs/DISENO-0.7.md`): **destinos por SSH**. La bóveda entrega a cualquier máquina Linux a la
+que llegue por SSH, con su propia clave y sin Proxmox (`docs/DESTINOS.md`).
+
+- **Página «Destinos».** Nombre, dirección, usuario, modo y carpetas. La bóveda prepara un programa de alta y enseña
+  una línea para pegar en la máquina (`curl` + `sha256sum -c` + `python3 -I`). El código sirve una vez y caduca en 15
+  minutos; la bóveda guarda solo su sha256. Sin curl o sin confianza en el certificado, «Descargar el programa».
+  Después, «Escanear» y «Confirmar» con la huella que imprimió el programa, como con un nodo.
+- **El receptor: la orden forzada en modo `maquina`** (`conectores/orden_forzada.py`, `instalar_nodo.py --maquina`).
+  Las operaciones de servicio van a `local`, sin `pct`; la configuración firmada lleva una entrada `maquina`; lista
+  negra propia (`/etc/boveda`, `/boot`, `/home/*/.ssh`… y ningún `.ssh` ni `.gnupg` en la ruta, dada o resuelta);
+  el fichero de un servicio puede ser de su usuario, sus carpetas tienen que ser de root. `inventario` da la versión
+  del receptor y los contenedores Docker. `docs/ORDEN-FORZADA.md`, «Modo máquina».
+- **Modo libre**, en rojo: solo la clave (`restrict,from=`), sin receptor, con el usuario que pega la línea. Quien
+  entra en la bóveda tiene una shell allí. Para máquinas sin `python3`.
+- **Transporte SSH directo** (`elegir.OrdenFirmada`, `operaciones.SshLibre`): un destino restringido va a su receptor;
+  uno libre, con los guiones de siempre. Si `estado/destinos.json` no se puede leer, no se entrega a nadie.
+- **Migración de las máquinas de la 0.4.** Las de `boveda.yaml` con `ssh:` salen en Destinos «por migrar»; un destino
+  con el mismo nombre las sustituye sin tocar el mapa. Hasta entonces siguen igual.
+- **Quitar un destino** enseña la línea que retira la clave en la máquina. En una máquina, `--retirar-clave-ssh`
+  puede dejar `authorized_keys` vacío (en un nodo sigue negándose).
+- `python -m boveda.motor.nodos comprobar|inventario|configurar NOMBRE` vale también para un destino.
+- Ensayo real contra un CT con `sshd`: la clave del receptor no da `id`, ni pty, ni reenvío, ni lee `/etc/shadow`
+  ni escribe `authorized_keys`. De él salieron tres arreglos: dos destinos en la misma máquina comparten la clave de
+  servidor (quitar uno no la borra), el inventario libre sin permiso de Docker no falla, y retirar en una máquina.
+
+**En una instalación existente.** Nada cambia hasta dar de alta un destino. `destino:` en el mapa llega en la 0.7.2;
+hasta entonces, `ct: NOMBRE`.
+
 ## 0.7.0
 Seguridad: no
 

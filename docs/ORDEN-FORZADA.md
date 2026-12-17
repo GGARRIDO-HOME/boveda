@@ -1,4 +1,4 @@
-# Orden forzada: el único comando que la clave de la bóveda puede ejecutar en un nodo
+# Orden forzada: el único comando que la clave de la bóveda puede ejecutar en un nodo (o en un destino)
 
 Código: `boveda/conectores/orden_forzada.py` (lo que corre en el nodo, solo biblioteca
 estándar) y `boveda/conectores/operaciones.py` (el lado cliente y el generador de la configuración).
@@ -340,6 +340,31 @@ Ensayado en nodo5 (PVE 9.2, qga 10.0, 2026-11-26):
 
 Un sobre sin `exited` o sin `exitcode`, o que no es JSON, es un fallo (4); `out-truncated` o más de 1 MiB, código 5.
 Solo VM Linux con el agente instalado y activado (Options → QEMU Guest Agent). La web dice cómo activarlo.
+
+## Modo máquina (0.7.1): el receptor de un destino
+
+El mismo programa, instalado en una máquina que no es Proxmox (`docs/DESTINOS.md`). Lo marca el fichero de límites:
+`{"version": 1, "modo": "maquina", "nodo": NOMBRE, "raices": [...]}` (solo esas claves). Lo instala
+`instalar_nodo.py --maquina` desde el programa de alta, siempre como root.
+
+- **Objetivos.** Las operaciones de servicio (`leer`, `escribir`, `recrear`, `reiniciar`, `probar`…) van a `local`,
+  sin `pct` ni `qm`. Las del propio receptor (`inventario`, `cerrojo_*`, `configurar`, `postfix_recargar`) siguen
+  con `nodo`. Un número, o `nodo` para una operación de servicio, se rechaza; en un nodo de Proxmox, `local` también.
+- **Configuración.** La firmada lleva una entrada `maquina` con la forma de un CT (ficheros, contenedores, compose,
+  unidades); no hay CT ni `nodo_ficheros`. Todo fichero y carpeta de compose ha de estar dentro de las raíces, con la
+  ruta resuelta comprobada; las rutas dentro de un contenedor se comprueban por forma.
+- **Lista negra** (`LISTA_NEGRA_MAQUINA`): la de un CT más `/etc/boveda`, `/usr/local/lib/boveda`, `/boot`,
+  `/home/*/.ssh`, `/etc/pve` y `/var/lib/pve-cluster`; y un componente `.ssh` o `.gnupg` en cualquier parte de la
+  ruta, la dada o la resuelta.
+- **Dueños.** El fichero final puede ser de cualquiera (el `.env` de un servicio suele ser de su usuario); los
+  directorios hasta él, de root.
+- **`inventario`** devuelve `{nodo, modo, receptor, docker, contenedores}` (`docker ps -a`), sin valores.
+- **Cerrojo**: `/run/lock/boveda.lock`.
+- **Retirar**: `instalar_nodo.py --retirar-clave-ssh HUELLA` puede dejar `authorized_keys` vacío en una máquina (en un
+  nodo se niega, para no dejarlo sin acceso).
+
+Probado contra un `sshd` real (ensayo de la 0.7.1): la clave no da `id` ni `cat`, ni pty, ni reenvío (`-W`), ni lee
+`/etc/shadow` o escribe `authorized_keys` aunque se pidan como `leer`/`escribir local`.
 
 ## Qué NO cubre
 

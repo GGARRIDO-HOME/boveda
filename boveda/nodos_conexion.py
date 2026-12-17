@@ -277,7 +277,8 @@ def escanear(host: str, puerto: int = 22, keyscan: str = "ssh-keyscan") -> list:
     claves = []
     for linea in r.stdout.decode("ascii", "replace").splitlines():
         partes = linea.split()
-        if len(partes) != 3 or partes[0] != host:
+        # Con otro puerto, ssh-keyscan escribe «[host]:puerto» (0.7.1: los destinos pueden ir en otro puerto).
+        if len(partes) != 3 or partes[0] not in (host, _clave_known_hosts(host, int(puerto))):
             continue
         tipo, blob = partes[1], partes[2]
         if not LINEA_CLAVE.match(f"{tipo} {blob}") or (tipo, blob) in [(t, b) for t, b, _ in claves]:

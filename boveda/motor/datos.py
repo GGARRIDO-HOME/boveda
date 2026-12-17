@@ -99,10 +99,13 @@ class Topologia:
 
 @dataclass(frozen=True)
 class Maquina:
-    """Cómo se llega a una máquina declarada en `topologia.maquinas`: por ssh (`ssh`, `puerto`) o sin ssh (`local`)."""
+    """Cómo se llega a una máquina declarada en `topologia.maquinas`: por ssh (`ssh`, `puerto`) o sin ssh (`local`).
+    0.7.1: `destino` («restringido» o «libre») si viene de la página «Destinos» y no de boveda.yaml: entonces el
+    transporte es el de elegir.OrdenFirmada, con la clave de la bóveda, y no el ssh del sistema."""
     ssh: str = ""
     puerto: int | None = None
     local: bool = False
+    destino: str = ""
 
 
 def _maquina(nombre, crudo) -> Maquina:
@@ -299,7 +302,31 @@ def datos() -> Datos:
     raiz = os.environ.get("BOVEDA_DATOS", "").strip()
     if not raiz:
         raise ErrorDatos("falta BOVEDA_DATOS: la raíz del repo de datos de la bóveda")
-    return con_nodo_conectado(Datos.desde(raiz))
+    return con_destinos(con_nodo_conectado(Datos.desde(raiz)))
+
+
+def con_destinos(d: Datos) -> Datos:
+    """0.7.1: los destinos de la página «Destinos» (boveda/destinos.py, junto a los nodos conectados) son máquinas de la
+    topología, como las de `topologia.maquinas`: así un `ct: vps-web` del mapa vale sin tocar boveda.yaml. Un destino
+    gana a una máquina de boveda.yaml con el mismo nombre (así se migra). Un nombre que ya es de un nodo o de un host
+    no entra: sus guests irían a otro sitio. Un fichero que no se puede leer no cambia nada: el transporte ya falla
+    cerrado con él."""
+    f = os.environ.get("BOVEDA_NODOS_CONECTADOS", "").strip()
+    if not f:
+        return d
+    from .. import destinos as DS
+    try:
+        destinos = DS.cargar(pathlib.Path(f).parent)
+    except DS.ErrorDestinos:
+        return d
+    if not destinos:
+        return d
+    t = d.topologia
+    ocupados = set(t.nodos.values()) | set(t.hosts) | ({t.nodo_por_defecto} if t.nodo_por_defecto else set())
+    nuevas = {n: Maquina(ssh=f"{x['usuario']}@{x['host']}", puerto=x["puerto"], destino=x["modo"])
+              for n, x in destinos.items() if n not in ocupados}
+    import dataclasses
+    return dataclasses.replace(d, topologia=dataclasses.replace(t, maquinas={**t.maquinas, **nuevas}))
 
 
 def con_nodo_conectado(d: Datos) -> Datos:

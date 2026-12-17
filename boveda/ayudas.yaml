@@ -576,3 +576,32 @@ nodo.conexion:
 programa.como_se_entrega:
   titulo: "Cómo se entrega"
   que: "En qué fichero de la máquina se escriben los secretos, qué se reinicia después y cómo se comprueba que el programa sigue funcionando."
+
+destinos.que_es:
+  titulo: "Qué son los destinos"
+  que: "Máquinas a las que la bóveda entra por SSH con su propia clave para escribir los ficheros de los servicios: un VPS, un servidor o una VM con servidor SSH. No hace falta Proxmox."
+  dudas: "Si la máquina es un CT o una VM de un nodo de Proxmox ya conectado, no hace falta darla de alta aquí: la bóveda llega por el nodo."
+
+destinos.dados:
+  titulo: "Los destinos dados de alta"
+  que: "Las máquinas que la bóveda ya usa. «Comprobar» pregunta a la máquina sin cambiar nada. «Enviar configuración» le manda, firmado, lo que la bóveda puede tocar en ella."
+
+destinos.modo:
+  titulo: "Restringido o libre"
+  que: "Restringido: en la máquina se instala el receptor de la bóveda y su clave solo puede pedir sus operaciones, dentro de las carpetas que digas. Libre: solo la clave, sin receptor."
+  dudas: "Elige restringido. El libre es para máquinas sin python3."
+  cuidado: "En modo libre, quien entre en la bóveda tiene una shell en esa máquina con ese usuario."
+
+destinos.migrar:
+  titulo: "Las máquinas por migrar"
+  que: "Máquinas declaradas a mano en boveda.yaml, a las que la bóveda entra con el ssh del sistema. Darlas de alta aquí con el mismo nombre las pasa a la clave de la bóveda sin cambiar el mapa."
+
+destinos.anadir:
+  titulo: "Añadir un destino"
+  que: "La bóveda prepara un programa de alta y te enseña una línea para pegar en la máquina. La bóveda nunca te pide la contraseña de root."
+  dudas: "Las carpetas son donde viven los ficheros de configuración de tus servicios, por ejemplo /srv o /opt/app."
+
+destinos.linea:
+  titulo: "La línea del alta"
+  que: "Descarga el programa de alta con un código que sirve una vez y caduca en 15 minutos, comprueba su huella y lo ejecuta. El programa no lleva ningún secreto."
+  cuidado: "Si la web usa un certificado propio que la máquina no conoce, curl se niega: usa «Descargar el programa» y cópialo a mano."

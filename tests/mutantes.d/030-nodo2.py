@@ -24,7 +24,7 @@ MUTANTES = [
      'IP_FORMA = re.compile(r"[0-9A-Fa-f:.%a-z0-9]{2,45}")',
      f"{I}test_ip_con_caracteres_ajenos_se_niega_en_la_primera_barrera"),
     ("R2-N1c: la línea de authorized_keys se escribe sin la expresión cerrada", IN,
-     "    if not LINEA_AK.fullmatch(nueva):",
+     "    if not (LINEA_AK_LIBRE if libre else LINEA_AK).fullmatch(nueva):",
      "    if False:",
      f"{I}test_la_linea_cerrada_niega_una_ip_que_pasara_la_primera_barrera"),
     ("R2-N1d: from= toma la IP que dice el CT, no la que ve el nodo", G,
@@ -85,7 +85,7 @@ MUTANTES = [
      f"{N}test_enlace_creado_despues_de_configurar_no_lleva_la_escritura_fuera {N}test_leer_tambien_se_comprueba_en_el_nodo "
      "tests/test_031_nodo_enlaces.py::test_fichero_fuera_de_las_raices_sin_enlaces_se_rechaza"),
     ("R2-N4e: no se comprueba la lista negra en el nodo antes de operar (ruta ni resuelta)", OF,
-     "    if bloqueada(ruta, nodo=True) or bloqueada(resuelta, nodo=True):",
+     "    if not maquina and (bloqueada(ruta, nodo=True) or bloqueada(resuelta, nodo=True)):",
      "    if False:",
      f"{N}test_enlace_a_zona_bloqueada_despues_de_configurar_se_niega_al_leer {N}test_enlace_a_zona_bloqueada_se_niega_aunque_la_raiz_la_contenga "
      "tests/test_031_nodo_enlaces.py::test_lista_negra_en_el_nodo_se_niega_aunque_la_raiz_la_contenga"),

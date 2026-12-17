@@ -1,6 +1,7 @@
 # Diseño 0.7: destinos por SSH, nodos Proxmox que descubren y claves SSH como secreto
 
-Estado: **propuesta**, pendiente de aprobar. No hay código todavía.
+Estado: **aprobado**. Hechas la 0.7.0 (acceso sin Tailscale) y la 0.7.1 (destinos por SSH: `docs/DESTINOS.md`).
+Lo que se decidió al hacerlas está al final, en «Decisiones tomadas».
 
 ## Objetivo
 
@@ -50,8 +51,8 @@ llegue a él por red; si no, el botón explica qué falta y no hace nada.
 
 ```yaml
 destinos:
-  - {destino: vps-web, fichero: /srv/web/.env, formato: env_linea}          # máquina SSH
-  - {ct: 142, fichero: /opt/panel/.env, formato: env_linea}                  # guest de un nodo
+  - {destino: vps-web, fichero: /srv/web/.env, variable: API_KEY}           # máquina SSH
+  - {ct: 142, fichero: /opt/panel/.env, variable: PANEL_CLAVE}               # guest de un nodo
   - {destino: vps-web, contenedor: app, fichero: /run/app/clave, formato: fichero}
 ```
 
@@ -197,10 +198,26 @@ remota, 0.6.0), **cómo se llega a la web** y el primer destino (opcional).
 Cada fase con sus pruebas y mutantes, como hasta ahora. Las pruebas del receptor en modo `maquina` corren contra un
 `sshd` de verdad en un contenedor de la CI.
 
-## Decisiones abiertas
+## Decisiones tomadas
 
-1. **Usuario en el destino:** root por defecto o un usuario `boveda` con `sudo` limitado. Root es más simple y,
-   con el receptor, ya está acotado; `sudo` añade una pieza más que puede fallar.
-2. **¿Se permite el modo libre?** Propuesta: sí, por destino, con aviso y marcado en rojo.
-3. **Imagen Docker:** ¿en la 0.7 o más adelante?
-4. **El orden de las fases:** propuesta, el acceso sin Tailscale primero, porque sin él nadie más puede instalarla.
+Las cuatro abiertas del diseño: **root** por defecto en el destino; el **modo libre** se permite, por destino y en
+rojo; la **imagen Docker** cuando todo funcione al 100 % (0.7.4); las fases **en este orden**.
+
+Al hacer la 0.7.1:
+
+- **Lista negra de una máquina** (`LISTA_NEGRA_MAQUINA` en `conectores/orden_forzada.py`): la de un CT más
+  `/etc/boveda`, `/usr/local/lib/boveda`, `/boot`, `/home/*/.ssh`, `/etc/pve` y `/var/lib/pve-cluster`. No veta todo
+  `/root`: hay servicios con su `.env` debajo. Lo que sí se veta en cualquier sitio es un componente `.ssh` o
+  `.gnupg` en la ruta (`COMPONENTES_VETADOS_MAQUINA`), con la ruta dada y con la resuelta.
+- **El modo restringido solo con root.** Un usuario sin privilegios no puede proteger el receptor de sí mismo (puede
+  borrar la línea o cambiar el programa): para él está el modo libre, que no promete nada más.
+- **En una máquina el fichero final puede ser de cualquiera** (el `.env` de un servicio suele ser de su usuario),
+  pero los directorios hasta él tienen que ser de root, para que nadie cambie la ruta por debajo.
+- **Cerrojo**: `/run/lock/boveda.lock` en una máquina. El del nodo no cambia de nombre (eso queda para cuando haya
+  que tocar los nodos por otra razón).
+- **`destino:` en el mapa queda para la 0.7.2.** En la 0.7.1 una máquina se nombra con `ct: nombre`, como en la 0.4.
+- **Retirar en modo libre es un `sed`** sobre el `authorized_keys` del usuario (la línea lleva el comentario
+  `boveda-libre`); en restringido, `instalar_nodo.py --retirar-clave-ssh HUELLA`, que en una máquina puede dejar el
+  fichero vacío.
+- **Migración**: un destino con el mismo nombre que una máquina de `boveda.yaml` la sustituye
+  (`motor/datos.con_destinos`); hasta migrarlas, las de la 0.4 siguen con su transporte de siempre.

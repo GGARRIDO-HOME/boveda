@@ -225,7 +225,7 @@ def _lectura(d: Destino, conector) -> dict:
     if d.dentro and d.formato is None:
         return {"ESTADO": "dentro"}
     if d.formato == "postfix_sasl" or not str(d.ct).isdigit():
-        lugar = conector.lugar_nodo(str(d.ct))
+        lugar = conector.lugar_maquina(str(d.ct))
     else:
         lugar = conector.lugar(d.ct)
     if d.formato == "postgres_fila":

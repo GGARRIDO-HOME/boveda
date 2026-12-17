@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Destinos{% endblock %}
+{% block contenido %}
+<h1>Alta de {{ c.nombre }}</h1>
+{% if anterior %}
+<div class="aviso grave">{{ c.nombre }} ya era un destino (en <code>{{ anterior.host }}</code>). Si sigues, su clave
+de servidor guardada se sustituye. Hazlo solo si reinstalaste la máquina o cambió de dirección.</div>
+{% endif %}
+{% if c.modo == "libre" %}
+<div class="aviso grave" role="alert">Modo libre: la clave de la bóveda quedará en <code>~/.ssh/authorized_keys</code>
+de <code>{{ c.usuario }}</code> sin <code>command=</code>. Quien entre en la bóveda tendrá una shell de ese usuario en
+esa máquina.</div>
+{% endif %}
+<p>1. Abre una consola en <code>{{ c.host }}</code>{% if c.modo == "restringido" %} como <strong>root</strong>
+(<code>sudo -i</code>){% else %} como <code>{{ c.usuario }}</code>{% endif %}, pega esto entero y pulsa Intro.
+Caduca en 15 minutos y sirve una sola vez:{{ ayuda("destinos.linea") }}</p>
+<pre class="orden" id="linea">{{ linea }}</pre>
+<p class="suave">La línea comprueba la huella del programa (<code>{{ sha[:16] }}…</code>) antes de ejecutarlo. El
+programa no lleva ningún secreto: instala {% if c.modo == "restringido" %}el receptor de la bóveda en
+<code>/usr/local/lib/boveda</code>, sus límites (carpetas <code>{{ raices }}</code>) en <code>/etc/boveda</code> y{% endif %}
+la clave de la bóveda, que solo vale desde <code>{{ ip }}</code>. Al acabar imprime la huella de la máquina.</p>
+<details class="avanzado">
+<summary>¿Esa máquina no llega a esta web?</summary>
+<p class="suave">Descarga el programa, cópialo a la máquina como <code>boveda-alta</code> (por ejemplo con
+<code>scp</code>) y allí, en la misma carpeta:</p>
+<pre class="orden">{{ linea_descargado }}</pre>
+<form method="post" action="{{ url_for('destinos_web.descargar') }}" class="enlinea">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% for k in ("nombre", "host", "puerto", "usuario", "modo") %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
+  <input type="hidden" name="raices" value="{{ raices }}"><input type="hidden" name="ip" value="{{ ip }}">
+  <button type="submit" class="secundario">Descargar el programa</button>
+</form>
+</details>
+<p>2. Cuando termine:</p>
+<form method="post" action="{{ url_for('destinos_web.escanear') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% for k in ("nombre", "host", "puerto", "usuario", "modo") %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
+  <input type="hidden" name="raices" value="{{ raices }}">
+  <button type="submit">Ya lo pegué: comprobar la máquina</button>
+</form>
+<p><a href="{{ url_for('destinos_web.pagina') }}">Volver</a></p>
+{% endblock %}

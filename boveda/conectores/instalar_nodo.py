@@ -33,6 +33,15 @@ Rotación (solo desde la consola del nodo; ninguna orden forzada llega aquí):
   Estas tres no tocan los límites, la configuración ni su serie, y no escriben nada si no cambia algo. Lo que cambian
   queda en syslog (auth), con huellas y sin contenido.
 
+0.7.1, una máquina cualquiera (docs/DESTINOS.md). Lo lanza el programa de alta que se descarga con la línea de la
+página «Destinos» (boveda/destinos_alta.py), nunca a mano:
+  - `--maquina NOMBRE --clave-pub F --firmante-pub F --ip-boveda IP --raices R[,R…]`: lo mismo que en un nodo, con
+    límites de máquina (`"modo": "maquina"`, sin CT) y una configuración inicial con `maquina` vacía. Además deja este
+    instalador junto a la orden forzada, para poder retirar la clave después (`--retirar-clave-ssh`). Como root.
+  - `--libre --clave-pub F --ip-boveda IP`: el modo libre. Solo la línea de la clave en authorized_keys DEL USUARIO
+    QUE LO EJECUTA, con `from=` y `restrict` pero sin `command=`: quien tenga la clave tiene una shell de ese usuario.
+    No instala nada más.
+
 Es idempotente: ejecutarlo dos veces deja el mismo estado y no duplica la línea. Solo biblioteca estándar y
 el módulo orden_forzada de al lado. `--raiz` cambia el prefijo de todas las rutas: solo para pruebas (sin él
 hay que ser root).
@@ -69,6 +78,11 @@ LINEA_AK = re.compile(
     + "(?:" + "|".join(re.escape(t) for t in TIPOS_CLAVE) + r") [A-Za-z0-9+/=]{16,} boveda\n")
 # Una clave dentro de una línea de authorized_keys (con o sin opciones delante). El blob va seguido de espacio o fin.
 CLAVE_EN_LINEA = re.compile(r'(?:^|[\s"])(' + "|".join(re.escape(t) for t in TIPOS_CLAVE) + r') ([A-Za-z0-9+/=]{16,})(?=\s|$)')
+# 0.7.1, modo libre: la clave sin `command=` (una shell del usuario), con `from=` y `restrict`, y su comentario propio.
+COMENTARIO_LIBRE = "boveda-libre"
+LINEA_AK_LIBRE = re.compile(
+    r'restrict,from="(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9A-Fa-f:]{2,39})" '
+    + "(?:" + "|".join(re.escape(t) for t in TIPOS_CLAVE) + r") [A-Za-z0-9+/=]{16,} " + COMENTARIO_LIBRE + "\n")
 # La huella de `ssh-keygen -lf`: SHA256 en base64 sin relleno.
 HUELLA_SHA256 = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 
@@ -235,12 +249,16 @@ def _leer_ak(ruta: str) -> list:
         raise ErrorInstalacion(f"no puedo leer {ruta} ({e.strerror or type(e).__name__}): no la toco")
 
 
-def _cambios_authorized_keys(ruta: str, ip: str, tipo: str, blob: str):
+def _cambios_authorized_keys(ruta: str, ip: str, tipo: str, blob: str, libre: bool = False):
     """-> contenido nuevo o None si no cambia. Cualquier línea de CLAVE (no comentario) que use este blob se
     sustituye por la línea restringida, esté como esté: sshd usa la primera coincidencia, y una línea previa sin
-    `command=` daría la shell que esta orden quiere quitar. Las demás líneas, tal cual y en su sitio."""
-    nueva = f'command="{CMD_REAL}",restrict,from="{ip}" {tipo} {blob} boveda\n'
-    if not LINEA_AK.fullmatch(nueva):
+    `command=` daría la shell que esta orden quiere quitar. Las demás líneas, tal cual y en su sitio.
+    0.7.1, `libre`: la línea del modo libre (sin `command=`), con la misma regla de sustitución."""
+    if libre:
+        nueva = f'restrict,from="{ip}" {tipo} {blob} {COMENTARIO_LIBRE}\n'
+    else:
+        nueva = f'command="{CMD_REAL}",restrict,from="{ip}" {tipo} {blob} boveda\n'
+    if not (LINEA_AK_LIBRE if libre else LINEA_AK).fullmatch(nueva):
         # Segunda barrera, aunque `_ip_valida` ya haya mirado la IP: la línea entera tiene que tener esta forma exacta.
         raise ErrorInstalacion("la línea de authorized_keys no tiene la forma esperada: no se escribe")
     lineas = _leer_ak(ruta)
@@ -338,6 +356,15 @@ def _claves_de_linea(linea: str) -> list:
     return [(m.group(1), m.group(2)) for m in CLAVE_EN_LINEA.finditer(linea)]
 
 
+def _es_maquina(raiz: str) -> bool:
+    """¿Tiene esta máquina los límites de un destino (modo `maquina`, 0.7.1)?"""
+    try:
+        with open(os.path.join(raiz, "etc/boveda", of.LIMITES_NOMBRE), "rb") as f:
+            return of.es_maquina(json.loads(f.read().decode("utf-8")))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+
+
 def retirar_clave_ssh(raiz: str, huella: str, *, registrar=None) -> int:
     """Quita de authorized_keys de root SOLO las líneas de la orden forzada de la bóveda (`command=` exacto) cuya
     PRIMERA clave tiene esa huella. Una clave ajena, una línea sin ese `command=` y un comentario que cite la clave no
@@ -356,7 +383,9 @@ def retirar_clave_ssh(raiz: str, huella: str, *, registrar=None) -> int:
             nuevas.append(ln)
     if not quitadas:
         raise ErrorInstalacion(f"ninguna línea de la orden forzada de la bóveda tiene la huella {huella}: no se toca nada")
-    if not any(_es_clave(ln) for ln in nuevas):
+    if not any(_es_clave(ln) for ln in nuevas) and not _es_maquina(raiz):
+        # En un nodo de Proxmox, no. En una máquina de «Destinos» (0.7.1) la de la bóveda puede ser la única clave de
+        # root (se entraba con contraseña o por consola): quitarla no deja a nadie fuera.
         raise ErrorInstalacion("quitar esa línea dejaría authorized_keys sin ninguna clave: no se escribe")
     cambios = _Cambios()
     cambios.escribir(ruta, "".join(nuevas).encode("utf-8", "surrogateescape"), 0o600, dir_modo=0o700)
@@ -449,6 +478,90 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
     return cambios
 
 
+def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre: str, firmante_pub: str,
+                     registrar=None) -> list:
+    """0.7.1: el receptor en una máquina sin Proxmox. Como `instalar`, con límites de máquina (sus raíces se AMPLÍAN,
+    el nombre queda fijado), una configuración inicial con `maquina` vacía y este instalador al lado de la orden
+    forzada (para `--retirar-clave-ssh`). Se niega en un nodo de Proxmox ya preparado: ahí se usa «Nodos».
+    -> lo que cambió."""
+    def en(*partes):
+        return os.path.join(raiz, *partes)
+
+    _ip_valida(ip)
+    if not of.NODO.fullmatch(nombre or ""):
+        raise ErrorInstalacion(f"--maquina: nombre no válido ({nombre!r}): minúsculas, cifras y guion")
+    tipo_clave, blob_clave = _clave_publica(clave_pub, "--clave-pub")
+    tipo_firma, blob_firma = _clave_publica(firmante_pub, "--firmante-pub")
+    firmante_nuevo = f"{of.PRINCIPAL_FIRMA} {tipo_firma} {blob_firma}\n".encode("ascii")
+    ruta_lim, ruta_firmante = en("etc/boveda", of.LIMITES_NOMBRE), en("etc/boveda", of.FIRMANTE_NOMBRE)
+    ruta_cfg = en(CONFIG_REAL.lstrip("/"))
+    lim_actual = _leer_json(ruta_lim, "los límites") if os.path.exists(ruta_lim) else None
+    if lim_actual is not None and not of.es_maquina(lim_actual):
+        raise ErrorInstalacion("esta máquina ya es un nodo de Proxmox preparado para la bóveda: conéctala en «Nodos», "
+                               "no en «Destinos»")
+    if lim_actual is not None and lim_actual.get("nodo") != nombre:
+        raise ErrorInstalacion(f"esta máquina ya tiene otro nombre fijado ({lim_actual.get('nodo')!r}): "
+                               "no se cambia desde aquí")
+    try:
+        limites = of.validar_limites({"version": 1, "modo": of.MODO_MAQUINA, "nodo": nombre,
+                                      "raices": sorted(set((lim_actual or {}).get("raices", [])) | set(raices))})
+    except of.ConfiguracionNoValida as e:
+        raise ErrorInstalacion(str(e))
+    if os.path.exists(ruta_firmante):
+        with open(ruta_firmante, "rb") as f:
+            if f.read() != firmante_nuevo:
+                raise ErrorInstalacion("ya hay otro firmante fijado en esta máquina: no se cambia desde aquí")
+    cfg_inicial = None
+    if os.path.exists(ruta_cfg):
+        cfg_actual = _leer_json(ruta_cfg, "la configuración instalada")
+        try:
+            of.validar_configuracion(cfg_actual)
+            of.comprobar_limites(cfg_actual, limites)
+        except of.ConfiguracionNoValida as e:
+            raise ErrorInstalacion(f"la configuración instalada no cabe en los límites nuevos: {e}")
+    else:
+        cfg_inicial = {"version": 1, "serie": 0, "nodo": nombre, "maquina": {}}
+    ruta_ak = _ruta_ak_real(raiz, en("root/.ssh/authorized_keys"))
+    nueva_ak = _cambios_authorized_keys(ruta_ak, ip, tipo_clave, blob_clave)
+
+    cambios = []
+    tx = _Cambios()
+    for nombre_f, origen in (("orden_forzada.py", of.__file__), ("instalar_nodo.py", os.path.abspath(__file__))):
+        with open(origen, "rb") as f:
+            if tx.escribir(en("usr/local/lib/boveda", nombre_f), f.read(), 0o644):
+                cambios.append(nombre_f)
+    if tx.escribir(ruta_firmante, firmante_nuevo, 0o644):
+        cambios.append("firmante")
+        if registrar is not None:
+            registrar(f"firmante de configuraciones fijado en la instalación por {_quien()}: "
+                      f"{_huella_o_interrogante(blob_firma)}")
+    if tx.escribir(ruta_lim, (json.dumps(limites, indent=2, sort_keys=True) + "\n").encode(), 0o644):
+        cambios.append("límites")
+    if cfg_inicial is not None and tx.escribir(
+            ruta_cfg, (json.dumps(cfg_inicial, indent=2, sort_keys=True) + "\n").encode(), 0o644):
+        cambios.append("configuración inicial (serie 0)")
+    if nueva_ak is not None:
+        tx.escribir(ruta_ak, nueva_ak, 0o600, dir_modo=0o700)
+        cambios.append("authorized_keys")
+    return cambios
+
+
+def instalar_libre(raiz: str, clave_pub: str, ip: str, casa: str) -> list:
+    """0.7.1, modo libre: solo la línea de la clave (sin `command=`) en `casa`/.ssh/authorized_keys. -> lo que cambió."""
+    _ip_valida(ip)
+    tipo_clave, blob_clave = _clave_publica(clave_pub, "--clave-pub")
+    if not isinstance(casa, str) or not casa.startswith("/") or not of.ruta_ok(casa.rstrip("/") or "/x"):
+        raise ErrorInstalacion(f"la carpeta de este usuario no es válida: {casa!r}")
+    ruta_ak = os.path.join(raiz, casa.strip("/"), ".ssh", "authorized_keys")
+    if os.path.islink(ruta_ak):
+        raise ErrorInstalacion(f"{ruta_ak} es un enlace simbólico: no se escribe a través de él")
+    nueva = _cambios_authorized_keys(ruta_ak, ip, tipo_clave, blob_clave, libre=True)
+    if nueva is None:
+        return []
+    _Cambios().escribir(ruta_ak, nueva, 0o600, dir_modo=0o700)
+    return ["authorized_keys"]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="instalar_nodo.py", description=__doc__.split("\n", 1)[0])
     ap.add_argument("--nodo", help="nombre con el que la bóveda configura este nodo (configurar NODO)")
@@ -468,8 +581,14 @@ def main(argv=None) -> int:
                     help="rotación: la clave pública de FICHERO se suma al firmante fijado")
     ap.add_argument("--retirar-clave-ssh", metavar="HUELLA", default=None,
                     help="rotación: quita de authorized_keys de root las líneas de la clave con esa huella SHA256")
+    ap.add_argument("--maquina", metavar="NOMBRE", default=None,
+                    help="0.7.1: instala el receptor en esta máquina (sin Proxmox) con ese nombre")
+    ap.add_argument("--libre", action="store_true",
+                    help="0.7.1: modo libre, solo la clave (sin command=) en authorized_keys de este usuario")
     ap.add_argument("--raiz", default="/", help="prefijo de las rutas: solo para pruebas (sin él, root)")
     a = ap.parse_args(argv)
+    if a.libre or a.maquina is not None:
+        return _main_maquina(a)
     if a.raiz == "/" and os.geteuid() != 0:
         print("instalar_nodo: hay que ser root en el nodo", file=sys.stderr)
         return 2
@@ -511,6 +630,40 @@ def main(argv=None) -> int:
         cambios = instalar(a.raiz, a.clave_pub, a.ip_boveda, cts, raices, nodo=a.nodo,
                            firmante_pub=a.firmante_pub, raices_nodo=raices_nodo, registrar=_registrar_syslog,
                            excluidos=excluidos)
+    except ErrorInstalacion as e:
+        print(f"instalar_nodo: {e}", file=sys.stderr)
+        return 2
+    print("instalar_nodo: " + (f"cambió: {', '.join(cambios)}" if cambios else "ya estaba todo"))
+    return 0
+
+
+def _main_maquina(a) -> int:
+    """0.7.1: `--maquina` o `--libre` (los dos, del programa de alta de «Destinos»)."""
+    otras = (a.nodo, a.ct, a.raices_nodo, a.reemplazar_firmante, a.anadir_firmante, a.retirar_clave_ssh)
+    if (a.libre and a.maquina is not None) or any(otras) or a.excluir:
+        print("instalar_nodo: --maquina y --libre van solos (con --clave-pub, --ip-boveda y, en --maquina, "
+              "--firmante-pub y --raices)", file=sys.stderr)
+        return 2
+    try:
+        if a.libre:
+            if a.clave_pub is None or a.ip_boveda is None or a.raices or a.firmante_pub:
+                print("instalar_nodo: --libre lleva --clave-pub y --ip-boveda, nada más", file=sys.stderr)
+                return 2
+            import pwd
+            casa = pwd.getpwuid(os.getuid()).pw_dir
+            cambios = instalar_libre(a.raiz, a.clave_pub, a.ip_boveda, casa)
+        else:
+            if a.raiz == "/" and os.geteuid() != 0:
+                print("instalar_nodo: el receptor se instala como root (o usa el modo libre)", file=sys.stderr)
+                return 2
+            faltan = [n for n, v in (("--clave-pub", a.clave_pub), ("--firmante-pub", a.firmante_pub),
+                                     ("--ip-boveda", a.ip_boveda), ("--raices", a.raices)) if v is None]
+            if faltan:
+                print("instalar_nodo: faltan " + ", ".join(faltan), file=sys.stderr)
+                return 2
+            raices = _lista(a.raices, "--raices", of.raiz_valida_maquina)
+            cambios = instalar_maquina(a.raiz, a.clave_pub, a.ip_boveda, raices, nombre=a.maquina,
+                                       firmante_pub=a.firmante_pub, registrar=_registrar_syslog)
     except ErrorInstalacion as e:
         print(f"instalar_nodo: {e}", file=sys.stderr)
         return 2

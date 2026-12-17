@@ -4,6 +4,10 @@ Hasta la 0.3, un destino era un CT o una VM de Proxmox (`ct: 123`), o un nodo. D
 cualquier máquina a la que llegues por ssh, o la propia máquina de la bóveda. Se declaran en `boveda.yaml`, en la
 raíz del repo de datos:
 
+> **Desde la 0.7.1, las máquinas por ssh se dan de alta en «Destinos»** (`docs/DESTINOS.md`), con la clave de la
+> bóveda y el receptor. Las de `boveda.yaml` siguen funcionando, salen allí como «por migrar» y un destino con el
+> mismo nombre las sustituye. `local` sigue igual.
+
 ```yaml
 topologia:
   maquinas:

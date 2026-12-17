@@ -128,7 +128,7 @@ def _lugar(conector, ct, formato):
     """Un destino que no es un número (un nodo o un host: postfix_sasl, un token de bot en nodo1 o en copias) va a
     la máquina; un CT numérico va a su guest."""
     if formato == "postfix_sasl" or not str(ct).isdigit():
-        return conector.lugar_nodo(str(ct))
+        return conector.lugar_maquina(str(ct))
     return conector.lugar(ct)
 
 
@@ -151,7 +151,7 @@ def _fichero(conector, ct, formato, ruta, valor, clave, dentro, seccion, modo, d
     nuevo = formatos.aplicar(formato, texto, clave, seccion, valor)
     conector.escribir(lugar, ruta, nuevo.encode("utf-8"), modo, previo, sello, dueno=dueno, dentro=dentro)
     if formato == "postfix_sasl":
-        conector.postfix_recargar(lugar, ruta)
+        conector.postfix_recargar(conector.lugar_nodo(str(ct)), ruta)   # el mapa se recarga en la máquina
     releido = conector.leer(lugar, ruta, dentro).decode("utf-8", errors="replace")
     esperado = formatos.esperado(formato, valor)
     if formatos.valor_en(formato, releido, clave, seccion) != esperado:

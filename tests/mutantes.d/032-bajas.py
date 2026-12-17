@@ -45,7 +45,8 @@ MUTANTES = [
      '"/proc", "/sys", "/dev", "/usr", "/run")', '"/proc", "/sys", "/dev", "/usr")',
      f"{B}test_el_nodo_no_admite_raices_en_los_arboles_del_sistema"),
     ("032-B3b: el veto mira solo la ruta dada, no la resuelta", OF,
-     "for r in (valor, resuelta) for base", "for r in (valor,) for base",
+     "        return True\n    resuelta = os.path.realpath(valor)\n    if _raiz_del_sistema(resuelta):\n        return False\n    return not any(_dentro(r, base) for r in (valor, resuelta) for base",
+     "        return True\n    resuelta = os.path.realpath(valor)\n    if _raiz_del_sistema(resuelta):\n        return False\n    return not any(_dentro(r, base) for r in (valor,) for base",
      f"{B}test_una_raiz_del_nodo_que_resuelve_a_un_arbol_del_sistema_no_vale"),
 
     # ── B5: ramas sin prueba ──────────────────────────────────────────────────────────────────────────────────

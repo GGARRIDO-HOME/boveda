@@ -102,6 +102,7 @@ nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; text-
 .caja > h2:first-child, .caja > h3:first-child { margin-top: 0; }
 button.peligro, .boton.peligro { background: var(--caja); border-color: var(--mal); color: var(--mal); }
 button.peligro.fuerte { background: var(--mal); color: var(--boton-texto); }
+.peligro-texto { color: var(--mal); }
 .acciones { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .acciones button, .acciones .boton { margin: 0; }
 .acciones select { width: auto; flex: 1 1 10rem; min-width: 0; }

@@ -171,6 +171,11 @@ class Operaciones:
             raise OrdenRechazada("nombre de nodo no válido")
         return Lugar(nodo, CERROJO_NODO)
 
+    def lugar_maquina(self, nombre: str) -> Lugar:
+        """Dónde van los FICHEROS de un destino con nombre (`ct: copias`, `ct: vps-web`): el propio nodo o host, como
+        siempre. 0.7.1: en un destino de «Destinos», su objetivo `local` (`elegir.OrdenFirmada` lo cambia)."""
+        return self.lugar_nodo(nombre)
+
     def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
         raise NotImplementedError
 
@@ -572,6 +577,24 @@ class Orden(Operaciones):
                 res.append((h, donde))
         return res, lineas[-1] == "COMPLETO"
 
+    def inventario_maquina(self, nombre: str) -> dict:
+        """0.7.1: lo que contesta el receptor de una máquina (`inventario nodo` en modo `maquina`): la versión del
+        receptor y sus contenedores Docker. -> {"receptor", "docker", "contenedores": [{"nombre", "estado"}]}."""
+        salida = self._correr(self.lugar_nodo(nombre), "inventario", [], None, TOPE_SALIDA_TEXTO * 4)
+        try:
+            d = json.loads(salida.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ComprobacionFallida("el inventario de la máquina no es JSON") from None
+        if not isinstance(d, dict) or d.get("modo") != of.MODO_MAQUINA or not isinstance(d.get("contenedores"), list):
+            raise ComprobacionFallida("esa máquina no contesta como un destino (¿es un nodo de Proxmox?)")
+        receptor = str(d.get("receptor") or "")
+        contenedores = [{"nombre": c["nombre"], "estado": c["estado"]} for c in d["contenedores"][:MAX_CONTENEDORES]
+                        if isinstance(c, dict) and isinstance(c.get("nombre"), str)
+                        and of.CONTENEDOR.fullmatch(c["nombre"]) and isinstance(c.get("estado"), str)
+                        and ESTADO.fullmatch(c["estado"])]
+        return {"receptor": receptor if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){1,3}", receptor) else "",
+                "docker": d.get("docker") is True, "contenedores": contenedores}
+
     def configurar_nodo(self, nodo: str, envoltorio: bytes) -> str:
         """Manda al nodo una configuración firmada (`configurar nodo`, fase E). `envoltorio` es el JSON de
         `boveda.nodos_config.envolver`: el contenido firmado y su firma, por stdin. -> «serie N huella H»."""
@@ -583,6 +606,42 @@ class Orden(Operaciones):
         if not re.fullmatch(r"serie [0-9]{1,16} huella [0-9a-f]{16}", texto):
             raise ComprobacionFallida("el nodo no confirmó la configuración con el formato esperado")
         return texto
+
+
+class SshLibre(Guiones):
+    """0.7.1, un destino en modo libre: el MISMO guion de cada operación, por ssh directo con la clave y el known_hosts
+    de la bóveda (las opciones cerradas de `_opciones_ssh`), sin orden forzada en el destino. Quien tenga la clave
+    tiene una shell de ese usuario: por eso la web lo marca en rojo."""
+
+    ssh = True
+
+    def __init__(self, conexiones: dict):
+        self.conexiones = dict(conexiones)
+
+    def lugar(self, ct) -> Lugar:
+        return Lugar(str(ct), of.OBJETIVO_LOCAL)
+
+    def _entorno(self, lugar: Lugar) -> dict:
+        return {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}
+
+    def _argv(self, lugar: Lugar, guion: str, gargs: list, contenedor) -> list:
+        c = self.conexiones.get(lugar.nodo)
+        if c is None:
+            raise ErrorConexion(f"no hay conexión configurada para el destino {lugar.nodo}")
+        prefijo = ["docker", "exec", "-i", contenedor] if contenedor is not None else []
+        return [c.ssh, *_opciones_ssh(c), shlex.join([*prefijo, "sh", "-c", guion, "_", *gargs])]
+
+    def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        guion, gargs, _tope, contenedor = of.ejecucion(op, [lugar.objetivo, *args])
+        if op.startswith("cerrojo_"):
+            gargs = [of.CERROJO_MAQUINA, *gargs[1:]]          # el de una máquina, como con el receptor
+        rc, salida, _error, excedida = of.correr_con_tope(self._argv(lugar, guion, gargs, contenedor),
+                                                          entrada, tope, env=self._entorno(lugar))
+        if excedida:
+            raise SalidaExcesiva(f"{op}: la salida pasa del tope")
+        if rc == 255:
+            raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+        return _traducir(op, rc, salida, entrada)
 
 
 # ── configuración del nodo, desde el registro ───────────────────────────────
@@ -607,6 +666,7 @@ class _Contexto:
     postfix_mapa: str | None = None
     faltan: list = dataclasses.field(default_factory=list)
     manuales: int = 0
+    maquina: bool = False                 # 0.7.1: `nodo` es un destino (una máquina), no un nodo de Proxmox
 
     def falta(self, donde, motivo):
         self.faltan.append((donde, motivo))
@@ -636,23 +696,31 @@ def _valor_cfg(modo: str, dueno: str | None) -> str:
     return modo if not dueno else f"{modo} {dueno}"
 
 
-def construir(datos, nodo: str) -> Construccion:
+def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
     """La configuración de la orden forzada para `nodo`, a partir del registro y la topología.
 
     Cada destino se clasifica una vez: manual (no es de la bóveda), no cubierto (sale en la lista con
     su motivo) o una entrada de la configuración. El resultado pasa por `validar_configuracion`, la
-    misma validación que hace el nodo al cargarla: lo que se genera siempre se puede cargar."""
+    misma validación que hace el nodo al cargarla: lo que se genera siempre se puede cargar.
+
+    0.7.1, `maquina`: `nodo` es un destino de «Destinos» (`ct: vps-web` en el mapa). Lo suyo, ficheros, contenedores,
+    programas y bases, va en la entrada `maquina` de la configuración, con la forma de un CT (clave «local»)."""
     reg = _registro.cargar(datos.mapa)
     # Una bóveda recién creada aún no tiene la sección `despliegues` (sale con el primer programa): sin programas, la
     # configuración del nodo no tiene destinos. Una sección que está pero no vale sigue fallando cerrado.
     sin_programas = "despliegues" not in (_registro._leer(datos.mapa) or {})
-    ctx = _Contexto(nodo=nodo, topo=datos.topologia, desp={} if sin_programas else _registro.despliegues(datos.mapa))
+    ctx = _Contexto(nodo=nodo, topo=datos.topologia, desp={} if sin_programas else _registro.despliegues(datos.mapa),
+                    maquina=maquina)
 
     for nombre, e in ctx.desp.items():
         ct = str(e["ct"])
-        if not re.fullmatch(r"[0-9]{1,9}", ct):
+        if maquina:
+            if ct != nodo:
+                continue
+            ct = of.OBJETIVO_LOCAL
+        elif not re.fullmatch(r"[0-9]{1,9}", ct):
             continue        # 0.4.15: una máquina con nombre (`ct: web1`) no es un guest de ningún nodo
-        if ctx.topo.nodo_de(ct) != nodo:
+        elif ctx.topo.nodo_de(ct) != nodo:
             continue
         unidad = e["unidad"] or nombre
         if not of.ruta_ok(e["env"]):
@@ -673,8 +741,10 @@ def construir(datos, nodo: str) -> Construccion:
                     ctx.manuales += 1
 
     cfg: dict = {"version": 1, "cts": {}}
-    for ct, e in sorted(ctx.cts.items(), key=lambda kv: int(kv[0])):
-        cfg["cts"][ct] = {
+    for ct, e in sorted(ctx.cts.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else -1):
+        # 0.7.1: lo de una máquina va en `maquina`; lo de un CT, en `cts`.
+        donde, clave = (cfg, "maquina") if ct == of.OBJETIVO_LOCAL else (cfg["cts"], ct)
+        donde[clave] = {
             "ficheros": dict(sorted(e["ficheros"].items())),
             "directorios_compose": sorted(e["directorios_compose"]),
             "unidades": sorted(e["unidades"]),
@@ -683,6 +753,9 @@ def construir(datos, nodo: str) -> Construccion:
                              for r, t in sorted(rels.items())}
                          for b, rels in sorted(e["postgres"].items())},
         }
+    if maquina:
+        cfg.setdefault("maquina", {"ficheros": {}, "directorios_compose": [], "unidades": [], "contenedores": {},
+                                   "postgres": {}})
     if ctx.nodo_ficheros:
         cfg["nodo_ficheros"] = dict(sorted(ctx.nodo_ficheros.items()))
     if ctx.postfix_mapa:
@@ -704,9 +777,16 @@ def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:
         ctx.falta(donde, "destino sin ct")
         return False
     es_nodo = isinstance(ct, str)
-    lugar = ct if es_nodo else ctx.topo.nodo_de(ct)
-    if lugar != ctx.nodo:
-        return False
+    ct_mapa = ct                          # como lo dice el mapa (en una máquina, su nombre)
+    if ctx.maquina:
+        # 0.7.1: solo lo de esta máquina, y como en un CT (su clave en la configuración es «local»).
+        if not es_nodo or ct != ctx.nodo:
+            return False
+        es_nodo, ct = False, of.OBJETIVO_LOCAL
+    else:
+        lugar = ct if es_nodo else ctx.topo.nodo_de(ct)
+        if lugar != ctx.nodo:
+            return False
     formato = d.get("formato")
     modo = d.get("modo", "0600")
     if not isinstance(modo, str) or not of.MODO_ARG.fullmatch(modo):
@@ -748,6 +828,9 @@ def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:
         _fijar(ctx.ct(ct)["contenedores"].setdefault(d["dentro"], {}), ruta, valor, ctx, donde)
         return False
 
+    if ctx.maquina and formato == "postfix_sasl" and of.ruta_ok(d.get("fichero")):
+        ctx.postfix_mapa = d["fichero"]       # postfix en la propia máquina: el mapa que se recarga es este
+
     if es_nodo:
         ruta = d.get("fichero")
         if not of.ruta_ok(ruta):
@@ -761,7 +844,7 @@ def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:
     ruta = d.get("fichero")
     if not ruta:
         servicio = d.get("servicio")
-        if servicio in ctx.desp and str(ctx.desp[servicio]["ct"]) == str(ct):
+        if servicio in ctx.desp and str(ctx.desp[servicio]["ct"]) == str(ct_mapa):
             ruta = ctx.desp[servicio]["env"]
         else:
             ctx.falta(donde, "sin fichero ni servicio que diga dónde está")
@@ -773,9 +856,10 @@ def _clasificar(secreto: str, d, ctx: _Contexto) -> bool:
     return False
 
 
-def configuracion_nodo(datos, nodo: str, *, ignorar_no_cubiertos: bool = False) -> dict:
-    """La configuración de `nodo`. Si hay destinos no cubiertos, se niega salvo que se pida lo contrario."""
-    res = construir(datos, nodo)
+def configuracion_nodo(datos, nodo: str, *, ignorar_no_cubiertos: bool = False, maquina: bool = False) -> dict:
+    """La configuración de `nodo` (o de la máquina `nodo`, 0.7.1). Si hay destinos no cubiertos, se niega salvo que se
+    pida lo contrario."""
+    res = construir(datos, nodo, maquina=maquina)
     if res.no_cubiertos and not ignorar_no_cubiertos:
         lista = "; ".join(f"{d}: {m}" for d, m in res.no_cubiertos)
         raise NoCubierto(f"el nodo {nodo} tiene destinos que la orden no cubre: {lista}")

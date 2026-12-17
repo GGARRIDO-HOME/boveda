@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block titulo %}Destinos{% endblock %}
+{% block contenido %}
+<h1>Destinos{{ ayuda("destinos.que_es") }}</h1>
+<p class="suave">Máquinas a las que la bóveda entra por SSH con su propia clave, sin Proxmox: un VPS, un servidor, una
+VM con <code>sshd</code>. Para los CT y las VM de un nodo de Proxmox, usa <a href="{{ url_for('nodos_web.pagina') }}">Nodos</a>.</p>
+
+{% if fallo %}<div class="aviso grave" role="alert">No puedo leer los destinos: {{ fallo }}</div>{% endif %}
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+{% if resultado %}
+  <div class="aviso {{ 'exito' if resultado[1] else 'grave' }}" role="{{ 'status' if resultado[1] else 'alert' }}">{{ '✔' if resultado[1] else '✗' }} {{ resultado[2] }}</div>
+{% endif %}
+{% if retirado %}
+  <div class="aviso" role="status">La bóveda ya no usa <code>{{ retirado[0] }}</code>. Para quitar también su clave de
+  esa máquina, pega esto en ella{% if retirado[1] == "restringido" %} como root{% endif %}:
+  <pre class="orden">{{ retirado[2] }}</pre></div>
+{% endif %}
+
+<h2>Dados de alta{{ ayuda("destinos.dados") }}</h2>
+<div class="tabla"><table><caption class="solo-lector">Destinos dados de alta</caption>
+<thead><tr><th scope="col">Destino</th><th scope="col">Dirección</th><th scope="col">Modo{{ ayuda("destinos.modo") }}</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for nombre, d in destinos.items() %}
+<tr>
+  <td><code>{{ nombre }}</code></td>
+  <td><code>{{ d.usuario }}@{{ d.host }}</code>{% if d.puerto != 22 %}:{{ d.puerto }}{% endif %}</td>
+  <td>{% if d.modo == "libre" %}<strong class="peligro-texto">libre: la clave abre una shell</strong>{% else %}restringido{% endif %}</td>
+  <td class="acciones">
+    <form method="post" action="{{ url_for('destinos_web.comprobar', nombre=nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Comprobar</button>
+    </form>
+    {% if d.modo == "restringido" %}
+    <form method="post" action="{{ url_for('destinos_web.configurar', nombre=nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Enviar configuración</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('destinos_web.quitar', nombre=nombre) }}" class="enlinea" data-confirmar="¿Quitar {{ nombre }}? La bóveda deja de escribir en esa máquina.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button>
+    </form>
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="4" class="suave">Ningún destino todavía. Añade uno con el formulario de abajo.</td></tr>
+{% endfor %}
+</tbody></table></div>
+
+{% if por_migrar %}
+<h2>Por migrar{{ ayuda("destinos.migrar") }}</h2>
+<div class="aviso">Estas máquinas están en <code>topologia.maquinas</code> de <code>boveda.yaml</code> y la bóveda
+entra en ellas con el ssh del sistema (sin su propia clave ni receptor). Siguen funcionando en esta versión, pero
+dalas de alta aquí con el <strong>mismo nombre</strong>: el mapa no cambia.</div>
+<div class="tabla"><table><caption class="solo-lector">Máquinas por migrar</caption>
+<thead><tr><th scope="col">Máquina</th><th scope="col">ssh</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for nombre, ssh, puerto in por_migrar %}
+<tr><td><code>{{ nombre }}</code></td><td><code>{{ ssh }}</code>{% if puerto != 22 %}:{{ puerto }}{% endif %}</td>
+<td><a href="{{ url_for('destinos_web.pagina', nombre=nombre, host=ssh.split('@')[-1], puerto=puerto, usuario=(ssh.split('@')[0] if '@' in ssh else 'root')) }}#anadir">Darla de alta</a></td></tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+<h2 id="anadir">Añadir un destino{{ ayuda("destinos.anadir") }}</h2>
+<form method="post" action="{{ url_for('destinos_web.preparar') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="nombre">Nombre (minúsculas, cifras y guion; es el que pondrás como destino de los secretos)</label>
+  <input id="nombre" type="text" name="nombre" value="{{ previo.nombre }}" required pattern="[a-z][a-z0-9\-]{0,62}" placeholder="vps-web">
+  <label for="host">Dirección (IP o nombre)</label>
+  <input id="host" type="text" name="host" value="{{ previo.host }}" required placeholder="192.0.2.20">
+  <label for="puerto">Puerto de SSH</label>
+  <input id="puerto" type="text" name="puerto" value="{{ previo.puerto }}" inputmode="numeric" pattern="[0-9]{1,5}">
+  <fieldset>
+    <legend>Modo{{ ayuda("destinos.modo") }}</legend>
+    <label><input type="radio" name="modo" value="restringido" checked> Restringido (recomendado): la clave solo puede
+      pedir las operaciones de la bóveda, dentro de las carpetas que digas. Entra como root.</label>
+    <label><input type="radio" name="modo" value="libre"> <strong class="peligro-texto">Libre</strong>: solo la clave,
+      sin receptor. Quien la tenga tiene una shell de ese usuario. Para máquinas sin <code>python3</code>.</label>
+  </fieldset>
+  <label for="raices">Carpetas donde están los ficheros de los servicios (modo restringido; separadas por comas)</label>
+  <input id="raices" type="text" name="raices" placeholder="/srv, /opt/app">
+  <label for="usuario">Usuario (modo libre; en restringido siempre root)</label>
+  <input id="usuario" type="text" name="usuario" value="{{ previo.usuario }}" pattern="[a-z_][a-z0-9_\-]{0,31}">
+  <label for="ip">IP de esta bóveda vista desde esa máquina (vacío: la de la ruta hacia ella; si hay NAT, la pública)</label>
+  <input id="ip" type="text" name="ip" placeholder="automática">
+  <button type="submit">Preparar el alta</button>
+</form>
+{% if huella_pub %}<p class="suave">Clave de esta bóveda para entrar en las máquinas: <code>{{ huella_pub }}</code>.</p>{% endif %}
+{% endblock %}

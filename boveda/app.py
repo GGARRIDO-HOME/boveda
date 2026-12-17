@@ -91,7 +91,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
             _barrido_seguro(todas=False)
     # La API de agentes y sus pantallas van en módulos aparte (paso 6): dependen de los
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
-    from . import agentes_web, nodos_web, repositorio_web, versiones_web
+    from . import agentes_web, destinos_web, nodos_web, repositorio_web, versiones_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
         from .acceso_web import bp as bp_acceso
@@ -103,6 +103,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(bp_api)
     app.register_blueprint(agentes_web.bp)
     app.register_blueprint(nodos_web.bp)
+    app.register_blueprint(destinos_web.bp)      # 0.7.1: máquinas por SSH directo, sin Proxmox
     app.register_blueprint(repositorio_web.bp)   # 0.6.0: dónde se guarda la copia remota
     app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
     return app
@@ -222,9 +223,11 @@ def comprobar_frase():
 
 
 def maquinas() -> frozenset:
-    """Las máquinas con nombre de `topologia` (boveda.yaml): los destinos que no son un CT."""
+    """Las máquinas con nombre de `topologia` (boveda.yaml) y, desde la 0.7.1, los destinos de «Destinos»: los destinos
+    que no son un CT."""
     from . import agentes as AG
-    return AG.maquinas_de(cfg().datos)
+    from . import destinos as DS
+    return AG.maquinas_de(cfg().datos) | frozenset(DS.cargar_seguro(cfg().estado))
 
 
 def nuevo_pendiente(tipo: str, datos: dict, valor: bytearray | None = None) -> S.Pendiente:
@@ -1098,6 +1101,11 @@ def _registrar(app: Flask) -> None:
                 abort(404)
             # Un nodo no tiene login de persona: su autenticación es el testigo, en boveda/api_agentes.py.
             g.quien = "agente:" + str(request.environ.get("boveda.nodo", ""))
+            return None
+        if request.endpoint == "destinos_web.alta_programa" and request.method == "GET":
+            # 0.7.1: el programa de alta lo pide el propio destino con curl, sin entrar ni cookie: lo protege su código
+            # de un solo uso (boveda/destinos_web.py) y no lleva ningún secreto.
+            g.quien = "alta"
             return None
         if cfg().acceso == "clave":
             # 0.4: usuario y contraseña (o passkey). La sesión de la frase se ata a la de acceso (g.login_sesion).

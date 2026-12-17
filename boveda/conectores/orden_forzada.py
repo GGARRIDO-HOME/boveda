@@ -8,6 +8,12 @@ En producción la bóveda tendrá su propia clave, y en `authorized_keys` irá c
 shell ni un `pct exec` libre: solo puede pedir una de las operaciones de la tabla `OPERACIONES`,
 y solo sobre los CTs, rutas, contenedores, unidades y bases que dice `/etc/boveda/orden-forzada.json`.
 
+MODO MÁQUINA (0.7.1, docs/DESTINOS.md): el mismo programa es el receptor de un destino, una máquina
+Linux cualquiera. Lo marca `"modo": "maquina"` en los límites: las operaciones de servicio van al objetivo
+`local` (sin `pct`), las del receptor siguen con `nodo`, la configuración firmada lleva una entrada `maquina`
+con la forma de un CT, la lista negra es `LISTA_NEGRA_MAQUINA` (y ningún `.ssh` ni `.gnupg` en la ruta) y el
+cerrojo es `CERROJO_MAQUINA`.
+
 Se ejecuta copiado como fichero suelto, en el nodo: solo biblioteca estándar, sin el paquete. La
 misma tabla y los mismos guiones los importa el lado cliente (`boveda/conectores/operaciones.py`) y
 los ejecutan también los conectores «tal cual» (`proxmox`, `local`): hay UNA sola definición de cada
@@ -108,6 +114,17 @@ TOPE_RESULTADOS = 4000          # líneas «HUELLA DÓNDE» que devuelve huellas
 # cambiarla (clave `cerrojo`, para las pruebas del taller); si no la pone, es esta.
 CERROJO = "/run/lock/homelab-secrets.lock"
 
+# ── 0.7.1: el receptor en una máquina cualquiera (modo `maquina`, docs/DESTINOS.md) ──────────────────────
+# El mismo programa, instalado en un VPS o en un servidor sin Proxmox. Los límites dicen `"modo": "maquina"`; entonces
+# no hay CT ni VM: el objetivo de cada operación de servicio es `local` (la propia máquina, y sus contenedores Docker),
+# las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
+# una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
+# ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
+VERSION_RECEPTOR = "0.7.1"
+MODO_MAQUINA = "maquina"
+OBJETIVO_LOCAL = "local"
+CERROJO_MAQUINA = "/run/lock/boveda.lock"
+
 OK, RECHAZO, NO_EXISTE, FALLO, DEMASIADA, COMPROBACION, CAMBIO, CONFIG_MALA, OCUPADO = 0, 2, 3, 4, 5, 6, 7, 8, 9
 
 RAW_OK = re.compile(r"[A-Za-z0-9_./@+=:\- ]{1,4096}")
@@ -190,6 +207,11 @@ LISTA_NEGRA_CT = (
     # N-C4: lo mismo que en el nodo (guiones de root que se ejecutan o se cargan, y la base de paquetes).
     "/etc/default", "/etc/rc.local", "/var/lib/dpkg", "/run/systemd",
 )
+# 0.7.1: en una máquina, lo de un CT más lo propio de la bóveda (su receptor y sus límites), el arranque y las claves de
+# cualquier usuario. Sin /root entero (como en un CT): en un VPS los servicios viven a menudo en /root/app.
+LISTA_NEGRA_MAQUINA = LISTA_NEGRA_CT + (
+    "/etc/boveda", "/usr/local/lib/boveda", "/boot", "/home/*/.ssh", "/etc/pve", "/var/lib/pve-cluster",
+)
 # Directorios del sistema. Una raíz de límites no puede ser uno de ellos NI un padre de ninguno: `/etc` entero
 # abriría cron, sudo, la propia orden y los paquetes; `/` abriría todo. Solo se admiten subdirectorios concretos
 # (`/etc/postfix`, `/etc/ssl/private`). Vale igual en el nodo y en los CT: el root de un CT también es root.
@@ -207,10 +229,10 @@ def _patron(ruta: str, patron: str) -> bool:
     return len(rc) >= len(pc) and all(fnmatch.fnmatchcase(r, p) for r, p in zip(rc, pc))
 
 
-def _entradas_nodo() -> tuple:
-    """La lista negra del nodo más la resolución real de cada entrada sin comodín."""
+def _entradas_nodo(lista=LISTA_NEGRA_NODO) -> tuple:
+    """La lista negra del nodo (o la de una máquina) más la resolución real de cada entrada sin comodín."""
     salida = []
-    for p in LISTA_NEGRA_NODO:
+    for p in lista:
         salida.append(p)
         if not any(c in p for c in "*?["):
             salida.append(os.path.realpath(p))
@@ -222,6 +244,20 @@ def bloqueada(ruta: str, nodo: bool) -> bool:
     if nodo:
         return any(_patron(x, p) for x in {ruta, os.path.realpath(ruta)} for p in _entradas_nodo())
     return any(_patron(ruta, p) for p in LISTA_NEGRA_CT)
+
+
+# 0.7.1: en una máquina, un usuario puede tener su casa en cualquier sitio (`git` en /srv/git): sus claves no se tocan
+# en ninguna carpeta, ni por la ruta dada ni por la resuelta.
+COMPONENTES_VETADOS_MAQUINA = (".ssh", ".gnupg")
+
+
+def bloqueada_maquina(ruta: str) -> bool:
+    """0.7.1: la lista negra de una máquina, sobre la ruta dada y sobre la RESUELTA (el receptor ve su disco), y
+    cualquier carpeta de claves de un usuario (COMPONENTES_VETADOS_MAQUINA) esté donde esté."""
+    rutas = {ruta, os.path.realpath(ruta)}
+    if any(c in COMPONENTES_VETADOS_MAQUINA for x in rutas for c in x.split("/")):
+        return True
+    return any(_patron(x, p) for x in rutas for p in _entradas_nodo(LISTA_NEGRA_MAQUINA))
 
 
 def _dentro(ruta: str, base: str) -> bool:
@@ -256,6 +292,17 @@ def raiz_valida(valor, nodo: bool) -> bool:
     return not any(_dentro(r, base) for r in (valor, resuelta) for base in SUBARBOLES_NODO_VETADOS)
 
 
+def raiz_valida_maquina(valor) -> bool:
+    """0.7.1: una raíz de una máquina. Como la de un CT (no es `/`, ni un directorio del sistema ni padre de uno), con
+    la lista negra de máquina, y además, como en el nodo, ni ella ni su ruta resuelta caen en un árbol del sistema."""
+    if not ruta_ok(valor) or valor == "/" or bloqueada_maquina(valor) or _raiz_del_sistema(valor):
+        return False
+    resuelta = os.path.realpath(valor)
+    if _raiz_del_sistema(resuelta):
+        return False
+    return not any(_dentro(r, base) for r in (valor, resuelta) for base in SUBARBOLES_NODO_VETADOS)
+
+
 def ruta_ok(valor) -> bool:
     """Ruta absoluta, sin `..`, sin `//`, sin barra final. Lo mismo para la configuración y para la orden."""
     return (isinstance(valor, str) and RUTA.fullmatch(valor) is not None
@@ -263,7 +310,8 @@ def ruta_ok(valor) -> bool:
 
 
 def _entero_o_nodo(valor) -> bool:
-    return valor == "nodo" or re.fullmatch(r"[0-9]{1,9}", valor or "") is not None
+    """«nodo», un número de guest o, en una máquina (0.7.1), «local». Qué vale en cada sitio lo dicen los límites."""
+    return valor in ("nodo", OBJETIVO_LOCAL) or re.fullmatch(r"[0-9]{1,9}", valor or "") is not None
 
 
 HUELLA_HEX = re.compile(r"[0-9a-f]{64}")
@@ -638,7 +686,7 @@ def validar_configuracion(c):
     if not isinstance(c, dict):
         raise ConfiguracionNoValida("la configuración tiene que ser un diccionario")
     claves = {"version", "serie", "nodo", "cts", "nodo_ficheros", "postfix_mapa", "ruta_binarios", "registro",
-              "cerrojo"}
+              "cerrojo", "maquina"}
     if set(c) - claves:
         raise ConfiguracionNoValida(f"claves desconocidas: {', '.join(sorted(set(c) - claves))}")
     if c.get("version") != 1:
@@ -668,6 +716,11 @@ def validar_configuracion(c):
         if not isinstance(ct, str) or not re.fullmatch(r"[0-9]{1,9}", ct) or not isinstance(e, dict):
             raise ConfiguracionNoValida(f"CT no válido: {ct!r}")
         _validar_ct(ct, e)
+    if "maquina" in c:
+        # 0.7.1: lo que la bóveda puede tocar en una máquina: la misma forma que un CT.
+        if not isinstance(c["maquina"], dict):
+            raise ConfiguracionNoValida("maquina tiene que ser un diccionario")
+        _validar_ct("de la máquina", c["maquina"])
     return c
 
 
@@ -763,7 +816,11 @@ def validar_limites(l):
 
     `cts`: la lista de guest de antes, o «todos» (0.5, decisión D1): cualquier CT o VM de este nodo salvo los de
     `excluidos` (la propia bóveda, por ejemplo). `pve`: dónde mirar si un id es CT o VM (por defecto /etc/pve; otra
-    ruta solo en las pruebas)."""
+    ruta solo en las pruebas).
+
+    0.7.1: con `"modo": "maquina"`, los límites de una máquina sin Proxmox (`_validar_limites_maquina`)."""
+    if isinstance(l, dict) and l.get("modo") == MODO_MAQUINA:
+        return _validar_limites_maquina(l)
     if not isinstance(l, dict) or set(l) - {"version", "nodo", "cts", "excluidos", "raices", "raices_nodo", "pve"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites: forma no válida (version 1, nodo, cts, excluidos, raices, "
@@ -785,6 +842,24 @@ def validar_limites(l):
         raise ConfiguracionNoValida("los límites: raices_nodo tiene que ser una lista (puede estar vacía) de rutas "
                                     "absolutas del nodo")
     return l
+
+
+def _validar_limites_maquina(l):
+    """Los límites de una máquina: versión, modo, su nombre y sus raíces (de su propio disco). Nada más."""
+    if set(l) != {"version", "modo", "nodo", "raices"} or l.get("version") != 1:
+        raise ConfiguracionNoValida("los límites de la máquina: forma no válida (version 1, modo, nodo, raices)")
+    if not isinstance(l["nodo"], str) or not NODO.fullmatch(l["nodo"]):
+        raise ConfiguracionNoValida("los límites: nodo tiene que ser el nombre de la máquina")
+    raices = l["raices"]
+    if not isinstance(raices, list) or not raices or not all(raiz_valida_maquina(r) for r in raices):
+        raise ConfiguracionNoValida("los límites de la máquina: raices tiene que ser una lista de rutas absolutas que "
+                                    "no sean del sistema")
+    return l
+
+
+def es_maquina(l) -> bool:
+    """¿Son los límites de una máquina (0.7.1) y no los de un nodo de Proxmox?"""
+    return isinstance(l, dict) and l.get("modo") == MODO_MAQUINA
 
 
 def guest_en_limites(l, guest: str) -> bool:
@@ -818,6 +893,8 @@ def comprobar_limites(c, l):
     raíz por prefijo de directorio (no por cadena), y las que el nodo puede ver se resuelven por completo:
     un enlace que escape de la raíz no pasa. Las rutas que están dentro de un CT no las ve el nodo: se
     comprueban por su forma (raíz y `..`), no por su contenido."""
+    if es_maquina(l):
+        return _comprobar_limites_maquina(c, l)
     raices, raices_nodo = l["raices"], l.get("raices_nodo", [])
 
     def dentro(ruta: str, donde: str, *, igual: bool = False) -> None:
@@ -853,6 +930,42 @@ def comprobar_limites(c, l):
         if clave in c:
             dentro_del_nodo(c[clave], clave)
     # Los binarios que corren como root: solo los del sistema, nunca un directorio que pueda escribir la bóveda.
+    if "ruta_binarios" in c:
+        ajenos = [p for p in c["ruta_binarios"].split(":") if p not in RUTA_BINARIOS_DEFECTO.split(":")]
+        if ajenos:
+            raise ConfiguracionNoValida("ruta_binarios: directorios fuera de los del sistema")
+
+
+def _comprobar_limites_maquina(c, l):
+    """0.7.1: la configuración de una máquina cabe en sus límites. Sin CT ni ficheros de nodo; lo de `maquina` dentro de
+    sus raíces, con la ruta RESUELTA también dentro (la máquina ve su disco) y fuera de su lista negra. Las rutas dentro
+    de un contenedor Docker no las ve: van por su forma, como en un CT."""
+    raices = l["raices"]
+    if c.get("cts") or c.get("nodo_ficheros"):
+        raise ConfiguracionNoValida("una máquina no tiene CT ni ficheros de nodo: lo suyo va en «maquina»")
+
+    def colgada(ruta: str, base: str, igual: bool) -> bool:
+        return ruta.startswith(base + "/") or (igual and ruta == base)
+
+    def dentro(ruta: str, donde: str, *, igual: bool = False, resuelta: bool = True) -> None:
+        if not ruta_ok(ruta) or not any(colgada(ruta, r, igual) for r in raices):
+            raise ConfiguracionNoValida(f"fuera de los límites de la máquina: {donde} ({ruta!r})")
+        if resuelta and not any(colgada(os.path.realpath(ruta), os.path.realpath(r), igual) for r in raices):
+            raise ConfiguracionNoValida(f"el enlace {donde} ({ruta!r}) sale de los límites de la máquina")
+        if (bloqueada_maquina(ruta) if resuelta else bloqueada(ruta, nodo=False)):
+            raise ConfiguracionNoValida(f"ruta bloqueada en la máquina: {donde} ({ruta!r})")
+
+    e = c.get("maquina", {})
+    for ruta in e.get("ficheros", {}):
+        dentro(ruta, "fichero")
+    for d in e.get("directorios_compose", []):
+        dentro(d, "directorio", igual=True)
+    for cont, f in e.get("contenedores", {}).items():
+        for ruta in f:
+            dentro(ruta, f"contenedor {cont}", resuelta=False)
+    for clave in ("postfix_mapa", "registro", "cerrojo"):
+        if clave in c:
+            dentro(c[clave], clave)
     if "ruta_binarios" in c:
         ajenos = [p for p in c["ruta_binarios"].split(":") if p not in RUTA_BINARIOS_DEFECTO.split(":")]
         if ajenos:
@@ -1183,6 +1296,11 @@ def correr_con_tope(argv, entrada, tope_salida, tiempo=TIEMPO, env=None):
 
 
 def _ct(cfg, objetivo):
+    if objetivo == OBJETIVO_LOCAL:
+        # 0.7.1: en una máquina, lo que se puede tocar es la entrada `maquina` de su configuración.
+        if not isinstance(cfg.get("maquina"), dict):
+            raise Parada(RECHAZO, "esta máquina no tiene nada configurado para eso")
+        return cfg["maquina"]
     if objetivo == "nodo" or objetivo not in cfg.get("cts", {}):
         raise Parada(RECHAZO, "CT no permitido en este nodo")
     return cfg["cts"][objetivo]
@@ -1192,14 +1310,15 @@ def _permiso_fichero(cfg, objetivo, ruta, modo=None, dueno=None, contenedor=None
     """¿Está la ruta en la lista exacta (y, si hay modo o dueño, con esos)? Lanza Parada si no.
 
     `copia=True` (solo para leer): la ruta puede ser `RUTA.bak-AAAAMMDD-HHMMSS` de una ruta listada."""
+    entrada = cfg.get("maquina", {}) if objetivo == OBJETIVO_LOCAL else cfg.get("cts", {}).get(objetivo, {})
     if contenedor is not None:
-        mapa = cfg.get("cts", {}).get(objetivo, {}).get("contenedores", {}).get(contenedor)
+        mapa = entrada.get("contenedores", {}).get(contenedor)
         if mapa is None:
             raise Parada(RECHAZO, "contenedor no permitido")
     elif objetivo == "nodo":
         mapa = cfg.get("nodo_ficheros", {})
     else:
-        mapa = cfg.get("cts", {}).get(objetivo, {}).get("ficheros", {})
+        mapa = entrada.get("ficheros", {})
     base = ruta
     if copia and ruta not in mapa:
         m = SUFIJO_COPIA.search(ruta)
@@ -1209,6 +1328,8 @@ def _permiso_fichero(cfg, objetivo, ruta, modo=None, dueno=None, contenedor=None
         raise Parada(RECHAZO, "ruta no permitida")
     if objetivo == "nodo" and contenedor is None and bloqueada(ruta, nodo=True):
         raise Parada(RECHAZO, "ruta bloqueada en el nodo")
+    if objetivo == OBJETIVO_LOCAL and contenedor is None and bloqueada_maquina(ruta):
+        raise Parada(RECHAZO, "ruta bloqueada en la máquina")
     if copia and base != ruta:
         return                                              # una copia se lee; no lleva modo ni dueño
     modo_cfg, _, dueno_cfg = mapa[ruta].partition(" ")
@@ -1218,7 +1339,7 @@ def _permiso_fichero(cfg, objetivo, ruta, modo=None, dueno=None, contenedor=None
         raise Parada(RECHAZO, "dueño no permitido para esa ruta")
 
 
-def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None) -> None:
+def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None, maquina: bool = False) -> None:
     """Antes de CADA operación sobre un fichero del nodo, con el disco tal como está AHORA, no como estaba al
     configurar: un enlace o un directorio que alguien pone después de `configurar` no tiene que llevar la escritura
     fuera de sus raíces. Lanza Parada(RECHAZO) si:
@@ -1231,6 +1352,9 @@ def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None) -> None:
         regular, o es escribible por grupo u otros sin ser un directorio con sticky (como /tmp, que solo aparece en las
         pruebas). Solo el último componente puede no existir (escritura nueva).
     `duenos` por defecto: root y el usuario que ejecuta (como en `_leer_seguro`, para que las pruebas corran sin root).
+    0.7.1, `maquina`: las raíces son las de la máquina, la lista negra es la suya, y el FICHERO (el último componente)
+    puede ser de cualquiera: en un VPS un .env suele ser del usuario del servicio, y se escribe por renombrado, sin
+    seguirlo. Sus directorios siguen teniendo que ser de root: si no, su dueño podría cambiarlos por un enlace.
     Lo que queda sin cerrar: un cambio entre esta comprobación y el guion (microsegundos). El guion vuelve a mirar el
     último componente por descriptor (`GUION_ESCRIBIR`), así que ahí no hay ventana."""
     duenos = {0, os.geteuid()} if duenos is None else set(duenos)
@@ -1240,8 +1364,11 @@ def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None) -> None:
         raise Parada(RECHAZO, "ruta del nodo no válida")
     resuelta = os.path.realpath(ruta)      # sin enlaces en la ruta dada (lo mira el bucle), es la misma ruta
     if not any(resuelta.startswith(os.path.realpath(r) + "/") for r in raices_nodo):
-        raise Parada(RECHAZO, "el fichero del nodo sale de sus raíces (su ruta resuelta)")
-    if bloqueada(ruta, nodo=True) or bloqueada(resuelta, nodo=True):
+        raise Parada(RECHAZO, f"el fichero {'de la máquina' if maquina else 'del nodo'} sale de sus raíces (su ruta "
+                              "resuelta: ¿un enlace?)")
+    if maquina and (bloqueada_maquina(ruta) or bloqueada_maquina(resuelta)):
+        raise Parada(RECHAZO, "ruta bloqueada en la máquina")
+    if not maquina and (bloqueada(ruta, nodo=True) or bloqueada(resuelta, nodo=True)):
         raise Parada(RECHAZO, "ruta bloqueada en el nodo")
     partes = [p for p in ruta.split("/") if p]
     componentes = ["/"] + ["/" + "/".join(partes[:i + 1]) for i in range(len(partes))]
@@ -1257,6 +1384,8 @@ def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None) -> None:
             raise Parada(RECHAZO, f"componente de la ruta que es un enlace: {comp}")
         if not (stat.S_ISDIR(st.st_mode) or (ultimo and stat.S_ISREG(st.st_mode))):
             raise Parada(RECHAZO, f"componente de la ruta que no es fichero ni directorio: {comp}")
+        if maquina and ultimo and stat.S_ISREG(st.st_mode):
+            return                         # el fichero de un servicio: de quien sea (se sustituye, no se sigue)
         escribible_por_otros = st.st_mode & 0o022 and not (stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX)
         if st.st_uid not in duenos or escribible_por_otros:
             raise Parada(RECHAZO, f"componente de la ruta que no es de root o es escribible por otros: {comp}")
@@ -1330,13 +1459,13 @@ def argv_de(objetivo, tipo, guion, args, contenedor=None, con_entrada=False):
     `timeout` dentro porque el de qm deja el proceso vivo), y dentro de un contenedor si se pide. En una VM el guion
     no va como argumento sino por stdin (ARRANQUE_VM): `_correr` lo pone delante de la entrada."""
     docker = ["docker", "exec", "-i", contenedor] if contenedor is not None else []
-    if objetivo != "nodo" and tipo == "vm":
+    if objetivo not in ("nodo", OBJETIVO_LOCAL) and tipo == "vm":
         interior = docker + ["sh", "-c", ARRANQUE_VM, "_", str(len(guion_vm(guion))), *args]
         return (["qm", "guest", "exec", objetivo, "--timeout", str(TIEMPO_VM + 5), "--pass-stdin", "1"]
                 + ["--", "timeout", "-k", "5", str(TIEMPO_VM)] + interior)
     interior = docker + ["sh", "-c", guion, "_", *args]
-    if objetivo == "nodo":
-        return interior
+    if objetivo in ("nodo", OBJETIVO_LOCAL):
+        return interior                     # el nodo, o la propia máquina (0.7.1): sin pct exec
     return ["pct", "exec", objetivo, "--"] + interior
 
 
@@ -1363,7 +1492,7 @@ def sobre_vm(crudo: bytes, tope: int):
 def _correr(cfg, objetivo, guion, args, entrada, tope, contenedor=None, tipo="ct"):
     env = {"PATH": cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO), "LANG": "C", "LC_ALL": "C"}
     argv = argv_de(objetivo, tipo, guion, args, contenedor, con_entrada=entrada is not None)
-    vm = objetivo != "nodo" and tipo == "vm"
+    vm = objetivo not in ("nodo", OBJETIVO_LOCAL) and tipo == "vm"
     if vm:
         entrada = guion_vm(guion) + (entrada or b"")
     try:
@@ -1392,19 +1521,25 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
     if op == OPERACION_CONFIGURAR:
         return configurar(cfg, ruta_config, entrada)
     limites = _limites(ruta_config)
+    maquina = es_maquina(limites)
+    objetivo_valido(limites, op, args[0])
     if op in OPERACIONES_DE_LECTURA_LIBRE:
         return lectura_libre(op, args, cfg, entrada, limites)
     permisos(cfg, op, args)
     # 0.5: el guest tiene que ser de este nodo y caber en los límites AHORA (no solo al configurar); el nodo decide
     # si es CT o VM.
-    tipo = None if args[0] == "nodo" else tipo_de_guest(limites, args[0])
+    tipo = None if args[0] in ("nodo", OBJETIVO_LOCAL) else tipo_de_guest(limites, args[0])
     if args[0] == "nodo" and op in ("leer", "escribir"):
         # En cada operación sobre el nodo, el disco de ahora: no lo que había al configurar (N4).
         comprobar_fichero_nodo(args[1], _raices_nodo(ruta_config))
+    if args[0] == OBJETIVO_LOCAL and op in ("leer", "escribir"):
+        # 0.7.1: lo mismo en una máquina, con sus raíces y su lista negra.
+        comprobar_fichero_nodo(args[1], limites["raices"], maquina=True)
     guion, gargs, tope, cont = ejecucion(op, args)
     if op.startswith("cerrojo_"):
-        # La ruta del cerrojo es la de la configuración del nodo (por defecto, la del desplegador).
-        gargs = [cfg.get("cerrojo", CERROJO), *gargs[1:]]
+        # La ruta del cerrojo es la de la configuración del nodo (por defecto, la del desplegador; en una máquina, la
+        # de la bóveda).
+        gargs = [cfg.get("cerrojo", CERROJO_MAQUINA if maquina else CERROJO), *gargs[1:]]
     if op in OPERACIONES_DE_ESCRITURA and not entrada:
         raise Parada(RECHAZO, "contenido vacío")
     if op in OPERACIONES_DE_ESCRITURA or op == "postgres_fila":
@@ -1417,27 +1552,43 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
     return traducir(op, rc, salida, entrada)
 
 
+def objetivo_valido(limites, op, objetivo) -> None:
+    """0.7.1: qué objetivo vale según qué sea esta máquina. En un nodo de Proxmox, «local» no existe. En una máquina no
+    hay CT ni VM, y «nodo» solo sirve para las operaciones del nodo (cerrojo, configurar, inventario, postfix)."""
+    if es_maquina(limites):
+        if objetivo not in ("nodo", OBJETIVO_LOCAL):
+            raise Parada(RECHAZO, "esta máquina no es un nodo de Proxmox: no tiene CT ni VM")
+        if objetivo == "nodo" and op not in OPERACIONES_DE_NODO:
+            raise Parada(RECHAZO, "en una máquina, esa operación va a «local»")
+    elif objetivo == OBJETIVO_LOCAL:
+        raise Parada(RECHAZO, "«local» solo vale en una máquina sin Proxmox")
+
+
 # ── 0.5: lectura para adoptar, inventario y huellas de copias ────────────────────────────────────────
 
 def lectura_libre(op, args, cfg, entrada, limites):
     """Los verbos que no dependen de la configuración firmada (no escriben nada), sí de los límites del nodo."""
+    maquina = es_maquina(limites)
     if op == "inventario":
-        return inventario(cfg, limites)
+        return inventario_maquina(cfg, limites) if maquina else inventario(cfg, limites)
     if op == "huellas_copias":
         _anotar_huellas(cfg, args[0], len(_huellas_pedidas(entrada)))
     if op == "huellas_copias" and args[0] == "nodo":
         return huellas_en_nodo(_huellas_pedidas(entrada))
-    tipo = tipo_de_guest(limites, args[0])
+    tipo = OBJETIVO_LOCAL if maquina else tipo_de_guest(limites, args[0])
     if op == "buscar":
         rc, salida = _correr(cfg, args[0], GUION_BUSCAR, [str(BUSCAR_PROFUNDIDAD), str(BUSCAR_MAX), *limites["raices"]],
                              None, TOPE_SALIDA, tipo=tipo)
         if rc != 0:
             raise Parada(FALLO, "no se pudo buscar en el guest")
-        return filtrar_busqueda(salida, limites["raices"])
+        return filtrar_busqueda(salida, limites["raices"], maquina=maquina)
     if op == "leer_adoptar":
         ruta = args[1]
-        if not any(ruta.startswith(r + "/") for r in limites["raices"]) or bloqueada(ruta, nodo=False):
+        if not any(ruta.startswith(r + "/") for r in limites["raices"]) or bloqueada(ruta, nodo=False) \
+                or (maquina and bloqueada_maquina(ruta)):
             raise Parada(RECHAZO, "ruta fuera de las carpetas permitidas")
+        if maquina:
+            comprobar_fichero_nodo(ruta, limites["raices"], maquina=True)
         rc, salida = _correr(cfg, args[0], GUION_LEER_ADOPTAR, [ruta], None, TOPE_SALIDA, tipo=tipo)
         return traducir("leer", rc, salida)
     if op == "huellas_copias":
@@ -1460,8 +1611,9 @@ def _anotar_huellas(cfg, objetivo, n: int) -> None:
         pass
 
 
-def filtrar_busqueda(salida: bytes, raices) -> bytes:
-    """Solo las líneas «TAMAÑO FECHA RUTA» bien formadas, dentro de las raíces y fuera de la lista negra."""
+def filtrar_busqueda(salida: bytes, raices, maquina: bool = False) -> bytes:
+    """Solo las líneas «TAMAÑO FECHA RUTA» bien formadas, dentro de las raíces y fuera de la lista negra (la de una
+    máquina, si lo es)."""
     lineas = []
     for linea in salida.decode("utf-8", "replace").splitlines():
         partes = linea.split(" ", 2)
@@ -1469,7 +1621,8 @@ def filtrar_busqueda(salida: bytes, raices) -> bytes:
                 or not re.fullmatch(r"[0-9]{1,12}", partes[1]):
             continue
         ruta = partes[2]
-        if ruta_ok(ruta) and any(ruta.startswith(r + "/") for r in raices) and not bloqueada(ruta, nodo=False):
+        if ruta_ok(ruta) and any(ruta.startswith(r + "/") for r in raices) and not bloqueada(ruta, nodo=False) \
+                and not (maquina and bloqueada_maquina(ruta)):
             lineas.append(linea)
     return ("\n".join(lineas[:BUSCAR_MAX]) + ("\n" if lineas else "")).encode()
 
@@ -1626,7 +1779,32 @@ def inventario(cfg, limites) -> bytes:
                         except OSError:
                             pass
             guests.append(g)
-    return (json.dumps({"nodo": limites["nodo"], "guests": guests}, sort_keys=True) + "\n").encode()
+    return (json.dumps({"nodo": limites["nodo"], "receptor": VERSION_RECEPTOR, "guests": guests},
+                       sort_keys=True) + "\n").encode()
+
+
+MAX_CONTENEDORES_INVENTARIO = 500
+
+
+def inventario_maquina(cfg, limites) -> bytes:
+    """0.7.1: el inventario de una máquina: su nombre, la versión del receptor y sus contenedores Docker (nombre y
+    estado), si los hay. Sin contenidos. -> JSON {"nodo", "modo", "receptor", "docker", "contenedores"}."""
+    env = {"PATH": cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO), "LANG": "C", "LC_ALL": "C"}
+    contenedores, docker = [], False
+    if shutil.which("docker", path=env["PATH"]):
+        try:
+            rc, salida, _e, excedida = correr_con_tope(["docker", "ps", "-a", "--format", "{{.Names}} {{.State}}"],
+                                                       None, TOPE_SALIDA_TEXTO, tiempo=30, env=env)
+        except OSError:
+            rc, excedida = 1, False
+        if rc == 0 and not excedida:
+            docker = True
+            for linea in salida.decode("utf-8", "replace").splitlines():
+                nombre, _, estado = linea.strip().partition(" ")
+                if CONTENEDOR.fullmatch(nombre) and re.fullmatch(r"[a-z]{1,20}", estado):
+                    contenedores.append({"nombre": nombre, "estado": estado})
+    return (json.dumps({"nodo": limites["nodo"], "modo": MODO_MAQUINA, "receptor": VERSION_RECEPTOR, "docker": docker,
+                        "contenedores": contenedores[:MAX_CONTENEDORES_INVENTARIO]}, sort_keys=True) + "\n").encode()
 
 
 def _no_utf8(entrada: bytes) -> bool:

@@ -32,7 +32,8 @@ MUTANTES = [
      ),
      f"{T}::test_ruta_con_dotdot_o_barras_dobles_se_rechaza {T}::test_ruta_relativa_se_rechaza"),
     ("E7: el registro no se limita a los límites (escritura arbitraria como root)", "boveda/conectores/orden_forzada.py",
-     '    for clave in ("postfix_mapa", "registro", "cerrojo"):', '    for clave in ("postfix_mapa", "cerrojo"):',
+     '    for clave in ("postfix_mapa", "registro", "cerrojo"):\n        if clave in c:\n            dentro_del_nodo(',
+     '    for clave in ("postfix_mapa", "cerrojo"):\n        if clave in c:\n            dentro_del_nodo(',
      f"{T}::test_registro_fuera_de_los_limites_se_rechaza"),
     ("E8: una serie igual a la instalada se acepta", "boveda/conectores/orden_forzada.py",
      'if nueva["serie"] <= actual.get("serie", -1):', 'if nueva["serie"] < actual.get("serie", -1):',
@@ -49,7 +50,12 @@ MUTANTES = [
      "    if False:",
      f"{T}::test_nodo_sin_limites_o_firmante_se_niega"),
     ("E12: los binarios de fuera del sistema se admiten", "boveda/conectores/orden_forzada.py",
-     "        if ajenos:", "        if False:",
+     "    # Los binarios que corren como root: solo los del sistema, nunca un directorio que pueda escribir la bóveda.\n"
+     "    if \"ruta_binarios\" in c:\n        ajenos = [p for p in c[\"ruta_binarios\"].split(\":\") if p not in RUTA_BINARIOS_DEFECTO.split(\":\")]\n"
+     "        if ajenos:",
+     "    # Los binarios que corren como root: solo los del sistema, nunca un directorio que pueda escribir la bóveda.\n"
+     "    if \"ruta_binarios\" in c:\n        ajenos = [p for p in c[\"ruta_binarios\"].split(\":\") if p not in RUTA_BINARIOS_DEFECTO.split(\":\")]\n"
+     "        if False:",
      f"{T}::test_binarios_de_fuera_del_sistema_se_rechazan"),
     ("E13: no se guarda la copia previa", "boveda/conectores/orden_forzada.py",
      "        _escribir_atomico(ruta_config + CONFIG_PREVIA_SUFIJO, anterior, 0o600)", "        pass",
@@ -73,7 +79,14 @@ MUTANTES = [
      'raise ErrorInstalacion("ya hay otro firmante fijado en este nodo: no se cambia desde aquí")', "pass",
      f"{T}::test_instalar_no_cambia_un_firmante_ya_fijado"),
     ("E20: el instalador amplía sin mirar la configuración instalada", "boveda/conectores/instalar_nodo.py",
-     'raise ErrorInstalacion(f"la configuración instalada no cabe en los límites nuevos: {e}")', "pass",
+     'no se cambia desde aquí")\n    cfg_inicial = None\n    if os.path.exists(ruta_cfg):\n        cfg_actual = _leer_json(ruta_cfg, "la configuración instalada")\n'
+     '        try:\n            of.validar_configuracion(cfg_actual)\n            of.comprobar_limites(cfg_actual, limites)\n'
+     '        except of.ConfiguracionNoValida as e:\n            raise ErrorInstalacion(f"la configuración instalada no cabe en los límites nuevos: {e}")\n    else:\n        '
+     'cfg_inicial = {"version": 1, "serie": 0, "nodo": nodo,',
+     'no se cambia desde aquí")\n    cfg_inicial = None\n    if os.path.exists(ruta_cfg):\n        cfg_actual = _leer_json(ruta_cfg, "la configuración instalada")\n'
+     '        try:\n            of.validar_configuracion(cfg_actual)\n            of.comprobar_limites(cfg_actual, limites)\n'
+     '        except of.ConfiguracionNoValida as e:\n            pass\n    else:\n        '
+     'cfg_inicial = {"version": 1, "serie": 0, "nodo": nodo,',
      f"{T}::test_instalar_no_amplia_si_la_configuracion_instalada_no_cabe"),
     ("E21: el instalador reduce los límites en vez de ampliarlos", "boveda/conectores/instalar_nodo.py",
      'sorted(set(previos.get("raices", [])) | set(raices))', "sorted(set(raices))",

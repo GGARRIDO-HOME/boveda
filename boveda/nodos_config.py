@@ -93,11 +93,12 @@ def _escribir(ruta: pathlib.Path, datos: bytes, modo: int) -> None:
 
 # ── la configuración de un nodo ─────────────────────────────────────────────────────────────────────
 
-def generar(datos: D.Datos, nodo: str, serie: int) -> bytes:
+def generar(datos: D.Datos, nodo: str, serie: int, *, maquina: bool = False) -> bytes:
     """La configuración de `nodo` con su `serie`, como texto JSON (claves ordenadas, la misma forma que hoy).
+    0.7.1, `maquina`: la de un destino de «Destinos» (su entrada `maquina`).
 
     `configuracion_nodo` se niega si hay destinos que la orden no cubre: ese error sale tal cual."""
-    cfg = op.configuracion_nodo(datos, nodo)
+    cfg = op.configuracion_nodo(datos, nodo, maquina=True) if maquina else op.configuracion_nodo(datos, nodo)
     cfg = {**cfg, "version": 1, "serie": serie, "nodo": nodo}   # el nodo lo exige: un envoltorio no se reenvía
     texto = op.serializar(cfg)
     of.validar_configuracion(json.loads(texto))         # lo que se firma se puede cargar en el nodo

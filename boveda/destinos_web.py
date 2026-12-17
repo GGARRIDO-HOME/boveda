@@ -1,0 +1,299 @@
+"""La página «Destinos» (0.7.1, docs/DESTINOS.md): dar de alta una máquina cualquiera a la que la bóveda entra por SSH
+directo con su propia clave, sin Proxmox.
+
+  1. Añadir: nombre, dirección, puerto, modo (restringido o libre) y, en restringido, las carpetas de los servicios. La
+     web prepara el programa de alta (boveda/destinos_alta.py) y enseña UNA línea para pegar en el destino: descarga
+     el programa con un código de un solo uso, comprueba su huella y lo ejecuta. La bóveda nunca pide la contraseña de
+     root ni una clave de la persona.
+  2. Confirmar: la web pregunta la clave de servidor del destino (`ssh-keyscan`) y la persona pega la huella que
+     imprimió el programa. Solo si coinciden se guarda.
+  3. Comprobar y configurar: el motor pregunta al receptor (inventario) y le manda su configuración firmada.
+
+`/alta/<código>` es la única ruta que no pide entrar: la pide el propio destino con `curl`. Sirve el programa una sola
+vez, durante 15 minutos, y el programa no lleva ningún secreto.
+
+Las máquinas de la 0.4 (`topologia.maquinas` de boveda.yaml, que van por el ssh del sistema) salen en «Por migrar»:
+darlas de alta aquí con el MISMO nombre las pasa a la clave de la bóveda sin tocar el mapa.
+"""
+from flask import Blueprint, Response, g, render_template, request
+
+from . import app as A
+from . import destinos as DS
+from . import destinos_alta as DA
+from . import nodos_conexion as NC
+
+bp = Blueprint("destinos_web", __name__)
+FIRMA_PUB = "firma-nodos.pub"            # nodos_config.CLAVE_PUB (sin importar el módulo de firma en la web)
+
+
+def _estado():
+    return A.cfg().estado
+
+
+def _por_migrar(destinos: dict) -> list:
+    """Las máquinas de boveda.yaml que van por ssh (no `local`) y aún no son un destino: [(nombre, ssh, puerto)]."""
+    import pathlib
+
+    import yaml
+    raiz = A.cfg().datos
+    if raiz is None:
+        return []
+    try:
+        crudo = yaml.safe_load(pathlib.Path(raiz, "boveda.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return []
+    maquinas = ((crudo.get("topologia") or {}).get("maquinas") or {}) if isinstance(crudo, dict) else {}
+    salida = []
+    for nombre, m in (maquinas.items() if isinstance(maquinas, dict) else []):
+        if isinstance(nombre, str) and isinstance(m, dict) and isinstance(m.get("ssh"), str) and nombre not in destinos:
+            puerto = m.get("puerto") if isinstance(m.get("puerto"), int) else 22
+            salida.append((nombre, m["ssh"], puerto))
+    return sorted(salida)
+
+
+def _pagina(codigo: int = 200, **extra):
+    try:
+        destinos = DS.cargar(_estado())
+        fallo = ""
+    except DS.ErrorDestinos as e:
+        destinos, fallo = {}, str(e)
+    pub = NC.publica(_estado())
+    previo = {"nombre": request.values.get("nombre", ""), "host": request.values.get("host", ""),
+              "puerto": request.values.get("puerto", "22"), "usuario": request.values.get("usuario", "root")}
+    return render_template("destinos.html", destinos=destinos, fallo=fallo, por_migrar=_por_migrar(destinos),
+                           huella_pub=NC.huella(pub.split()[1]) if pub else "", previo=previo, **extra), codigo
+
+
+@bp.get("/destinos")
+@A.requiere_desbloqueo
+def pagina():
+    return _pagina()
+
+
+def _campos() -> dict:
+    """Los campos del alta, validados (lanza DS.ErrorDestinos)."""
+    modo = DS.validar_modo(request.form.get("modo", "restringido"))
+    nombre = DS.validar_nombre(request.form.get("nombre", ""))
+    host = DS.validar_host(request.form.get("host", ""))
+    puerto = DS.validar_puerto(request.form.get("puerto", "22"))
+    usuario = DS.validar_usuario(request.form.get("usuario", "root"), modo)
+    raices = DS.validar_raices(request.form.get("raices", "")) if modo == "restringido" else []
+    return {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario, "modo": modo, "raices": raices}
+
+
+def _claves() -> tuple:
+    """(clave pública de la bóveda, clave pública de firma). Lanza DS.ErrorDestinos si falta alguna."""
+    pub = NC.publica(_estado())
+    if not pub:
+        raise DS.ErrorDestinos("esta bóveda no tiene su clave para entrar en las máquinas (.ssh/id_ed25519_nodos.pub "
+                               "en su estado; la crea el instalador)")
+    try:
+        firma = " ".join((_estado() / FIRMA_PUB).read_text(encoding="ascii").split()[:2])   # sin el comentario
+    except (OSError, UnicodeDecodeError):
+        firma = ""
+    if not DA.CLAVE.match(firma):
+        raise DS.ErrorDestinos("esta bóveda aún no tiene la clave con la que firma las configuraciones: créala en Salud "
+                               "(«Clave de firma de los nodos») y vuelve")
+    return pub, firma
+
+
+def _programa(c: dict, ip: str) -> bytes:
+    pub, firma = _claves()
+    try:
+        return DA.programa(nombre=c["nombre"], modo=c["modo"], ip=ip, raices=c["raices"], clave_pub=pub,
+                           firmante_pub=firma)
+    except DA.ErrorAlta as e:
+        raise DS.ErrorDestinos(str(e)) from None
+
+
+def _ip(c: dict) -> str:
+    """La IP con la que esta bóveda llega al destino (va en `from=`): la escrita, o la de la ruta hacia él."""
+    import ipaddress
+    ip = (request.form.get("ip") or "").strip() or DS.ip_hacia(c["host"], c["puerto"])
+    if not ip:
+        raise DS.ErrorDestinos("no sé con qué IP llega esta bóveda a esa máquina: escríbela en «IP de la bóveda»")
+    try:
+        valida = ipaddress.ip_address(ip)
+    except ValueError:
+        raise DS.ErrorDestinos("la IP de la bóveda: una IP (192.0.2.5), no un nombre") from None
+    if valida.version == 6 and valida.scope_id:
+        raise DS.ErrorDestinos("la IP de la bóveda: sin identificador de zona (%)")
+    return str(valida)
+
+
+@bp.post("/destinos/preparar")
+@A.requiere_desbloqueo
+def preparar():
+    """Paso 1: el programa de alta y la línea que se pega en el destino."""
+    try:
+        c = _campos()
+        if c["nombre"] in DS.ocupados(_estado()):
+            raise DS.ErrorDestinos(f"{c['nombre']} ya es un nodo conectado: elige otro nombre")
+        ip = _ip(c)
+        contenido = _programa(c, ip)
+        sha = DA.huella(contenido)
+        codigo = DS.preparar_alta(_estado(), A.ahora(), ip=ip, sha=sha, **c)
+        linea = DA.linea(A.cfg().url or request.url_root, codigo, sha)    # BOVEDA_URL, si la hay (proxy)
+    except (DS.ErrorDestinos, DA.ErrorAlta) as e:
+        return _pagina(400, aviso=str(e))
+    try:
+        anterior = DS.cargar(_estado()).get(c["nombre"])
+    except DS.ErrorDestinos:
+        anterior = None
+    A.auditar("destino-alta-preparada", destino=c["nombre"], host=c["host"], modo=c["modo"], huella=sha[:16])
+    return render_template("destino_alta.html", c=c, ip=ip, linea=linea, sha=sha, anterior=anterior,
+                           linea_descargado=DA.linea_descargado(sha), raices=",".join(c["raices"]))
+
+
+@bp.post("/destinos/descargar")
+@A.requiere_desbloqueo
+def descargar():
+    """El mismo programa como fichero, para un destino que no llega a la web de la bóveda."""
+    try:
+        c = _campos()
+        contenido = _programa(c, _ip(c))
+    except (DS.ErrorDestinos, DA.ErrorAlta) as e:
+        return _pagina(400, aviso=str(e))
+    A.auditar("destino-alta-descargada", destino=c["nombre"], huella=DA.huella(contenido)[:16])
+    return Response(contenido, mimetype="text/x-python",
+                    headers={"Content-Disposition": 'attachment; filename="boveda-alta"'})
+
+
+@bp.get("/alta/<codigo>")
+def alta_programa(codigo):
+    """Lo pide el destino con curl: sin entrar (lo deja pasar `antes()` de boveda/app.py). Una vez, 15 minutos."""
+    a = DS.tomar_alta(_estado(), codigo, A.ahora())
+    if a is None:
+        return Response("Ese código no vale: caducó o ya se usó. Prepara el alta otra vez en «Destinos».\n",
+                        status=404, mimetype="text/plain")
+    try:
+        contenido = _programa({k: a[k] for k in ("nombre", "modo", "raices")}, a["ip"])
+    except (DS.ErrorDestinos, KeyError):
+        contenido = b""
+    if not contenido or DA.huella(contenido) != a.get("sha"):
+        # La bóveda cambió (otra versión, otra clave) desde que se enseñó la línea: su huella ya no casaría.
+        return Response("La bóveda cambió desde que preparaste el alta: prepárala otra vez en «Destinos».\n",
+                        status=410, mimetype="text/plain")
+    A.auditar("destino-alta-servida", destino=a["nombre"], origen=request.remote_addr or "?")
+    return Response(contenido, mimetype="text/plain")
+
+
+@bp.post("/destinos/escanear")
+@A.requiere_desbloqueo
+def escanear():
+    """Paso 2: la clave de servidor que dice tener el destino, para que la persona la compare."""
+    try:
+        c = _campos()
+        claves = NC.escanear(c["host"], c["puerto"])
+    except DS.ErrorDestinos as e:
+        return _pagina(400, aviso=str(e))
+    except NC.ErrorNodos as e:
+        return _pagina(502, aviso=str(e).replace("del nodo", "del destino"))
+    try:
+        anterior = DS.cargar(_estado()).get(c["nombre"])
+    except DS.ErrorDestinos:
+        anterior = None
+    return render_template("destino_confirmar.html", c=c, clave=claves[0], anterior=anterior,
+                           raices=",".join(c["raices"]))
+
+
+def _comprobar_y_configurar(nombre: str, modo: str):
+    """-> (ok, texto). Comprueba que contesta y, en restringido, le manda su configuración firmada."""
+    r = A.motor().nodo("comprobar", nombre)
+    if not r.ok or modo != "restringido":
+        return r.ok, r.texto
+    r2 = A.motor().nodo("configurar", nombre, g.sesion.clave())
+    A.auditar("destino-configurar", destino=nombre, resultado="ok" if r2.ok else "fallo")
+    if not r2.ok:
+        return False, f"{r.texto}, pero no aceptó la configuración: {r2.texto}"
+    return True, f"{nombre} listo: {r.texto}. Ya puedes elegirlo como destino de un secreto o de un programa."
+
+
+@bp.post("/destinos/confirmar")
+@A.requiere_desbloqueo
+@A.escritura()
+def confirmar():
+    try:
+        c = _campos()
+        tipo, blob = request.form.get("tipo", ""), request.form.get("blob", "")
+        huella = NC.huella(blob)
+        if not NC.huella_coincide(request.form.get("huella_destino", ""), huella):
+            return _pagina(400, aviso="La huella que pegaste no es la de la máquina que contesta en esa dirección: no "
+                                      "se da de alta. Comprueba la dirección y vuelve a pegar la huella que imprimió "
+                                      "el programa de alta.")
+        if c["nombre"] in DS.ocupados(_estado()):
+            raise DS.ErrorDestinos(f"{c['nombre']} ya es un nodo conectado")
+        anterior = DS.cargar(_estado()).get(c["nombre"])
+        DS.guardar(_estado(), c["nombre"], host=c["host"], puerto=c["puerto"], usuario=c["usuario"], modo=c["modo"],
+                   tipo=tipo, blob=blob)
+    except (DS.ErrorDestinos, NC.ErrorNodos) as e:
+        return _pagina(400, aviso=str(e))
+    A.auditar("destino-alta", destino=c["nombre"], host=c["host"], huella=huella, modo=c["modo"],
+              reconectado="si" if anterior else "no")
+    ok, texto = _comprobar_y_configurar(c["nombre"], c["modo"])
+    return _pagina(200 if ok else 502, resultado=(c["nombre"], ok, texto))
+
+
+def _destino(nombre: str) -> dict:
+    d = DS.cargar(_estado()).get(DS.validar_nombre(nombre))
+    if d is None:
+        raise DS.ErrorDestinos(f"{nombre} no es un destino de esta bóveda")
+    return d
+
+
+@bp.post("/destinos/<nombre>/comprobar")
+@A.requiere_desbloqueo
+def comprobar(nombre):
+    try:
+        _destino(nombre)
+    except DS.ErrorDestinos as e:
+        return _pagina(400, aviso=str(e))
+    r = A.motor().nodo("inventario", nombre)
+    texto = r.texto
+    if r.ok:
+        import json
+        try:
+            inv = json.loads(r.texto.strip().splitlines()[-1]).get("maquina") or {}
+            n = len(inv.get("contenedores") or [])
+            texto = (f"{nombre} contesta" + (f" (receptor {inv['receptor']})" if inv.get("receptor") else "") +
+                     (f": {n} contenedor{'es' if n != 1 else ''} Docker" if inv.get("docker") else ": sin Docker"))
+        except (ValueError, IndexError, AttributeError):
+            texto = f"{nombre} contesta"
+    return _pagina(200 if r.ok else 502, resultado=(nombre, r.ok, texto))
+
+
+@bp.post("/destinos/<nombre>/configurar")
+@A.requiere_desbloqueo
+@A.escritura()
+def configurar(nombre):
+    try:
+        _destino(nombre)
+    except DS.ErrorDestinos as e:
+        return _pagina(400, aviso=str(e))
+    r = A.motor().nodo("configurar", nombre, g.sesion.clave())
+    A.auditar("destino-configurar", destino=nombre, resultado="ok" if r.ok else "fallo")
+    return _pagina(200 if r.ok else 502, resultado=(nombre, r.ok, r.texto))
+
+
+@bp.post("/destinos/<nombre>/quitar")
+@A.requiere_desbloqueo
+@A.escritura()
+def quitar(nombre):
+    try:
+        d = DS.quitar(_estado(), nombre)
+    except DS.ErrorDestinos as e:
+        return _pagina(400, aviso=str(e))
+    if d is None:
+        return _pagina(400, aviso=f"{nombre} no es un destino de esta bóveda")
+    A.auditar("destino-quitar", destino=nombre)
+    pub = NC.publica(_estado())
+    huella = NC.huella(pub.split()[1]) if pub else "SHA256:…"
+    if d["modo"] == "restringido":
+        retirar = f"python3 -I /usr/local/lib/boveda/instalar_nodo.py --retirar-clave-ssh {huella}"
+    else:
+        retirar = f"sed -i '/ {DS_LIBRE}$/d' ~/.ssh/authorized_keys"
+    return _pagina(200, retirado=(nombre, d["modo"], retirar))
+
+
+DS_LIBRE = "boveda-libre"                 # instalar_nodo.COMENTARIO_LIBRE
+
