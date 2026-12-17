@@ -4,7 +4,7 @@
 <h1>Rotar {{ s.nombre }}{{ ayuda("secreto.rotar") }} <span class="suave">({{ NOMBRE_MODO.get(s.modo, s.modo) }}{% if s.modo == "derivada" and s.herramienta %}, {{ s.herramienta }}{% endif %})</span></h1>
 
 <h2>Dónde se usa{{ ayuda("secreto.destinos") }}</h2>
-<div class="tabla"><table><caption class="solo-lector">Dónde se usa {{ s.nombre }}</caption><tr><th scope="col">CT</th><th scope="col">Programa / fichero</th><th scope="col">Formato</th><th scope="col">Variable / clave</th><th scope="col">Estado</th></tr>
+<div class="tabla"><table><caption class="solo-lector">Dónde se usa {{ s.nombre }}</caption><tr><th scope="col">CT</th><th scope="col">Servicio / fichero</th><th scope="col">Formato</th><th scope="col">Variable / clave</th><th scope="col">Estado</th></tr>
 {% for d in destinos %}<tr><td>{{ d.ct }}</td><td>{{ d.servicio }}{% if d.fichero and d.servicio != d.fichero %} <code>{{ d.fichero }}</code>{% endif %}</td>
   <td><span class="suave">{{ d.formato }}</span></td><td>{{ d.var }}</td>
   <td>{% set fila = filas | selectattr("var", "equalto", d.var) | list %}{% if fila %}<span class="{{ 'ok' if fila[0].estado == 'OK' else 'mal' }}">{{ fila[0].estado }}</span>{% else %}<span class="suave">sin verificar</span>{% endif %}</td></tr>
@@ -53,7 +53,7 @@
   <label for="valor">Valor nuevo (no se vuelve a enseñar)</label>
   <textarea id="valor" name="valor" required autocomplete="off" spellcheck="false"></textarea>
   {% endif %}
-  <button type="submit">{{ "Ensayar" if flujo == "externa" else "Ensayar rotación" }}</button>
+  <button type="submit">{{ "Ensayar" if flujo == "externa" else "Simular la rotación" }}</button>
 </form>
 {% endif %}
 {% set pendientes = pendientes_bd %}{% include "_bd_pendientes.html" %}

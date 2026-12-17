@@ -341,7 +341,9 @@ def test_repositorio_rechaza_https_y_lo_explica(web):
     assert r.status_code == 400 and "SSH" in r.get_data(as_text=True)
 
 
-def test_el_menu_lleva_a_repositorio(web):
+def test_configuracion_lleva_a_repositorio(web):
+    # En la 0.8 el repositorio cuelga de Configuración, y el menú la marca al estar en él.
     n, _, _ = web
     assert n.desbloquear().status_code == 302
-    assert 'href="/repositorio"' in n.get("/salud").get_data(as_text=True)
+    assert 'href="/repositorio"' in n.get("/configuracion").get_data(as_text=True)
+    assert 'href="/configuracion" aria-current="page"' in n.get("/repositorio").get_data(as_text=True)

@@ -21,6 +21,7 @@ VM o máquina) con un ayudante de root. Para instalarla, en cualquiera de los do
 | [`docs/ORDEN-FORZADA.md`](docs/ORDEN-FORZADA.md) | El único comando que la clave de la bóveda puede ejecutar en un nodo |
 | [`docs/FIRMA.md`](docs/FIRMA.md) | Cómo se firma una versión del motor |
 | [`docs/API-AGENTES.md`](docs/API-AGENTES.md) | API de agentes: leen y proponen, nunca aplican |
+| [`docs/INTERFAZ-0.8.md`](docs/INTERFAZ-0.8.md) | La web: qué pantalla enseña qué, y por qué |
 | [`docs/MODELO-DE-AMENAZAS.md`](docs/MODELO-DE-AMENAZAS.md) | Qué protege la bóveda, qué no y dónde están las claves en claro |
 
 ## Instalar
@@ -41,19 +42,23 @@ SHA256:K2tCYGVWsdL5MktxxU4WgmRW3hi8vTldZ5v/QTf1+bM
 
 ## Qué hace
 
+La web (0.8, [`docs/INTERFAZ-0.8.md`](docs/INTERFAZ-0.8.md)) tiene un menú lateral: Resumen, Infraestructura,
+Servicios, Secretos, Claves SSH, Dependencias, Operaciones, Actividad, Miembros y Configuración, con un buscador
+(Ctrl+K) en la cabecera.
+
 - **Sin desbloquear:**
-  - **Salud:** huellas al día, coherencia, verificar, deriva, estado del motor
-    y operaciones abiertas.
-  - **Secretos y su ficha.**
-  - **Programas y su ficha:** qué variables pide cada uno y a qué secreto
+  - **Resumen y Operaciones:** lo que hay que revisar, por fases. **Diagnóstico** (en Configuración): huellas,
+    coherencia, verificar, diferencias detectadas, estado del motor y operaciones abiertas.
+  - **Secretos y su ficha**, **Claves SSH** y el mapa de **Dependencias**.
+  - **Servicios y su ficha:** qué variables pide cada uno y a qué secreto
     apunta cada una. Los de `mundo: desarrollo` llevan la etiqueta «visible
     para los agentes».
   - **Actividad:** diario y auditoría.
 - **Con la sesión desbloqueada:**
   - **Alta** (valor pegado o generado).
   - **Cambiar valor** de un secreto que ya existe (pegado o generado): vault, despliegue y verificación.
-  - **Asignar** una variable a un secreto, **ensayar y entregar**.
-  - **Nuevo programa:** de un `.env.example` solo se toman los nombres.
+  - **Asignar** una variable a un secreto, **simular y aplicar los cambios**.
+  - **Nuevo servicio:** de un `.env.example` solo se toman los nombres.
   - **Rotar** cualquier modo que el motor sabe rotar (`interna`, `externa`, `postgres`, `mysql`, `derivada` con herramienta) con un solo flujo: dónde se usa (con el formato de cada destino), búsqueda de copias no declaradas (sin copias fuera del mapa no se ensaya), ensayo, confirmación, aplicación y verificación contra el proceso vivo. `no_rotar`, `manual`, `derivada` sin herramienta e `infrastructure` se niegan, y dicen por qué.
   - **Copias en bases de datos:** tras rotar, la operación queda abierta hasta que una persona marca cada copia con la huella del valor nuevo.
   - **Retirar:** con destinos, primero los pasos; sin destinos, `sops unset`.
@@ -115,7 +120,7 @@ Todo lo que toca producción pasa por **ensayo → confirmación → aplicar**.
   no protege del propio usuario ([`docs/PERSONAL.md`](docs/PERSONAL.md)). Los datos
   se vigilan igual.
 - Si no se cumple, la web pasa a **solo lectura**: las escrituras dan 409 y
-  Salud enseña el `git diff --stat` con el botón «Aceptar este motor», que pide
+  Diagnóstico enseña el `git diff --stat` con el botón «Aceptar este motor», que pide
   la frase.
 - Un commit que solo toca datos no desancla.
 - Un fichero ignorado por git dentro de `ops/` (salvo `__pycache__`) o marcado

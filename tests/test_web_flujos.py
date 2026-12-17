@@ -88,7 +88,7 @@ def test_asignar_secreto_nuevo(abierto, doble):
     m = yaml.safe_load(doble.texto_mapa)
     assert m["services"]["smtp_pass"]["destinos"] == [{"ct": 201, "servicio": "tienda", "var": "SMTP_PASS"}]
     assert "SMTP_PASS=${SECRET:smtp_pass}" in doble.plantillas["tienda"]
-    assert "Ensayar entrega" in r.get_data(as_text=True)
+    assert "Simular cambios" in r.get_data(as_text=True)
     assert ("huellas_regenerar",) in doble.llamadas
 
 
@@ -537,7 +537,7 @@ def test_la_ficha_tiene_sus_secciones_y_avisa_sin_pimienta(abierto):
     html = abierto.get("/programas/tienda").get_data(as_text=True)
     for ancla in ('id="datos"', 'id="valores"', 'id="variables"', 'id="otros-destinos"', 'id="peligro"'):
         assert ancla in html, ancla
-    assert "Mover a otra máquina" in html and "Retirar el programa" in html and "Reinicio" in html
+    assert "Mover a otra máquina" in html and "Retirar el servicio" in html and "Reinicio" in html
     assert "no se puede comprobar" in html               # sin pimienta: nada de valores
 
 

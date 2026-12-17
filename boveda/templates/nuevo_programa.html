@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block titulo %}Nuevo programa{% endblock %}
+{% block titulo %}Nuevo servicio{% endblock %}
 {% block contenido %}
-<h1>Nuevo programa{{ ayuda("glosario.programa") }}</h1>
-<p class="suave">No se escribe nada en el CT hasta que pulses «Entregar».</p>
+<h1>Nuevo servicio{{ ayuda("glosario.programa") }}</h1>
+<p class="suave">No se escribe nada en el CT hasta que pulses «Aplicar cambios».</p>
 <form method="post" action="{{ url_for('nuevo_programa_post') }}" class="caja" autocomplete="off">
 <input type="hidden" name="_csrf" value="{{ csrf }}">
 
@@ -54,6 +54,6 @@
 <textarea id="env_example" name="env_example" spellcheck="false"></textarea>
 </details>
 
-<button type="submit">Crear y ver qué se entregaría</button>
+<button type="submit">Crear y simular cambios</button>
 </form>
 {% endblock %}

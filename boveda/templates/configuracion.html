@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import icono %}
+{% block titulo %}Configuración{% endblock %}
+{% block contenido %}
+<h1>Configuración</h1>
+<p class="suave">Cómo llega la bóveda a tus máquinas, dónde guarda la copia, su versión y el mantenimiento.</p>
+{% macro fila(endpoint, titulo, texto, ic, solo_abierta=false, ancla="") %}
+<li>{% if solo_abierta and not desbloqueada %}<span class="fila apagada">{{ icono(ic) }}<span class="crece"><strong>{{ titulo }}</strong><small>{{ texto }} · necesita la sesión desbloqueada</small></span></span>
+{% else %}<a href="{{ url_for(endpoint) }}{{ ancla }}">{{ icono(ic) }}<span class="crece"><strong>{{ titulo }}</strong><small>{{ texto }}</small></span>{{ icono("sigue") }}</a>{% endif %}</li>
+{% endmacro %}
+<section class="caja"><h2>Acceso a las máquinas</h2><ul class="filas">
+  {{ fila("nodos_web.pagina", "Nodos", "Proxmox: la bóveda entra por su orden forzada e inventaría sus CT y VM", "servidor", true) }}
+  {{ fila("destinos_web.pagina", "Destinos", "Máquinas por SSH directo, sin Proxmox; y la clave de entrada de la bóveda", "ssh", true) }}
+  {{ fila("adoptar_lista", "Importar secretos detectados", "Lo que se encontró en las máquinas y aún no guarda la bóveda", "caja", true) }}
+</ul></section>
+<section class="caja"><h2>Copias y versiones</h2><ul class="filas">
+  {{ fila("guardar", "Guardar", "Lo cambiado, a la copia cifrada", "nube", true) }}
+  {{ fila("repositorio_web.pagina", "Repositorio", "Dónde se sube la copia cifrada", "nube", true) }}
+  {{ fila("versiones_web.pagina", "Versiones", "Actualizar la bóveda o volver a la anterior, con su firma", "capas", true) }}
+</ul></section>
+<section class="caja"><h2>Agentes</h2><ul class="filas">
+  {{ fila("agentes_web.agentes_lista", "Tokens de agente", "Quién puede proponer cambios y hasta dónde", "personas") }}
+  {{ fila("agentes_web.propuestas_lista", "Propuestas", "Lo que han propuesto los agentes, para revisar", "actividad", true) }}
+</ul></section>
+<section class="caja"><h2>Diagnóstico</h2><ul class="filas">
+  {{ fila("salud", "Diagnóstico", "Versión y datos aceptados, operación en curso, huellas y coherencia", "bien") }}
+  {{ fila("ayuda", "Ayuda", "Qué es cada cosa, en palabras normales", "alerta") }}
+</ul></section>
+{% endblock %}

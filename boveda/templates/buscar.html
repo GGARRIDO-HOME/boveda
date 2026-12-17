@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import icono %}
+{% block titulo %}Buscar{% endblock %}
+{% block contenido %}
+<h1>Buscar</h1>
+<form class="filtros" method="get" action="{{ url_for('vistas_web.buscar') }}" role="search">
+  <label>Servicio, equipo o secreto<input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Ej. 118, LiteLLM, SMTP…"></label>
+  <button type="submit">Buscar</button>
+</form>
+<p class="suave">Mira nombres, máquinas, variables, notas y paneles. Nunca un valor.</p>
+{% if q %}
+{% set total = servicios|length + maquinas|length + secretos|length %}
+<p role="status"><strong>{{ total }}</strong> resultado{{ "" if total == 1 else "s" }} para «{{ q }}».</p>
+{% if servicios %}<section class="caja"><h2>Servicios</h2><ul class="filas">
+  {% for x in servicios %}<li><a href="{{ url_for('ver_programa', svc=x.svc) }}">{{ icono("rejilla") }}<span class="crece"><strong>{{ x.svc }}</strong><small>{{ x.texto }}</small></span><span class="chip">Servicio</span></a></li>{% endfor %}
+</ul></section>{% endif %}
+{% if maquinas %}<section class="caja"><h2>Equipos</h2><ul class="filas">
+  {% for m in maquinas %}<li><a href="{{ url_for('maquina', destino=m.clave) }}">{{ icono("vm" if m.tipo == "VM" else "caja") }}<span class="crece"><strong>{{ m.texto }}</strong><small>{{ m.nombre or m.host or m.nodo or m.tipo }}</small></span><span class="etiqueta {{ ESTADOS[m.estado][1] }}">{{ ESTADOS[m.estado][0] }}</span></a></li>{% endfor %}
+</ul></section>{% endif %}
+{% if secretos %}<section class="caja"><h2>Secretos</h2><ul class="filas">
+  {% for s in secretos %}<li><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">{{ icono("llave") }}<span class="crece"><code>{{ s.nombre }}</code><small>{{ s.servicios|join(" · ") or "sin destinos" }}</small></span>{% if not s.en_vault %}<span class="etiqueta mal">falta en la bóveda</span>{% endif %}</a></li>{% endfor %}
+</ul></section>{% endif %}
+{% if not total %}<div class="caja vacio">Sin coincidencias.</div>{% endif %}
+{% endif %}
+{% endblock %}

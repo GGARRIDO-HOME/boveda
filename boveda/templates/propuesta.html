@@ -25,7 +25,7 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
 <form method="post" action="{{ url_for('agentes_web.propuesta_ensayo', pid=p.id) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no el agente.</p>{% include "_valor.html" %}{% endif %}
-  <button type="submit">Ensayar</button>
+  <button type="submit">Simular cambios</button>
 </form>
 {% endif %}
 

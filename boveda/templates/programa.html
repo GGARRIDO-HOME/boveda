@@ -12,7 +12,7 @@
 <section id="entregar" class="caja">
 <form method="post" action="{{ url_for('entregar_ensayo') }}" class="acciones">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ d.ct }}">
-  <button type="submit">Ensayar entrega en {{ donde }}</button>{{ ayuda("programa.ensayar_entrega") }}
+  <button type="submit">Simular cambios en {{ donde }}</button>{{ ayuda("programa.ensayar_entrega") }}
 </form>
 </section>
 {% endif %}
@@ -24,7 +24,7 @@
   <dt>Prueba funcional{{ ayuda("programa.prueba_funcional") }}</dt><dd>{% if prueba %}<code>{{ prueba.url }}</code> · espera HTTP {{ prueba.espera }}{% else %}<span class="suave">ninguna</span>{% endif %}</dd>
   <dt>Mundo{{ ayuda("programa.mundo") }}</dt><dd>{{ "desarrollo" if d.mundo == "desarrollo" else "producción" }}</dd>
 </dl>
-{% if desbloqueada %}<p class="suave">Para cambiarlo: «Más opciones» → «Datos del programa», al final de la página.</p>{% endif %}
+{% if desbloqueada %}<p class="suave">Para cambiarlo: «Más opciones» → «Datos del servicio», al final de la página.</p>{% endif %}
 </div>
 </details>
 
@@ -67,7 +67,7 @@
 <details class="mas">
 <summary id="mas-opciones">Más opciones: datos, valores de configuración, otros formatos, mover y retirar</summary>
 <section id="datos">
-<h2>Datos del programa</h2>
+<h2>Datos del servicio</h2>
 {% if desbloqueada %}
 <form method="post" action="{{ url_for('programa_datos_ensayo', svc=svc) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -80,7 +80,7 @@
   <input id="prueba_url" type="text" name="prueba_url" value="{{ prueba.url or '' }}" placeholder="127.0.0.1:8080/salud">
   <label for="prueba_espera">Código HTTP esperado</label>
   <input id="prueba_espera" type="number" name="prueba_espera" min="100" max="599" value="{{ prueba.espera or 200 }}">
-  <button type="submit" class="secundario">Ensayar el cambio</button>
+  <button type="submit" class="secundario">Simular el cambio</button>
 </form>
 {% else %}<p class="suave">Desbloquea la sesión para editar los datos.</p>{% endif %}
 </section>
@@ -103,7 +103,7 @@
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="fijar">
   <label for="vvar">Variable (nueva o de configuración existente)</label><input id="vvar" type="text" name="var" required pattern="[A-Z][A-Z0-9_]*">
   <label for="vval">Valor</label><input id="vval" type="text" name="valor" required maxlength="512" spellcheck="false">
-  <button type="submit" class="secundario">Ensayar valor</button>
+  <button type="submit" class="secundario">Simular el valor</button>
 </form>
 {% endif %}
 </section>
@@ -134,13 +134,13 @@
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="ct_nuevo">Destino nuevo</label><input id="ct_nuevo" name="ct" required list="maquinas" placeholder="CT (número) o máquina de boveda.yaml" autocomplete="off">
   <datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
-  <button type="submit" class="secundario">Ensayar el traslado</button>
+  <button type="submit" class="secundario">Simular el traslado</button>
 </form>
 
-<h2>Retirar el programa{{ ayuda("programa.retirar") }}</h2>
-<form method="post" action="{{ url_for('programa_retirar_ensayo', svc=svc) }}" data-confirmar="¿Ensayar la retirada de {{ svc }}?">
+<h2>Retirar el servicio{{ ayuda("programa.retirar") }}</h2>
+<form method="post" action="{{ url_for('programa_retirar_ensayo', svc=svc) }}" data-confirmar="¿Simular la retirada de {{ svc }}?">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
-  <button type="submit" class="peligro">Ensayar la retirada</button>
+  <button type="submit" class="peligro">Simular la retirada</button>
 </form>
 </section>
 {% endif %}

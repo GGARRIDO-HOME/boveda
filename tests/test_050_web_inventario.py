@@ -18,12 +18,12 @@ def _conectado(tmp_path, estado, doble, reloj):
 
 def test_comprobar_guarda_el_inventario_y_el_arbol_lo_ensena(tmp_path, estado, doble, reloj, desbloqueo_simulado):
     nav = _conectado(tmp_path, estado, doble, reloj)
-    assert "CT 205" not in nav.get("/").get_data(as_text=True)
+    assert "CT 205" not in nav.get("/infraestructura").get_data(as_text=True)
     r = nav.post("/nodos/nodo5/comprobar", {"volver": "nodo"})
     assert r.status_code == 200 and "3 CT y 2 VM" in r.get_data(as_text=True)
     assert ("nodo", "inventario", "nodo5") in doble.llamadas
-    html = nav.get("/").get_data(as_text=True)
-    assert 'href="/maquinas/205"' in html and "Sin programas" in html
+    html = nav.get("/infraestructura").get_data(as_text=True)
+    assert 'href="/maquinas/205"' in html and "Sin servicios" in html
     assert 'href="/maquinas/140"' not in html                       # el CT de la bóveda está excluido
     assert "VM 130" in html and "VM 100" in html and "falta el agente" in html
     assert "CT 201" in html and "tienda" in html                     # el de siempre, con su nombre
@@ -46,7 +46,7 @@ def test_buscar_ficheros_y_crear_el_programa(tmp_path, estado, doble, reloj, des
     nav = _conectado(tmp_path, estado, doble, reloj)
     nav.post("/nodos/nodo5/inventario", {})
     html = nav.get("/maquinas/205").get_data(as_text=True)
-    assert "Explorar</button>" in html and "Ver qué se entregaría</button>" not in html
+    assert "Explorar</button>" in html and "Simular cambios</button>" not in html
     r = nav.post("/maquinas/205/buscar", {})
     html = r.get_data(as_text=True)
     # 0.7.2: «Buscar» es «Explorar»: también los servicios y los nombres de las variables de cada .env.

@@ -28,12 +28,12 @@ AL_DIA = ("IDENTICO", "EQUIVALENTE")
 
 # Lo que la persona lee del estado de una máquina o un programa, según su último ensayo.
 ESTADOS = {
-    "sin_ensayar": ("Sin ensayar", ""),
+    "sin_ensayar": ("Sin comprobar", ""),
     "al_dia": ("Al día", "ok"),
-    "cambios": ("Cambios sin entregar", "ojo"),
+    "cambios": ("Diferencias detectadas", "ojo"),
     "error": ("Con errores", "mal"),
-    "entregado": ("Entregado", "ok"),
-    "sin_programas": ("Sin programas", ""),
+    "entregado": ("Aplicado", "ok"),
+    "sin_programas": ("Sin servicios", ""),
 }
 
 

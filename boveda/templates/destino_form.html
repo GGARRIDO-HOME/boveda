@@ -30,7 +30,7 @@
   <input id="md" type="text" name="modo" value="{{ v.get('modo', '') }}" placeholder="0600" spellcheck="false">
   <label for="du">Dueño del fichero entero (fichero, pem o clave_ssh)</label>
   <input id="du" type="text" name="dueno" value="{{ v.get('dueno', '') }}" spellcheck="false">
-  <button type="submit" class="secundario">Ensayar</button>
+  <button type="submit" class="secundario">Simular cambios</button>
   <a class="boton secundario" href="{{ url_for('ver_programa', svc=svc) }}">Cancelar</a>
 </form>
 {% endblock %}

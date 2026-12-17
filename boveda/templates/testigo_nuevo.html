@@ -6,5 +6,5 @@
 <pre class="revelado" id="testigo">{{ token }}</pre>
 <dl><dt>Alcance</dt><dd>{{ 'leer y proponer' if t.alcance == 'proponer' else 'solo leer' }}</dd>
 <dt>Uso</dt><dd><code>Authorization: Bearer &lt;testigo&gt;</code> contra <code>/api/agente/v1/</code>. Sin cookies ni CSRF.</dd></dl>
-<p><a class="boton secundario" href="{{ url_for('agentes_web.agentes_lista') }}">Volver a los testigos</a></p>
+<p><a class="boton secundario" href="{{ url_for('agentes_web.agentes_lista') }}">Volver a los tokens</a></p>
 {% endblock %}

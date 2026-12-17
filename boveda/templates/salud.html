@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block titulo %}Salud{% endblock %}
+{% block titulo %}Diagnóstico{% endblock %}
 {% block contenido %}
-<h1>Salud{{ ayuda("inicio.estado") }}</h1>
+<h1>Diagnóstico{{ ayuda("inicio.estado") }}</h1>
 {# 0.4.14: una línea que dice si hay algo que mirar; el detalle se abre solo si algo falla #}
 {% set fallos = [] %}
 {% if not motor.anclado %}{% set _ = fallos.append("La bóveda está en solo lectura: revisa la versión o los datos") %}{% endif %}
@@ -51,7 +51,7 @@
 </section>
 
 <section class="caja">
-  <h2>Un solo escritor{{ ayuda("salud.cerrojo") }}</h2>
+  <h2>Operación en curso{{ ayuda("salud.cerrojo") }}</h2>
   {% if ocupado %}<p class="ojo">Cerrojo ocupado: {{ ocupado }}</p>{% else %}<p class="ok">Cerrojo libre.</p>{% endif %}
   {% if abiertas %}
     <p class="mal">{{ abiertas|length }} operación(es) abierta(s) en el diario: no se puede empezar otra.</p>
@@ -100,9 +100,9 @@
 </section>
 
 <section class="caja">
-  <h2>Deriva (último ensayo de cada CT){{ ayuda("salud.deriva") }}</h2>
+  <h2>Diferencias detectadas (última simulación de cada CT){{ ayuda("salud.deriva") }}</h2>
   {% if deriva %}
-  <div class="tabla"><table><caption class="solo-lector">Deriva por máquina</caption><tr><th scope="col">CT</th><th scope="col">Programa</th><th scope="col">Veredicto</th><th scope="col">Solo en el CT</th><th scope="col">Cuándo</th></tr>
+  <div class="tabla"><table><caption class="solo-lector">Deriva por máquina</caption><tr><th scope="col">CT</th><th scope="col">Servicio</th><th scope="col">Veredicto</th><th scope="col">Solo en el CT</th><th scope="col">Cuándo</th></tr>
   {% for b in deriva %}<tr><td>{{ b.ct }}</td><td>{{ b.servicio }}</td><td>{{ b.veredicto }}</td>
     <td>{{ b.solo_ct|join(", ") or "—" }}{% if b.solo_ct and desbloqueada %} · <a href="{{ url_for('adoptar', ct=b.ct) }}">adoptar</a>{% endif %}</td>
     <td class="suave">{{ b.cuando|fecha }}</td></tr>{% endfor %}

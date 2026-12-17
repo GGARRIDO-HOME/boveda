@@ -26,9 +26,9 @@
 <div class="caja acciones">
   {% if m.programas %}<form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ m.clave }}">
-    <button type="submit">Ver qué se entregaría</button>{{ ayuda("maquina.entregar") }}
+    <button type="submit">Simular cambios</button>{{ ayuda("maquina.entregar") }}
   </form>{% endif %}
-  <a class="boton{{ ' secundario' if m.programas }}" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Añadir programa aquí</a>{{ ayuda("maquina.anadir") }}
+  <a class="boton{{ ' secundario' if m.programas }}" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Añadir servicio aquí</a>{{ ayuda("maquina.anadir") }}
   {% if (m.nodo and m.clave|int(0) and m.alcanzable is not false) or m.tipo == "Destino" %}
   <form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -36,7 +36,7 @@
   </form>{% endif %}
 </div>
 {% if m.programas %}<details class="mas"><summary>Más acciones: adoptar lo que ya hay en la máquina</summary>
-  <p><a class="boton secundario" href="{{ url_for('adoptar', ct=m.clave) }}">Adoptar lo que ya hay</a>{{ ayuda("adoptar.que_es") }}</p>
+  <p><a class="boton secundario" href="{{ url_for('adoptar', ct=m.clave) }}">Importar secretos detectados</a>{{ ayuda("adoptar.que_es") }}</p>
 </details>{% endif %}
 {% endif %}
 
@@ -64,7 +64,7 @@
   <td>{{ f.cuando|fecha_epoch }}</td>
   <td>{% if f.ruta in usados %}<span class="suave">ya es de un programa</span>
       {% elif f.variables %}<a class="boton" href="{{ url_for('importar_env', destino=m.clave, ruta=f.ruta) }}">Importar</a>
-      {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un programa con este fichero</a>{% endif %}</td></tr>
+      {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un servicio con este fichero</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>
 {% else %}<p class="suave">No hay ningún fichero con aspecto de secretos en las carpetas que la bóveda puede mirar.</p>{% endif %}
@@ -73,7 +73,7 @@
 <h2>Programas</h2>
 {% if not m.programas %}<p class="suave">Ninguno todavía.{% if desbloqueada %} Añade uno, o busca sus ficheros con secretos y crea el programa con uno de ellos.{% endif %}</p>{% else %}
 <div class="tabla"><table><caption class="solo-lector">Programas de {{ m.texto }}</caption>
-<thead><tr><th scope="col">Programa</th><th scope="col">Fichero</th><th scope="col">Secretos</th><th scope="col">Último ensayo</th></tr></thead>
+<thead><tr><th scope="col">Servicio</th><th scope="col">Fichero</th><th scope="col">Secretos</th><th scope="col">Última simulación</th></tr></thead>
 <tbody>
 {% for p in m.programas %}{% set e = ESTADOS[p.estado] %}
 <tr><td><a href="{{ url_for('ver_programa', svc=p.svc) }}">{{ p.svc }}</a>{% if p.secundario %} <span class="suave">(secundario)</span>{% endif %}</td>
@@ -82,7 +82,7 @@
   <td><span class="etiqueta {{ e[1] }}">{{ e[0] }}</span></td></tr>
 {% endfor %}
 </tbody></table></div>{% endif %}
-{% if m.cuando %}<p class="suave">Último ensayo: {{ m.cuando|fecha }}.</p>{% endif %}
+{% if m.cuando %}<p class="suave">Última simulación: {{ m.cuando|fecha }}.</p>{% endif %}
 
 {% if m.tipo == "CT" and m.nodo and desbloqueada and m.alcanzable is not false %}
 <h2 id="acceso-directo">Darle acceso directo{{ ayuda("maquina.acceso_directo") }}</h2>

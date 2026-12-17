@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block titulo %}Infraestructura{% endblock %}
+{% block contenido %}
+{% from "_iconos.html" import icono %}
+<div class="cabeza"><div>
+<h1>Infraestructura{{ ayuda("infra.que_es") }}</h1>
+<p class="suave">Cada nodo, sus máquinas (CT{{ ayuda("glosario.ct") }} o VM) y sus servicios. La etiqueta de cada máquina es lo que dijo su última simulación de cambios.</p>
+</div>{% if desbloqueada %}<a class="boton" href="{{ url_for('nodos_web.pagina') }}">{{ icono("mas") }}Conectar equipo</a>{% endif %}</div>
+<div class="explorador">
+<nav class="arbol caja" aria-label="Árbol de la infraestructura">
+  {% for n in arbol.nodos %}
+  <details open><summary>{{ icono("servidor") }}<span>{{ n.nombre }} · Proxmox</span><span class="chip">{{ n.maquinas|length }}</span></summary>
+    <ul>{% for m in n.maquinas %}<li><a href="{{ url_for('maquina', destino=m.clave) }}">{{ icono("vm" if m.tipo == "VM" else "caja") }}<span>{{ m.texto }}{% if m.nombre %} · {{ m.nombre }}{% endif %}</span>{% if m.estado == "error" %}{{ icono("alerta") }}<span class="solo-lector"> (con errores)</span>{% endif %}</a></li>{% endfor %}</ul>
+  </details>
+  {% endfor %}
+  {% if arbol.sin_nodo or arbol.otras %}
+  <details open><summary>{{ icono("ssh") }}<span>{{ "Sin nodo y SSH directo" if arbol.sin_nodo and arbol.otras else ("Sin nodo" if arbol.sin_nodo else "SSH directo") }}</span><span class="chip">{{ (arbol.sin_nodo + arbol.otras)|length }}</span></summary>
+    <ul>{% for m in arbol.sin_nodo + arbol.otras %}<li><a href="{{ url_for('maquina', destino=m.clave) }}">{{ icono("ssh" if m.tipo == "Destino" else "caja") }}<span>{{ m.texto }}</span>{% if m.estado == "error" %}{{ icono("alerta") }}<span class="solo-lector"> (con errores)</span>{% endif %}</a></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</nav>
+<div class="explorador-ficha">
+{% set sin_ensayar = arbol.maquinas.values()|selectattr("estado", "equalto", "sin_ensayar")|list|length %}
+<div class="caja resumen" role="status">
+  {% if avisos %}<p class="mal"><strong>{{ avisos|length }} cosa(s) que revisar:</strong> {{ avisos|join(" · ") }}. <a href="{{ url_for('salud') }}">Ver en Salud</a></p>
+  {% elif sin_ensayar %}<p><strong>Sin avisos.</strong> {{ sin_ensayar }} máquina(s) aún sin comprobar: pulsa una y «Simular cambios». <span class="suave">El detalle, en <a href="{{ url_for('vistas_web.operaciones') }}">Operaciones</a>.</span></p>
+  {% else %}<p class="ok"><strong>Todo en orden</strong> <span class="suave">(según lo último comprobado; el detalle, en <a href="{{ url_for('salud') }}">Salud</a>)</span>.</p>{% endif %}
+  {% if desbloqueada %}<p class="acciones"><a class="boton" href="{{ url_for('nuevo_programa') }}">Añadir servicio</a>
+    {% if not arbol.nodos or arbol.nodos|rejectattr("conectado")|list %}<a class="boton secundario" href="{{ url_for('nodos_web.pagina') }}">Conectar un nodo</a>{% endif %}</p>{% endif %}
+</div>
+
+{% for n in arbol.nodos %}
+<section class="caja nodo">
+  <h2><a href="{{ url_for('nodos_web.nodo', nodo=n.nombre) }}">{{ n.nombre }}</a>
+    <span class="etiqueta {{ 'ok' if n.conectado else 'ojo' }}">{{ "conectado" if n.conectado else ("listo para conectar" if n.ofrecido and desbloqueada else "sin conectar") }}</span></h2>
+  {% if n.maquinas %}<ul class="maquinas">{% for m in n.maquinas %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
+  {% else %}<p class="suave">Ningún programa todavía.{% if desbloqueada %} <a href="{{ url_for('nuevo_programa') }}">Añadir uno</a>{% endif %}</p>{% endif %}
+</section>
+{% endfor %}
+
+{% if arbol.sin_nodo %}
+<section class="caja nodo">
+  <h2>Sin nodo{{ ayuda("infra.sin_nodo") }}</h2>
+  <ul class="maquinas">{% for m in arbol.sin_nodo %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if arbol.otras %}
+<section class="caja nodo">
+  <h2>Otras máquinas{{ ayuda("infra.otras") }}</h2>
+  <ul class="maquinas">{% for m in arbol.otras %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if not arbol.nodos and not arbol.sin_nodo and not arbol.otras %}
+<div class="caja">
+  <p>Todavía no hay nada. Empieza por {% if desbloqueada %}<a href="{{ url_for('nodos_web.pagina') }}">conectar un nodo</a> y después <a href="{{ url_for('nuevo_programa') }}">añadir un programa</a>{% else %}<a href="{{ url_for('desbloquear') }}">desbloquear la sesión</a>{% endif %}.</p>
+</div>
+{% endif %}
+<p class="suave"><a href="{{ url_for('lista_programas') }}">Todos los servicios en una lista</a></p>
+</div></div>
+{% endblock %}

@@ -1,0 +1,21 @@
+{# 0.8: el mapa de un secreto (vistas_web.diagrama): secreto → servicios → máquinas, en SVG sin JS ni estilos en línea.
+   Cada caja con URL es un enlace. Debajo, la misma información en una tabla para quien no ve el dibujo. #}
+{% macro mapa_svg(mapa, titulo, mini=false) -%}
+<figure class="mapa{{ ' mini' if mini }}">
+<div class="mapa-lienzo">
+<svg viewBox="0 0 {{ mapa.ancho }} {{ mapa.alto }}" role="img" aria-label="{{ titulo }}" preserveAspectRatio="xMidYMid meet">
+  <g class="cables">{% for d in mapa.lineas %}<path d="{{ d }}"/>{% endfor %}</g>
+  {% for c in mapa.cajas %}
+  {% if c.url %}<a href="{{ c.url }}">{% endif %}
+  <g class="caja-mapa {{ c.clase }}">
+    <rect x="{{ c.x }}" y="{{ c.y }}" width="{{ c.w }}" height="{{ c.h }}" rx="10"/>
+    <text x="{{ c.x + 16 }}" y="{{ c.y + (c.h / 2) - (4 if c.sub else -5) }}" class="t">{{ c.titulo }}</text>
+    {% if c.sub %}<text x="{{ c.x + 16 }}" y="{{ c.y + (c.h / 2) + 15 }}" class="s">{{ c.sub }}</text>{% endif %}
+  </g>
+  {% if c.url %}</a>{% endif %}
+  {% endfor %}
+</svg>
+</div>
+<figcaption class="mapa-pie"><span>Secreto</span><span>Servicios</span><span>Máquinas</span></figcaption>
+</figure>
+{%- endmacro %}

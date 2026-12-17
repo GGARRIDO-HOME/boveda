@@ -7,7 +7,7 @@
 {% for p in plan %}<tr><td>{{ p.ct }}</td><td>{{ p.servicio }}</td><td>{{ p.var }}</td><td><code>{{ p.formato or "env" }}</code></td></tr>{% endfor %}
 </table></div>
 {% if reinicios %}<p>Reinicios: {{ reinicios }}</p>{% endif %}
-{% for b in bloques %}<div class="caja">Ensayo CT {{ b.ct }} · {{ b.servicio }}: <strong>{{ b.veredicto }}</strong>
+{% for b in bloques %}<div class="caja">Simulación en CT {{ b.ct }} · {{ b.servicio }}: <strong>{{ b.veredicto }}</strong>
   {% if b.solo_ct %}<span class="ojo"> · solo en el CT: {{ b.solo_ct|join(", ") }}</span>{% endif %}
   {% if b.error %}<span class="mal"> · {{ b.error }}</span>{% endif %}</div>{% endfor %}
 {% if texto %}<pre>{{ texto }}</pre>{% endif %}

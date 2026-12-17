@@ -57,7 +57,7 @@ def _pagina_nodo(nombre: str, codigo: int = 200, **extra):
     if n is None:
         return A.error("Ese nodo no está en la bóveda (ni conectado ni en `topologia` de boveda.yaml).", 404)
     return render_template("nodo.html", n=n, ESTADOS=INF.ESTADOS,
-                           migas=[("Infraestructura", url_for("inicio"))], **extra), codigo
+                           migas=[("Infraestructura", url_for("infraestructura"))], **extra), codigo
 
 
 @bp.get("/nodos/<nodo>")

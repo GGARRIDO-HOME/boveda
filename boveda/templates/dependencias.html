@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import icono %}
+{% from "_mapa.html" import mapa_svg %}
+{% block titulo %}Dependencias{% endblock %}
+{% block contenido %}
+<div class="cabeza"><div><h1>Dependencias</h1>
+  <p class="suave">Qué servicios y qué máquinas usan cada secreto: lo que toca un cambio antes de hacerlo. Pulsa una caja para abrir su ficha.</p></div></div>
+{% if s %}
+<form class="filtros" method="get" action="{{ url_for('vistas_web.dependencias') }}">
+  <label>Secreto<select name="secreto">
+    {% for o in opciones %}<option value="{{ o.nombre }}"{% if o.nombre == s.nombre %} selected{% endif %}>{{ o.nombre }} · {{ o.servicios|length }} servicio{{ "" if o.servicios|length == 1 else "s" }}</option>{% endfor %}
+  </select></label>
+  <button type="submit" class="secundario">Ver</button>
+  <a class="boton" href="{{ url_for('ver_secreto', nombre=s.nombre) }}">{{ icono("llave") }}Revisar cambio</a>
+</form>
+<section class="caja mapa-grande">
+  {{ mapa_svg(mapa, "A dónde va " ~ s.nombre) }}
+  {% set n_maq = mapa.filas|map(attribute="ct")|unique|list|length %}
+  <p class="alcance">{{ icono("capas") }} <span><strong>Alcance del cambio:</strong> {{ mapa.filas|length }} servicio{{ "" if mapa.filas|length == 1 else "s" }} en {{ n_maq }} máquina{{ "" if n_maq == 1 else "s" }}.</span></p>
+</section>
+<section class="caja">
+  <h2>Destinos vinculados</h2>
+  <div class="tabla"><table><caption class="solo-lector">Destinos de {{ s.nombre }}</caption>
+  <tr><th scope="col">Servicio</th><th scope="col">Máquina</th><th scope="col">Variable o formato</th></tr>
+  {% for f in mapa.filas %}<tr><td>{{ f.svc }}</td><td><a href="{{ url_for('maquina', destino=f.ct) }}">{{ f.ct }}</a></td><td><code>{{ f.var or "—" }}</code></td></tr>{% endfor %}
+  </table></div>
+</section>
+{% else %}
+<div class="caja vacio">Ningún secreto tiene destinos todavía: el mapa sale cuando un secreto va a algún servicio.</div>
+{% endif %}
+{% endblock %}

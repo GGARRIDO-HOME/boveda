@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block titulo %}Ensayo CT {{ ct }}{% endblock %}
+{% block titulo %}Simulación en CT {{ ct }}{% endblock %}
 {% block contenido %}
-<h1>Ensayo de entrega en {{ ('el CT ' ~ ct) if (ct|string).isdigit() else ct }}{{ ayuda("ensayo.que_es") }}</h1>
+<h1>Simulación de cambios en {{ ('el CT ' ~ ct) if (ct|string).isdigit() else ct }}{{ ayuda("ensayo.que_es") }}</h1>
 {% if aviso %}<div class="aviso exito" role="status">{{ aviso }}</div>{% endif %}
 <p class="suave">Qué cambiaría en la máquina, solo con nombres de variables: los valores no se enseñan.{{ ayuda("ensayo.veredictos") }}</p>
 {% set QUE = {"IDENTICO": "Sin cambios: el CT ya tiene exactamente esto.",
@@ -30,7 +30,7 @@
 {% if pendiente %}
 <form method="post" action="{{ url_for('entregar_aplicar') }}" data-confirmar="¿Entregar en el CT {{ ct }}? Se reescribe el fichero y se recrea el servicio.">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
-  <button type="submit">Entregar</button>{{ ayuda("glosario.entregar") }}
+  <button type="submit">Aplicar cambios</button>{{ ayuda("glosario.entregar") }}
 </form>
 {% else %}<p class="mal">El ensayo tiene errores: no se puede entregar.</p>{% endif %}
 {% endblock %}

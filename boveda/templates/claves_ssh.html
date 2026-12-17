@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import icono %}
+{% block titulo %}Claves SSH{% endblock %}
+{% block contenido %}
+<div class="cabeza"><div><h1>Claves SSH</h1>
+  <p class="suave">Las claves que guarda la bóveda (SSH y WireGuard) y a dónde van. Aquí solo se ve la parte pública y su huella: la privada no sale de la bóveda.</p></div>
+  {% if desbloqueada %}<a class="boton" href="{{ url_for('nuevo_secreto') }}">{{ icono("mas") }}Nueva clave</a>{% endif %}</div>
+
+<section class="caja">
+  <h2>Claves guardadas</h2>
+  {% if claves %}
+  <ul class="filas">
+  {% for s in claves %}
+    <li><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">{{ icono("llave") }}
+      <span class="crece"><code>{{ s.nombre }}</code><small>{{ "WireGuard (X25519)" if s.tipo == "wireguard" else "SSH" }}{% if s.huella_publica %} · <code>{{ s.huella_publica }}</code>{% endif %}</small></span>
+      <span class="chip">{{ s.destinos|length }} destino{{ "" if s.destinos|length == 1 else "s" }}</span>
+      {% if not s.en_vault %}<span class="etiqueta mal">falta en la bóveda</span>{% endif %}</a></li>
+  {% endfor %}
+  </ul>
+  {% else %}<p class="vacio">Ninguna todavía. Una clave se crea como un secreto de tipo «ssh» o «wireguard»: la bóveda la genera o comprueba la que pegas.</p>{% endif %}
+</section>
+
+{% if accesos %}
+<section class="caja">
+  <h2>A dónde va cada una</h2>
+  <div class="tabla"><table><caption class="solo-lector">Destinos de las claves</caption>
+  <tr><th scope="col">Clave</th><th scope="col">Máquina</th><th scope="col">Servicio</th><th scope="col">Cómo</th></tr>
+  {% for a in accesos %}
+  <tr><td><code>{{ a.secreto }}</code></td><td><a href="{{ url_for('maquina', destino=a.ct) }}">{{ a.ct }}</a></td>
+    <td>{% if a.servicio %}<a href="{{ url_for('ver_programa', svc=a.servicio) }}">{{ a.servicio }}</a>{% else %}—{% endif %}</td>
+    <td>{% if a.formato in ("authorized_keys", "authorized_keys_anadir") %}autoriza la pública{% if a.usuario %} a <code>{{ a.usuario }}</code>{% endif %}
+        {% elif a.formato == "clave_ssh" %}la privada en <code>{{ a.ruta }}</code>
+        {% elif a.formato == "wireguard_par" %}la pública en un <code>[Peer]</code>
+        {% elif a.formato == "wireguard" %}la privada del <code>[Interface]</code>
+        {% else %}{{ a.formato or "en el fichero del servicio" }}{% endif %}</td></tr>
+  {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+<section class="caja">
+  <h2>La clave con la que entra la bóveda</h2>
+  <p>La bóveda entra en los nodos y destinos con su propia clave. Se rota en Destinos, sin dejar a nadie fuera: la nueva se añade, se comprueba y después se quita la vieja.</p>
+  <p><a class="boton secundario" href="{{ url_for('destinos_web.pagina') }}#clave-entrada">Rotar la clave de entrada</a></p>
+</section>
+{% endblock %}

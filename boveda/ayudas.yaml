@@ -556,16 +556,16 @@ infra.sin_nodo:
 
 maquina.estado:
   titulo: "Estado de la máquina"
-  que: "Lo que dijo el último ensayo: «Al día» si la máquina ya tiene lo que guarda la bóveda; «Cambios sin entregar» si hay diferencias; «Sin ensayar» si nunca se miró; «Sin programas» si la bóveda aún no lleva nada en ella."
-  dudas: "Pulsa «Ver qué se entregaría» para saber cómo está ahora."
+  que: "Lo que dijo la última simulación de cambios: «Al día» si la máquina ya tiene lo que guarda la bóveda; «Diferencias detectadas» si no coincide; «Sin comprobar» si nunca se miró; «Sin servicios» si la bóveda aún no lleva nada en ella."
+  dudas: "Pulsa «Simular cambios» para saber cómo está ahora."
 
 maquina.entregar:
-  titulo: "Entregar a esta máquina"
-  que: "Mira qué se escribiría en los ficheros de todos los programas de esta máquina, sin tocar nada. Después decides si entregas."
+  titulo: "Simular los cambios de esta máquina"
+  que: "Mira qué se escribiría en los ficheros de todos los servicios de esta máquina, sin tocar nada. Después decides si los aplicas con «Aplicar cambios»."
 
 maquina.anadir:
-  titulo: "Añadir un programa aquí"
-  que: "Da de alta un programa nuevo que corre en esta máquina, con sus secretos."
+  titulo: "Añadir un servicio aquí"
+  que: "Da de alta un servicio nuevo que corre en esta máquina, con sus secretos."
 
 # 0.5: buscar, adoptar un fichero y las VM por el agente de QEMU.
 maquina.buscar:
@@ -575,8 +575,8 @@ maquina.buscar:
 
 maquina.adoptar_fichero:
   titulo: "Llevar un fichero que ya existe"
-  que: "Crea un programa cuyo fichero es ese. No añadas variables: después, «Ver qué se entregaría» enseña las que ya hay en la máquina y «Adoptar» las mete en la bóveda sin cambiar su valor."
-  cuidado: "No entregues antes de adoptar: el fichero se escribiría solo con lo que tenga la bóveda."
+  que: "Crea un servicio cuyo fichero es ese. No añadas variables: después, «Simular cambios» enseña las que ya hay en la máquina e «Importar secretos detectados» las mete en la bóveda sin cambiar su valor."
+  cuidado: "No apliques cambios antes de importar: el fichero se escribiría solo con lo que tenga la bóveda."
 
 # 0.7.2: importar un .env que ya funciona.
 importar.que_es:

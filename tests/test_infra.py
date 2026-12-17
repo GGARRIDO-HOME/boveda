@@ -50,57 +50,69 @@ def test_el_arbol_agrupa_por_nodo_y_maquina():
 
 
 # ── la web ────────────────────────────────────────────────────────────────────
-def test_la_portada_es_la_infraestructura(abierto):
-    html = abierto.get("/").get_data(as_text=True)
+def test_la_infraestructura(abierto):
+    html = abierto.get("/infraestructura").get_data(as_text=True)
     assert "<h1>Infraestructura" in html
     assert 'href="/maquinas/201"' in html and 'href="/programas/tienda"' in html and 'href="/programas/notas"' in html
     assert "Sin nodo" in html                    # el doble no tiene topología ni nodos conectados
-    assert "Añadir programa" in html
+    assert "Añadir servicio" in html
     # revisión de diseño: «Todo en orden» no puede salir encima de máquinas que nunca se ensayaron
-    assert "Todo en orden" not in html and "2 máquina(s) aún sin ensayar" in html
+    assert "Todo en orden" not in html and "2 máquina(s) aún sin comprobar" in html
     assert "Conectar un nodo" in html                  # ningún nodo conectado todavía
 
 
-def test_el_menu_tiene_cuatro_entradas_y_mas(abierto):
-    html = abierto.get("/").get_data(as_text=True)
-    menu = html.split('<nav aria-label="Principal">', 1)[1].split("</nav>", 1)[0]
-    arriba = menu.split('<details class="menu-mas">', 1)[0]
-    assert arriba.count("<a ") == 4 and 'href="/"' in arriba and 'aria-current="page"' in arriba
-    mas = menu.split('<details class="menu-mas">', 1)[1]
-    for ruta in ("/programas", "/nodos", "/propuestas", "/agentes", "/adoptar", "/versiones", "/guardar"):
-        assert f'href="{ruta}"' in mas, ruta
-    html = abierto.get("/guardar").get_data(as_text=True)
-    assert '<summary class="actual">Más<span class="solo-lector">' in html
+def _menu(html):
+    return html.split('<nav aria-label="Principal" class="menu">', 1)[1].split("</nav>", 1)[0]
+
+
+def test_el_menu_lateral_del_prototipo(abierto):
+    """0.8: Resumen · Gestión · Supervisión · Miembros y Configuración, sin «Más»; lo demás cuelga de Configuración."""
+    menu = _menu(abierto.get("/").get_data(as_text=True))
+    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/claves-ssh", "/dependencias", "/operaciones",
+             "/actividad", "/miembros", "/configuracion"]
+    import re
+    assert re.findall(r'href="([^"]+)"', menu) == rutas
+    assert menu.count('aria-current="page"') == 1 and 'href="/" aria-current="page"' in menu
+    assert ">Servicios<" in menu and "Programas" not in menu and "menu-mas" not in menu
+    conf = abierto.get("/configuracion").get_data(as_text=True)
+    for ruta in ("/nodos", "/destinos", "/propuestas", "/agentes", "/adoptar", "/versiones", "/guardar", "/repositorio",
+                 "/salud"):
+        assert f'href="{ruta}"' in conf, ruta
+    # cada página marca su sección del menú
+    for ruta, seccion in (("/guardar", "/configuracion"), ("/maquinas/201", "/infraestructura"),
+                          ("/programas/tienda", "/programas"), ("/secretos/api_token", "/secretos"),
+                          ("/salud", "/operaciones")):
+        assert f'href="{seccion}" aria-current="page"' in _menu(abierto.get(ruta).get_data(as_text=True)), ruta
 
 
 def test_la_pagina_de_una_maquina(abierto):
     html = abierto.get("/maquinas/201").get_data(as_text=True)
     assert "<h1>CT 201" in html and 'href="/programas/tienda"' in html
-    assert "Ver qué se entregaría</button>" in html and 'href="/programas/nuevo?ct=201"' in html
+    assert "Simular cambios</button>" in html and 'href="/programas/nuevo?ct=201"' in html
     assert 'href="/adoptar/201"' in html
-    assert '<nav class="migas"' in html and 'href="/"' in html.split('<nav class="migas"', 1)[1]
+    assert '<nav class="migas"' in html and 'href="/infraestructura"' in html.split('<nav class="migas"', 1)[1]
     for malo in ("999", "0201", "Web1", "a b"):
         assert abierto.get(f"/maquinas/{malo}").status_code == 404, malo
 
 
 def test_la_maquina_dice_lo_que_dio_el_ultimo_ensayo(abierto):
-    assert "Sin ensayar" in abierto.get("/maquinas/201").get_data(as_text=True)
+    assert "Sin comprobar" in abierto.get("/maquinas/201").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
-    assert "Cambios sin entregar" in abierto.get("/maquinas/201").get_data(as_text=True)
-    assert "1 máquina(s) con cambios sin entregar" in abierto.get("/").get_data(as_text=True)
+    assert "Diferencias detectadas" in abierto.get("/maquinas/201").get_data(as_text=True)
+    assert "1 máquina(s) con cambios sin entregar" in abierto.get("/infraestructura").get_data(as_text=True)
 
 
 def test_sin_desbloquear_se_ve_el_arbol_pero_no_las_acciones(nav):
-    html = nav.get("/").get_data(as_text=True)
-    assert 'href="/maquinas/201"' in html and "Añadir programa" not in html
-    assert "Ver qué se entregaría</button>" not in nav.get("/maquinas/201").get_data(as_text=True)
+    html = nav.get("/infraestructura").get_data(as_text=True)
+    assert 'href="/maquinas/201"' in html and "Añadir servicio" not in html
+    assert "Simular cambios</button>" not in nav.get("/maquinas/201").get_data(as_text=True)
 
 
 def test_el_programa_lleva_migas_hasta_su_maquina(abierto):
     html = abierto.get("/programas/tienda").get_data(as_text=True)
     migas = html.split('<nav class="migas"', 1)[1].split("</nav>", 1)[0]
-    assert 'href="/"' in migas and 'href="/maquinas/201"' in migas and '<span aria-current="page">tienda' in migas
-    assert "Ensayar entrega en CT 201" in html and "Cómo se entrega" in html
+    assert 'href="/infraestructura"' in migas and 'href="/maquinas/201"' in migas and '<span aria-current="page">tienda' in migas
+    assert "Simular cambios en CT 201" in html and "Cómo se entrega" in html
 
 
 def test_el_secreto_lleva_migas_a_la_lista(abierto):
@@ -128,7 +140,7 @@ def _con_topologia(tmp_path, estado, doble, reloj, texto):
 def test_la_pagina_de_un_nodo(tmp_path, estado, doble, reloj, desbloqueo_simulado):
     nav = _con_topologia(tmp_path, estado, doble, reloj, "topologia:\n  nodos: {201: nodo2}\n  nodo_por_defecto: nodo1\n"
                                                          "  vms: [202]\n")
-    html = nav.get("/").get_data(as_text=True)
+    html = nav.get("/infraestructura").get_data(as_text=True)
     assert 'href="/nodos/nodo1"' in html and 'href="/nodos/nodo2"' in html and "VM 202" in html
     html = nav.get("/nodos/nodo2").get_data(as_text=True)
     assert "<h1>nodo2" in html and "sin conectar" in html and 'href="/maquinas/201"' in html
@@ -176,8 +188,8 @@ def test_tras_entregar_la_maquina_sale_entregada(abierto):
     pendiente = re.search(r'name="pendiente" value="([^"]+)"', html).group(1)
     r = abierto.post("/entregar/aplicar", {"pendiente": pendiente})
     assert r.status_code == 200 and 'href="/maquinas/201"' in r.get_data(as_text=True)     # «Volver», a la máquina
-    assert "Entregado" in abierto.get("/maquinas/201").get_data(as_text=True)
-    assert "con cambios sin entregar" not in abierto.get("/").get_data(as_text=True)
+    assert "Aplicado" in abierto.get("/maquinas/201").get_data(as_text=True)
+    assert "con cambios sin entregar" not in abierto.get("/infraestructura").get_data(as_text=True)
     assert "con cambios sin entregar" not in abierto.get("/salud").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})            # un ensayo nuevo vuelve a mandar
-    assert "Entregado" not in abierto.get("/maquinas/201").get_data(as_text=True).split("<h1>", 1)[1].split("</h1>")[0]
+    assert "Aplicado" not in abierto.get("/maquinas/201").get_data(as_text=True).split("<h1>", 1)[1].split("</h1>")[0]

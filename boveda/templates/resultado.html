@@ -23,7 +23,7 @@
 {% if entregar_ct %}
 <form method="post" action="{{ url_for('entregar_ensayo') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ entregar_ct }}">
-  <button type="submit">Ensayar entrega en el CT {{ entregar_ct }}</button>
+  <button type="submit">Simular cambios en el CT {{ entregar_ct }}</button>
 </form>
 {% endif %}
 <p><a href="{{ volver }}">Volver</a></p>

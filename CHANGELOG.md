@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.8.0
+Seguridad: no
+
+**La interfaz nueva**, la del prototipo «Bóveda 4» (`docs/INTERFAZ-0.8.md`).
+
+- **Menú lateral** sin «Más», en tres grupos: Resumen; Gestión (Infraestructura, Servicios, Secretos, Claves SSH,
+  Dependencias); Supervisión (Operaciones, Actividad). Abajo, Miembros y Configuración. En la cabecera van el
+  buscador (Ctrl+K), el tema claro u oscuro, la campana de avisos y la sesión.
+- **Pantallas nuevas**: Resumen (la portada; la infraestructura pasa a `/infraestructura`, con el árbol a la
+  izquierda), Buscar, Claves SSH, Dependencias (el mapa secreto → servicios → máquinas), Operaciones (por fases),
+  Miembros y Configuración.
+- **Servicios** en tarjetas o en lista, con pestañas por estado. **Secretos** con «Compartidos» y «Externos».
+- **Vocabulario de la web**: Servicios, Simular cambios, Aplicar cambios, Importar secretos detectados, Diferencias
+  detectadas, Tokens de agente, Sin comprobar, Operación en curso. «Salud» es ahora «Diagnóstico», en
+  Configuración.
+- Todo sigue funcionando sin JS, con la misma CSP y sin enseñar ningún valor.
+
 ## 0.7.5
 Seguridad: no
 

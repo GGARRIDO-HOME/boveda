@@ -16,7 +16,7 @@
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="seccion" value="{{ s.seccion }}">
   {# 0.4.14: el mismo bloque que el alta: los cuatro alfabetos y 16-256 caracteres, como acepta el servidor #}
   {% include "_valor.html" %}
-  <button type="submit">Ensayar</button>
+  <button type="submit">Simular cambios</button>
 </form>
 {% endif %}
 <p><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver</a></p>

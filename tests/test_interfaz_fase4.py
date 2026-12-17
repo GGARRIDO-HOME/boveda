@@ -99,7 +99,7 @@ def test_el_buscador_lleva_el_filtro_en_vivo_y_la_tecla():
 # ── I2 ────────────────────────────────────────────────────────────────────────
 def test_accesos_rapidos_con_contador(lista):
     html = lista.get("/secretos").get_data(as_text=True)
-    for texto, n in [("Todos", 4), ("De programas", 3), ("De infraestructura", 1), ("Falta en la bóveda", 1),
+    for texto, n in [("Todos", 4), ("De servicios", 3), ("De infraestructura", 1), ("Falta en la bóveda", 1),
                      ("Sin destinos", 2), ("Sin cambiar hace más de un año", 2)]:
         assert re.search(rf'>{texto} <span class="cuenta">\({n}\)</span>', html), texto
     assert '<details class="mas-filtros">' in html and 'name="seccion"' not in html.split("</details>")[0]

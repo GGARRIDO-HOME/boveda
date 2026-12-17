@@ -444,7 +444,7 @@ def test_importar_un_nombre_que_ya_existe_se_niega(con_destino, doble):
 def test_adoptar_en_un_destino_con_nombre(con_destino, doble):
     assert _importar(con_destino).status_code == 200
     r = con_destino.get("/adoptar/vps-web")
-    assert r.status_code == 200 and "Adoptar en vps-web" in r.get_data(as_text=True)
+    assert r.status_code == 200 and "Importar secretos detectados en vps-web" in r.get_data(as_text=True)
     assert con_destino.get("/adoptar/otra-maquina").status_code == 404
     assert "vps-web" in con_destino.get("/adoptar").get_data(as_text=True)
 

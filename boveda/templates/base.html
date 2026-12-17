@@ -6,57 +6,92 @@
 <meta name="referrer" content="no-referrer">
 <title>{% block titulo %}Bóveda{% endblock %} · Bóveda</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+{# 0.8: tema.js va sin defer: pone el tema guardado antes de pintar (sin parpadeo). Lo demás, al final. #}
+<script src="{{ url_for('static', filename='tema.js') }}"></script>
 <script src="{{ url_for('static', filename='confirmar.js') }}" defer></script>
+<script src="{{ url_for('static', filename='interfaz.js') }}" defer></script>
 {% if desbloqueada %}<script src="{{ url_for('static', filename='sesion.js') }}" defer></script>{% endif %}
 {% if acceso_clave %}<script src="{{ url_for('static', filename='passkeys.js') }}" defer></script>{% endif %}
 </head>
 <body>
+{% from "_iconos.html" import icono %}
 <a class="saltar" href="#principal">Saltar al contenido</a>
-<header class="cabecera">
-  <a class="marca" href="{{ url_for('inicio') }}">Bóveda</a>
-  {% if not acceso_clave or con_acceso %}
-  {# 0.4.15: cuatro entradas y «Más»; lo demás cuelga de la infraestructura (nodo → máquina → programa). #}
-  {% macro enlace(endpoint, texto) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ texto }}</a>{% endmacro %}
-  {% set en_mas = request.endpoint in ("lista_programas", "agentes_web.propuestas_lista", "agentes_web.agentes_lista",
-                                        "adoptar_lista", "nodos_web.pagina", "destinos_web.pagina", "versiones_web.pagina", "guardar",
-                                        "repositorio_web.pagina") %}
-  <nav aria-label="Principal">
-    {{ enlace("inicio", "Infraestructura") }}
-    {{ enlace("lista_secretos", "Secretos") }}
-    {{ enlace("salud", "Salud") }}
-    {{ enlace("actividad", "Actividad") }}
-    <details class="menu-mas">
-      <summary{% if en_mas %} class="actual"{% endif %}>Más{% if en_mas %}<span class="solo-lector"> (aquí está la página actual)</span>{% endif %}</summary>
-      <div class="menu-lista">
-        {{ enlace("lista_programas", "Programas") }}
-        {% if desbloqueada %}{{ enlace("nodos_web.pagina", "Nodos") }}{{ enlace("destinos_web.pagina", "Destinos") }}{% endif %}
-        {{ enlace("agentes_web.propuestas_lista", "Propuestas") }}
-        {{ enlace("agentes_web.agentes_lista", "Agentes") }}
-        {% if desbloqueada %}
-        {{ enlace("adoptar_lista", "Adoptar") }}
-        {{ enlace("versiones_web.pagina", "Versiones") }}
-        {{ enlace("guardar", "Guardar") }}
-        {{ enlace("repositorio_web.pagina", "Repositorio") }}
-        {% endif %}
-      </div>
-    </details>
+{% set con_menu = (not acceso_clave or con_acceso) and not instalando %}
+<div class="marco{{ ' con-menu' if con_menu }}">
+{% if con_menu %}
+{# 0.8 (prototipo «Bóveda 4»): menú lateral fijo, sin «Más». Resumen · Gestión · Supervisión · Miembros y Configuración. #}
+{% set ep = request.endpoint or "" %}
+{% set grupos = {
+  "inicio": ["inicio"],
+  "infraestructura": ["infraestructura", "maquina", "importar_env", "nodos_web.nodo"],
+  "lista_programas": ["lista_programas", "ver_programa", "nuevo_programa", "programa_destino_nuevo", "programa_destino_editar"],
+  "lista_secretos": ["lista_secretos", "ver_secreto", "nuevo_secreto", "rotar", "revelar", "cambiar_valor", "retirar"],
+  "vistas_web.claves_ssh": ["vistas_web.claves_ssh"],
+  "vistas_web.dependencias": ["vistas_web.dependencias"],
+  "vistas_web.operaciones": ["vistas_web.operaciones", "salud"],
+  "actividad": ["actividad"],
+  "vistas_web.miembros": ["vistas_web.miembros", "acceso.cuenta"],
+  "vistas_web.configuracion": ["vistas_web.configuracion", "nodos_web.pagina", "destinos_web.pagina",
+      "repositorio_web.pagina", "versiones_web.pagina", "agentes_web.agentes_lista", "agentes_web.propuestas_lista",
+      "agentes_web.propuesta_ver", "adoptar_lista", "adoptar", "guardar", "ayuda"],
+} %}
+{% macro enlace(endpoint, texto, ic, cuenta=0) %}<a class="entrada" href="{{ url_for(endpoint) }}"{% if ep in grupos[endpoint] %} aria-current="page"{% endif %}>{{ icono(ic) }}<span>{{ texto }}</span>{% if cuenta %}<span class="num" aria-label="{{ cuenta }} por revisar">{{ cuenta }}</span>{% endif %}</a>{% endmacro %}
+<aside class="lateral" id="lateral" aria-label="Menú">
+  <a class="marca" href="{{ url_for('inicio') }}"><span class="logo">{{ icono("boveda") }}</span>Bóveda<span class="version">{{ version_boveda }}</span></a>
+  <nav aria-label="Principal" class="menu">
+    {{ enlace("inicio", "Resumen", "inicio") }}
+    <p class="grupo" aria-hidden="true">Gestión</p>
+    {{ enlace("infraestructura", "Infraestructura", "servidor") }}
+    {{ enlace("lista_programas", "Servicios", "rejilla") }}
+    {{ enlace("lista_secretos", "Secretos", "llave") }}
+    {{ enlace("vistas_web.claves_ssh", "Claves SSH", "ssh") }}
+    {{ enlace("vistas_web.dependencias", "Dependencias", "mapa") }}
+    <p class="grupo" aria-hidden="true">Supervisión</p>
+    {{ enlace("vistas_web.operaciones", "Operaciones", "actividad", n_avisos) }}
+    {{ enlace("actividad", "Actividad", "reloj") }}
+    <span class="hueco"></span>
+    {{ enlace("vistas_web.miembros", "Miembros", "personas") }}
+    {{ enlace("vistas_web.configuracion", "Configuración", "ajustes") }}
   </nav>
+  {% if con_acceso %}
+  <div class="cuenta">
+    <span class="avatar" aria-hidden="true">{{ (quien or "?")[:2]|upper }}</span>
+    <span class="quien-soy"><a href="{{ url_for('acceso.cuenta') }}">{{ quien }}</a><small>Mi acceso</small></span>
+    <form method="post" action="{{ url_for('acceso.salir') }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" class="secundario">Salir</button>
+    </form>
+  </div>
+  {% endif %}
+</aside>
+{% endif %}
+<div class="columna">
+<header class="cabecera">
+  {% if con_menu %}
+  <button type="button" class="ico solo-movil" id="abrir-menu" aria-controls="lateral" aria-expanded="false" hidden>{{ icono("menu") }}<span class="solo-lector">Menú</span></button>
+  <form class="buscador" role="search" method="get" action="{{ url_for('vistas_web.buscar') }}">
+    <label for="buscar-global" class="solo-lector">Buscar servicio, equipo o secreto</label>
+    {{ icono("buscar") }}<input id="buscar-global" type="search" name="q" placeholder="Buscar servicio, equipo o secreto…" maxlength="100" value="{{ request.args.get('q', '')[:100] if ep == 'vistas_web.buscar' else '' }}">
+    <kbd aria-hidden="true">Ctrl K</kbd>
+  </form>
+  {% else %}
+  <a class="marca" href="{{ url_for('inicio') }}">Bóveda</a>
+  {% endif %}
+  <span class="hueco"></span>
+  <button type="button" class="ico" id="cambiar-tema" hidden>{{ icono("luna") }}<span class="solo-lector">Cambiar entre tema claro y oscuro</span></button>
+  {% if con_menu %}
+  <a class="ico avisos" href="{{ url_for('vistas_web.operaciones') }}">{{ icono("campana") }}<span class="solo-lector">Avisos: {{ n_avisos }} por revisar</span>{% if n_avisos %}<i aria-hidden="true"></i>{% endif %}</a>
+  {% endif %}
+  {% if not acceso_clave or con_acceso %}
   <div class="sesion">
     {% if desbloqueada %}
       <span title="Se bloquea tras {{ sesion_min }} min sin usarla; antes te avisa" class="etiqueta ok">abierta</span>
       <form method="post" action="{{ url_for('bloquear') }}" class="enlinea">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button type="submit">Bloquear</button>
+        <button type="submit" class="secundario">{{ icono("abierto") }}Bloquear</button>
       </form>
     {% else %}
-      <a class="boton" href="{{ url_for('desbloquear') }}">Desbloquear</a>
-    {% endif %}
-    {% if con_acceso %}
-      <a href="{{ url_for('acceso.cuenta') }}"{% if request.endpoint == 'acceso.cuenta' %} aria-current="page"{% endif %}>Mi acceso</a>
-      <form method="post" action="{{ url_for('acceso.salir') }}" class="enlinea">
-        <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button type="submit">Salir</button>
-      </form>
+      <a class="boton" href="{{ url_for('desbloquear') }}">{{ icono("candado") }}Desbloquear</a>
     {% endif %}
   </div>
   {% endif %}
@@ -83,6 +118,8 @@
 {% block contenido %}{% endblock %}
 </main>
 <footer>Usuario: {{ quien or "sin entrar" }} · ningún valor sale de la bóveda salvo en «Revelar».{% if not instalando %} · <a href="{{ url_for('ayuda') }}">Ayuda</a>{% endif %}</footer>
+</div>
+</div>
 {# 0.4.14: los modales de las ayudas que ha usado esta página (boveda/ayudas.py) y la confirmación propia. #}
 {% for ancla, a in ayudas_usadas() %}
 <dialog class="ayuda" id="{{ ancla }}" aria-labelledby="{{ ancla }}-t">

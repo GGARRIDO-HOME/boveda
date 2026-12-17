@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block titulo %}Agentes{% endblock %}
 {% block contenido %}
-<h1>Testigos de agente{{ ayuda("agentes.testigos") }}</h1>
+<h1>Tokens de agente{{ ayuda("agentes.testigos") }}</h1>
 <h2>Testigos</h2>
-<div class="tabla"><table><caption class="solo-lector">Testigos de agentes</caption>
+<div class="tabla"><table><caption class="solo-lector">Tokens de agente</caption>
 <thead><tr><th scope="col">Nombre</th><th scope="col">Alcance</th><th scope="col">Creado</th><th scope="col">Estado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
 <tbody>
 {% for t in testigos %}
@@ -21,13 +21,13 @@
 <tr><td colspan="5" class="suave">Ningún testigo todavía.</td></tr>
 {% endfor %}
 </tbody></table></div>
-<h2>Crear un testigo</h2>
+<h2>Crear un token</h2>
 <form method="post" action="{{ url_for('agentes_web.testigo_crear') }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="nombre">Nombre (minúsculas, cifras, _ y -)</label><input id="nombre" type="text" name="nombre" required pattern="[a-z0-9][a-z0-9_-]{0,39}" placeholder="agente-motor">
   <label for="alcance">Alcance</label>
   <select id="alcance" name="alcance"><option value="leer">solo leer</option><option value="proponer">leer y proponer</option></select>
   <p class="suave">El valor del testigo se enseña UNA vez, en la pantalla siguiente. Después solo queda su huella en la bóveda.</p>
-  <button type="submit">Crear testigo</button>
+  <button type="submit">Crear token</button>
 </form>
 {% endblock %}

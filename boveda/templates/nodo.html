@@ -30,7 +30,7 @@
   {% endif %}
 </div>
 
-<h2>Máquinas con programas</h2>
+<h2>Máquinas con servicios</h2>
 {% if n.maquinas %}<ul class="maquinas">{% for m in n.maquinas %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
 {% else %}<p class="suave">Ninguna todavía. Las máquinas salen aquí cuando tienen algún programa.{% if desbloqueada %} <a href="{{ url_for('nuevo_programa') }}">Añadir un programa</a>{% endif %}</p>{% endif %}
 {% endblock %}

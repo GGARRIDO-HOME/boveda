@@ -93,7 +93,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
             _barrido_seguro(todas=False)
     # La API de agentes y sus pantallas van en módulos aparte (paso 6): dependen de los
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
-    from . import agentes_web, destinos_web, nodos_web, repositorio_web, versiones_web
+    from . import agentes_web, destinos_web, nodos_web, repositorio_web, versiones_web, vistas_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
         from .acceso_web import bp as bp_acceso
@@ -107,6 +107,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(nodos_web.bp)
     app.register_blueprint(destinos_web.bp)      # 0.7.1: máquinas por SSH directo, sin Proxmox
     app.register_blueprint(repositorio_web.bp)   # 0.6.0: dónde se guarda la copia remota
+    app.register_blueprint(vistas_web.bp)        # 0.8: Buscar, Claves SSH, Dependencias, Operaciones…
     app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
     return app
 
@@ -294,12 +295,39 @@ def migas_de(destino, *resto) -> list:
     """Las migas de pan hasta una máquina (Infraestructura › nodo › máquina), más lo que se añada: [(texto, url)]."""
     a = arbol()
     m = a["maquinas"].get(str(destino))
-    salida = [("Infraestructura", url_for("inicio"))]
+    salida = [("Infraestructura", url_for("infraestructura"))]
     if m and m["nodo"]:
         salida.append((INF.buscar_nodo(a, m["nodo"])["nombre"], url_for("nodos_web.nodo", nodo=m["nodo"])))
     tipo, texto = (m["tipo"], m["texto"]) if m else INF.etiqueta(destino, INF.leer_topologia(cfg().datos))
     salida.append((texto, url_for("maquina", destino=str(destino))))
     return salida + list(resto)
+
+
+def _version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("boveda")
+    except Exception:                                   # noqa: BLE001 - sin instalar (un checkout): sin número
+        return ""
+
+
+VERSION = _version()
+
+
+def n_avisos() -> int:
+    """0.8: cuántas cosas hay por revisar, para la campana, sin preguntar al motor ni a ningún nodo (cada página la
+    pinta): operaciones sin terminar, la última verificación y las máquinas cuya última simulación no cuadró."""
+    try:
+        n = len(ext("diario").abiertas())
+        v = ext("verificacion").get("todo")
+        n += 1 if v and not v.get("ok") else 0
+        for e in ext("ensayos").leer().values():
+            if INF.estado_de(e.get("bloques"), bool(e.get("entregado"))) in ("cambios", "error"):
+                n += 1
+        return n
+    except Exception:                                   # noqa: BLE001 - la campana no tumba ninguna página
+        log.exception("contar avisos")
+        return 0
 
 
 def avisos_rapidos(a: dict) -> list:
@@ -358,7 +386,7 @@ MAX_ACTIVIDAD = 2000
 COPIA_BOVEDA = re.compile(r"\.bak-[0-9]{8}-[0-9]{6}$")    # la copia previa que deja «Entregar»
 
 # 0.5.1 (I1, I2, I4): la lista de Secretos. Accesos rápidos (`estado`), orden de la tabla y «viejo».
-ESTADOS_SECRETO = ("falta", "sin_destinos", "viejo")
+ESTADOS_SECRETO = ("falta", "sin_destinos", "viejo", "compartido", "externo")
 ORDENES_SECRETO = ("nombre", "cambio", "vault")
 DIAS_VIEJO = 365
 
@@ -400,6 +428,11 @@ def en_estado(s: dict, estado: str, hoy: datetime.date) -> bool:
         return not s["destinos"]
     if estado == "viejo":
         return es_viejo(s, hoy)
+    # 0.8 (prototipo «Bóveda 4»): los que usan varios servicios (un cambio toca a todos) y los que vienen de fuera.
+    if estado == "compartido":
+        return len({(str(d.get("ct")), str(d.get("servicio") or d.get("ruta") or "")) for d in s["destinos"]}) > 1
+    if estado == "externo":
+        return s["modo"] == "externa"
     return True
 
 
@@ -1234,7 +1267,10 @@ def _registrar(app: Flask) -> None:
                 "arranque_pendiente": not cfg().instalacion and ARR.pendiente(cfg()),
                 # 0.7.2: las máquinas de boveda.yaml que van por el ssh del sistema (0.4) y aún no son un destino. La
                 # 0.7 retira ese transporte: el aviso sale en todas las páginas, no solo en Destinos.
-                "n_por_migrar": _cuantas_por_migrar() if desbloqueada() and not cfg().instalacion else 0}
+                "n_por_migrar": _cuantas_por_migrar() if desbloqueada() and not cfg().instalacion else 0,
+                # 0.8: el número de la campana y de «Operaciones» (barato: el diario y la caché de simulaciones).
+                "n_avisos": n_avisos() if not cfg().instalacion and (cfg().acceso != "clave" or g.get("acceso")) else 0,
+                "version_boveda": VERSION}
 
     def _cuantas_por_migrar() -> int:
         from . import destinos as DS
@@ -1291,9 +1327,24 @@ def _registrar(app: Flask) -> None:
     # ── Sin desbloquear ──────────────────────────────────────────────────────
     @app.get("/")
     def inicio():
-        """0.4.15: la portada es la infraestructura (nodo → máquina → programas); antes llevaba a Salud."""
+        """0.8: la portada es el Resumen (prototipo «Bóveda 4»): cifras, lo que hay que revisar, el mapa del secreto
+        más compartido y los servicios. La infraestructura (0.4.15) pasa a /infraestructura."""
+        from . import vistas_web as VW
         a = arbol()
-        return render_template("inicio.html", arbol=a, avisos=avisos_rapidos(a), ESTADOS=INF.ESTADOS)
+        lista = secretos()
+        s = VW.secreto_mas_compartido(lista)
+        servicios = [{"m": m, "p": p} for m in a["maquinas"].values() for p in m["programas"]]
+        servicios.sort(key=lambda x: ({"error": 0, "cambios": 1}.get(x["p"]["estado"], 2), x["p"]["svc"]))
+        return render_template("inicio.html", arbol=a, avisos=avisos_rapidos(a), ESTADOS=INF.ESTADOS,
+                               n_maquinas=len(a["maquinas"]), n_servicios=len(servicios), n_secretos=len(lista),
+                               n_claves=sum(1 for x in lista if x["tipo"] in VW.TIPOS_CLAVE),
+                               mapa=VW.diagrama(s, a, mini=True) if s else None, s=s, servicios=servicios[:6])
+
+    @app.get("/infraestructura")
+    def infraestructura():
+        """0.4.15: nodo → máquina → programas. 0.8: con el árbol a la izquierda (prototipo «Bóveda 4»)."""
+        a = arbol()
+        return render_template("infraestructura.html", arbol=a, avisos=avisos_rapidos(a), ESTADOS=INF.ESTADOS)
 
     @app.get("/maquinas/<destino>")
     def maquina(destino):
@@ -1557,13 +1608,29 @@ def _registrar(app: Flask) -> None:
 
     @app.get("/programas")
     def lista_programas():
+        """0.8: «Servicios», en tarjetas o en lista, con los filtros del prototipo (todos, con error, sin comprobar)."""
+        a = arbol()
+        estado_de = {p["svc"]: (p["estado"], m) for m in a["maquinas"].values() for p in m["programas"]}
         progs = []
         for svc, d in despliegues().items():
             tpl = motor().plantilla(svc)
+            estado, m = estado_de.get(svc, ("sin_ensayar", None))
             progs.append({"servicio": svc, **d, "tiene_plantilla": tpl is not None,
                           "variables": len(MT.variables_plantilla(tpl or "")),
-                          "agentes": d.get("mundo") == "desarrollo"})
-        return render_template("programas.html", programas=progs)
+                          "agentes": d.get("mundo") == "desarrollo", "estado": estado,
+                          "maquina": m["texto"] if m else str(d.get("ct")),
+                          "secretos": len(next((p["secretos"] for p in (m or {}).get("programas", [])
+                                                if p["svc"] == svc), []))})
+        progs.sort(key=lambda p: p["servicio"])
+        cuentas = {"todos": len(progs), "error": sum(p["estado"] == "error" for p in progs),
+                   "cambios": sum(p["estado"] == "cambios" for p in progs),
+                   "sin_ensayar": sum(p["estado"] == "sin_ensayar" for p in progs)}
+        filtro = request.args.get("estado", "")
+        filtro = filtro if filtro in ("error", "cambios", "sin_ensayar") else ""
+        vista = "lista" if request.args.get("vista") == "lista" else "tarjetas"
+        return render_template("programas.html", programas=[p for p in progs if not filtro or p["estado"] == filtro],
+                               cuentas=cuentas, filtro=filtro, vista=vista, ESTADOS=INF.ESTADOS,
+                               n_maquinas=len({str(p["ct"]) for p in progs}))
 
     @app.get("/programas/<svc>")
     def ver_programa(svc):
@@ -1856,7 +1923,7 @@ def _registrar(app: Flask) -> None:
             S.borrar(valor)
         auditar("asignar", servicio=svc, variable=var, secreto=nombre, nuevo=nuevo)
         return render_template("resultado.html", titulo=f"{svc}: {var} → {nombre}", ok=True, avisos=avisos,
-                               texto="Plantilla y mapa actualizados. Ahora: «Ensayar entrega» y después «Entregar».",
+                               texto="Plantilla y mapa actualizados. Ahora: «Simular cambios» y después «Aplicar cambios».",
                                entregar_ct=d["ct"], volver=url_for("ver_programa", svc=svc))
 
     @app.post("/entregar/ensayo")
@@ -2028,7 +2095,7 @@ def _registrar(app: Flask) -> None:
                 S.borrar(v)
         auditar("programa-nuevo", servicio=svc, ct=ct, variables=len(todas), secretos=len(filas), mundo=mundo)
         aviso = (f"Programa {svc} creado con {len(filas)} secreto(s). Nada ha llegado aún al CT {ct}: esto es lo "
-                 "que se escribiría. Si está bien, pulsa «Entregar».")
+                 "que se escribiría. Si está bien, pulsa «Aplicar cambios».")
         if avisos:
             aviso += " " + " ".join(avisos)
         motivo = solo_lectura_motivo()

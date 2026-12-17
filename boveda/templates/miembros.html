@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import icono %}
+{% block titulo %}Miembros{% endblock %}
+{% block contenido %}
+<h1>Miembros</h1>
+<p class="suave">Quién puede entrar en la web. La bóveda no tiene roles: quien entra y además desbloquea con la frase puede hacerlo todo. Los agentes no entran aquí: van con su token y solo proponen.</p>
+<section class="caja">
+  <h2>Personas</h2>
+  {% if modo == "clave" %}
+    {% if usuarios %}<ul class="filas">{% for u in usuarios %}
+      <li><span class="fila">{{ icono("personas") }}<span class="crece"><strong>{{ u.nombre }}</strong>{% if u.yo %} <span class="suave">(tú)</span>{% endif %}<small>{{ "contraseña" if u.contrasena else "sin contraseña (pendiente del enlace)" }} · {{ u.passkeys }} passkey{{ "" if u.passkeys == 1 else "s" }} · {{ u.sesiones }} sesión{{ "" if u.sesiones == 1 else "es" }} abierta{{ "" if u.sesiones == 1 else "s" }}</small></span>
+        {% if u.yo %}<a class="boton secundario" href="{{ url_for('acceso.cuenta') }}">Mi acceso</a>{% endif %}</span></li>
+    {% endfor %}</ul>{% else %}<p class="vacio">Nadie todavía.</p>{% endif %}
+    <p class="suave">Para añadir a alguien: <code>boveda-ayudante acceso enlace NOMBRE</code> en la consola de la bóveda (<code>boveda acceso enlace NOMBRE</code> en modo personal) imprime un enlace de un solo uso.</p>
+  {% else %}
+    <p>Entra quien Tailscale deja pasar con su login:</p>
+    {% if logins %}<ul class="filas">{% for l in logins %}<li><span class="fila">{{ icono("personas") }}<span class="crece"><strong>{{ l }}</strong></span></span></li>{% endfor %}</ul>
+    {% else %}<p class="suave">Sin lista: modo taller o demo.</p>{% endif %}
+  {% endif %}
+</section>
+<section class="caja">
+  <h2>Agentes</h2>
+  <p>{{ tokens }} token(s) de agente activo(s). <a href="{{ url_for('agentes_web.agentes_lista') }}">Tokens de agente</a></p>
+</section>
+{% endblock %}
