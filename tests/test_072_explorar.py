@@ -103,7 +103,7 @@ def test_servicios_no_lleva_argumentos(maquina):
 
 
 def test_la_version_del_receptor_es_la_de_hoy():
-    assert of.VERSION_RECEPTOR == "0.7.3"      # 0.7.3: autorizar y autorizadas (claves SSH en authorized_keys)
+    assert of.VERSION_RECEPTOR == "0.7.4"      # 0.7.4: dar_acceso (0.7.3: autorizar, autorizadas y entrada)
 
 
 # ── el transporte ───────────────────────────────────────────────────────────────────────────────────

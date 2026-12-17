@@ -377,5 +377,7 @@ def test_fallo_en_el_firmante_no_deja_limites_ni_orden_a_medias(raiz, claves, mo
 
 def test_sin_fallo_la_instalacion_escribe_todo(raiz, claves):
     cambios = _instalar(raiz, claves)
-    assert cambios == ["orden_forzada.py", "firmante", "límites", "configuración inicial (serie 0)", "authorized_keys"]
+    # 0.7.4: también el instalador, junto al receptor (lo usa «Darle acceso directo»).
+    assert cambios == ["orden_forzada.py", "instalar_nodo.py", "firmante", "límites", "configuración inicial (serie 0)",
+                       "authorized_keys"]
     assert IN.LINEA_AK.search(_ak(raiz).read_text())

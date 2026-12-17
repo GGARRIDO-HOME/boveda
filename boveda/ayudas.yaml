@@ -634,6 +634,12 @@ destinos.clave_entrada:
   dudas: "Un nodo de Proxmox recibe la nueva desde su Shell: vuelve a pegar la orden de «Nodos» y después la de retirar la vieja que sale aquí."
   cuidado: "Un destino que no contesta deja la rotación a medias: pulsa «Seguir» cuando vuelva."
 
+maquina.acceso_directo:
+  titulo: "Darle acceso directo"
+  que: "El nodo instala en el CT el receptor, con las mismas carpetas, el mismo firmante y la misma IP de origen que el nodo ya permite, y la bóveda lo da de alta como destino con la clave de servidor que el nodo le pasa."
+  dudas: "El mapa sigue llegando al CT por el nodo. Cuando lo saques de él, cambia «ct: número» por «ct: nombre»."
+  cuidado: "En una VM no se puede: dala de alta con la línea de «Destinos»."
+
 destinos.migrar:
   titulo: "Las máquinas por migrar"
   que: "Máquinas declaradas a mano en boveda.yaml, a las que la bóveda entra con el ssh del sistema. Darlas de alta aquí con el mismo nombre las pasa a la clave de la bóveda sin cambiar el mapa."

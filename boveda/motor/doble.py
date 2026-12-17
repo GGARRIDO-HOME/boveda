@@ -564,6 +564,17 @@ class MotorDoble(Motor):
             return Resultado(0, f"el nodo {nodo} contesta por su orden forzada")
         return Resultado(0, f"el nodo {nodo} aceptó la configuración (serie 1 huella 0123456789abcdef)")
 
+    # 0.7.4: «Darle acceso directo»; `clave_servidor_guest` la cambian las pruebas.
+    clave_servidor_guest = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJvdmVkYS1kb2JsZS1jbGF2ZS1kZS1zZXJ2aWRvciEh"
+
+    def dar_acceso(self, nodo, guest, nombre):
+        self._exigir_anclado()
+        self._anotar("dar_acceso", nodo, guest, nombre)
+        f = self._fallo("dar_acceso")
+        if f:
+            return f
+        return Resultado(0, json.dumps({"receptor": "0.7.4", "clave_servidor": self.clave_servidor_guest}))
+
     # 0.7.3: la rotación de la clave de entrada, sin red: la fase avanza con cada acción; `sitios_clave` lo cambian las
     # pruebas (un sitio con estado «error» deja la fase donde está).
     fase_clave = "ninguna"

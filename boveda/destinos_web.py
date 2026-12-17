@@ -15,6 +15,8 @@ vez, durante 15 minutos, y el programa no lleva ningún secreto.
 Las máquinas de la 0.4 (`topologia.maquinas` de boveda.yaml, que van por el ssh del sistema) salen en «Por migrar»:
 darlas de alta aquí con el MISMO nombre las pasa a la clave de la bóveda sin tocar el mapa.
 """
+import re
+
 from flask import Blueprint, Response, g, render_template, request
 
 from . import app as A
@@ -329,6 +331,48 @@ def quitar(nombre):
 
 
 DS_LIBRE = "boveda-libre"                 # instalar_nodo.COMENTARIO_LIBRE
+
+
+# ── 0.7.4: «Darle acceso directo» a un CT por su nodo ────────────────────────────────────────────────
+
+@bp.post("/destinos/acceso-directo")
+@A.requiere_desbloqueo
+@A.escritura()
+def acceso_directo():
+    """El nodo instala en su CT el receptor de una máquina (con lo que el nodo ya permite) y devuelve la clave de
+    servidor del CT; aquí se da de alta como destino restringido con esa clave, sin preguntar a la red cuál es."""
+    import json
+    guest = request.form.get("guest", "")
+    m = A.arbol()["maquinas"].get(guest) if re.fullmatch(r"[1-9][0-9]{0,8}", guest) else None
+    if m is None or m.get("tipo") != "CT" or not m.get("nodo"):
+        return _pagina(400, aviso="Eso no es un CT de un nodo conectado.")
+    try:
+        nombre = DS.validar_nombre(request.form.get("nombre", ""))
+        host = DS.validar_host(request.form.get("host", ""))
+        puerto = DS.validar_puerto(request.form.get("puerto", "22"))
+        if nombre in DS.ocupados(_estado()) or nombre in DS.cargar(_estado()):
+            raise DS.ErrorDestinos(f"{nombre} ya es un nodo o un destino de esta bóveda")
+    except DS.ErrorDestinos as e:
+        return _pagina(400, aviso=str(e))
+    r = A.motor().dar_acceso(m["nodo"], guest, nombre)
+    A.auditar("acceso-directo", ct=guest, nodo=m["nodo"], destino=nombre, resultado="ok" if r.ok else "fallo")
+    if not r.ok:
+        return _pagina(502, resultado=(nombre, False, r.texto))
+    try:
+        tipo, blob = json.loads(r.texto.strip().splitlines()[-1])["clave_servidor"].split()
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return _pagina(502, aviso="El motor no devolvió la clave de servidor del CT: no se da de alta.")
+    try:
+        DS.guardar(_estado(), nombre, host=host, puerto=puerto, usuario="root", modo="restringido", tipo=tipo,
+                   blob=blob)
+    except DS.ErrorDestinos as e:
+        return _pagina(400, aviso=str(e))
+    A.auditar("destino-alta", destino=nombre, host=host, huella=NC.huella(blob), modo="restringido",
+              reconectado="no")
+    ok, texto = _comprobar_y_configurar(nombre, "restringido")
+    texto += (f" El mapa sigue llegando al CT {guest} por su nodo; cuando lo saques de él, cambia «ct: {guest}» por "
+              f"«ct: {nombre}».")
+    return _pagina(200 if ok else 502, resultado=(nombre, ok, texto))
 
 
 # ── 0.7.3: rotar la clave de entrada (motor/clave_entrada.py) ────────────────────────────────────────

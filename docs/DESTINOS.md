@@ -1,4 +1,4 @@
-# Destinos (0.7.1 a 0.7.3): cualquier máquina Linux por SSH, con la clave de la bóveda
+# Destinos (0.7.1 a 0.7.4): cualquier máquina Linux por SSH, con la clave de la bóveda
 
 Un destino es una máquina a la que la bóveda entra por SSH **con su propia clave** (`.ssh/id_ed25519_nodos` del
 estado) para escribir los ficheros de los servicios: un VPS, un servidor, una VM con `sshd`. No hace falta Proxmox
@@ -115,6 +115,17 @@ ya esté sin esa marca no se convierte.
 **Buscar copias** no encuentra una clave privada SSH copiada a mano: compara valores de una línea, y la clave son
 varias. **Rotar** una clave SSH no deja a nadie fuera: se añade la pública nueva a cada `authorized_keys`, se entregan las
 privadas, se reinicia, se quita la vieja y se verifica. La pública nueva se apunta en el mapa.
+
+## Darle acceso directo a un CT (0.7.4)
+
+En la página de un CT de un nodo conectado, **Darle acceso directo** lo convierte en destino sin pegar nada en él: el
+nodo le instala el receptor (por `pct exec`), con las carpetas, el firmante y la IP de origen que el nodo ya permite, y
+devuelve su clave de servidor, que la bóveda guarda sin preguntar a la red. Pide el nombre del destino y la dirección
+del CT vista desde la bóveda; después comprueba y manda la configuración.
+
+Necesita que el CT tenga `sshd`, `python3` y `tar`, y que el nodo esté al día (la orden de «Nodos» de la 0.7.4 deja el
+instalador junto al receptor). En una VM no se puede: dala de alta con la línea. El mapa sigue llegando al CT por su
+nodo; cuando lo saques del nodo, cambia `ct: 151` por `ct: NOMBRE`.
 
 ## La clave de entrada de la bóveda (0.7.3)
 

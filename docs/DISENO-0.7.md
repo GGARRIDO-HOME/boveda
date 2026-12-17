@@ -278,3 +278,15 @@ Al hacer la 0.7.3:
   abre esa vía: sigue siendo la consola (orden de «Nodos» y `--retirar-clave-ssh`).
 - **WireGuard**: `PrivateKey` del único `[Interface]` y `PublicKey` del `[Peer]` marcado con `# boveda: X`; sin marca o
   con dos bloques, no se adivina. **Wi-Fi**: alfabeto `wifi` (sin 0, O, 1, l, I), hasta 63.
+
+Al hacer la 0.7.4:
+
+- **«Darle acceso directo» no amplía nada**: la operación `dar_acceso` del nodo instala en el CT las raíces de los CT
+  de sus límites, su firmante y el `from=` de su propia línea de la bóveda. La bóveda ya podía tocar eso por el nodo;
+  ahora llega también por SSH. La clave de servidor del CT llega por el nodo (sin primera conexión a ciegas).
+- **La misma clave de entrada**, no una por guest como decía el diseño: una sola que rotar (0.7.3) y el mismo
+  `from=`. Una por guest no restringe más (el `from=` es el mismo) y multiplica lo que hay que rotar.
+- **Solo CT.** En una VM habría que llevar los ficheros por `qm guest exec`; para eso está la línea del alta.
+- **El mapa no se reescribe solo**: `ct: 151` sigue yendo por el nodo, que es lo que hay que hacer mientras el CT
+  esté en él. Lo dice la página al terminar.
+- **La imagen Docker queda para el final**, tras la 0.8, como se acordó.

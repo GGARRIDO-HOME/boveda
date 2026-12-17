@@ -83,4 +83,21 @@
 {% endfor %}
 </tbody></table></div>{% endif %}
 {% if m.cuando %}<p class="suave">Último ensayo: {{ m.cuando|fecha }}.</p>{% endif %}
+
+{% if m.tipo == "CT" and m.nodo and desbloqueada and m.alcanzable is not false %}
+<h2 id="acceso-directo">Darle acceso directo{{ ayuda("maquina.acceso_directo") }}</h2>
+<p class="suave">Para un CT que vas a sacar del nodo: el nodo le instala el receptor y la bóveda entra en él por SSH,
+como en un destino. Necesita <code>sshd</code> y <code>python3</code> en el CT, y que la bóveda llegue a él por red.</p>
+<form method="post" action="{{ url_for('destinos_web.acceso_directo') }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="guest" value="{{ m.clave }}">
+  <label for="acceso-nombre">Nombre del destino</label>
+  <input id="acceso-nombre" type="text" name="nombre" required pattern="[a-z][a-z0-9\-]{0,62}" placeholder="p. ej. web-ct{{ m.clave }}">
+  <label for="acceso-host">Dirección del CT vista desde la bóveda</label>
+  <input id="acceso-host" type="text" name="host" required>
+  <label for="acceso-puerto">Puerto SSH</label>
+  <input id="acceso-puerto" type="number" name="puerto" value="22" min="1" max="65535">
+  <button type="submit" class="secundario">Darle acceso directo</button>
+</form>
+{% endif %}
 {% endblock %}

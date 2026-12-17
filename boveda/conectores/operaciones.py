@@ -406,6 +406,29 @@ class Operaciones:
         salida = self._correr(lugar, "entrada", [accion], crudo, TOPE_SALIDA_TEXTO)
         return claves_de_entrada_ok(salida, accion, crudo.strip().decode())
 
+    def dar_acceso(self, lugar: Lugar, nombre: str, linea: str) -> dict:
+        """0.7.4: «Darle acceso directo»: el nodo instala en su CT `lugar.objetivo` el receptor de una máquina llamada
+        `nombre`, con la clave pública `linea`. -> {"receptor", "clave_servidor"} (la clave de servidor del CT, que
+        llega por el nodo: no hace falta fiarse de la primera conexión)."""
+        if lugar.objetivo in (CERROJO_NODO, of.OBJETIVO_LOCAL):
+            raise OrdenRechazada("dar acceso directo es a un CT de un nodo")
+        _validar("objetivo", lugar.objetivo)
+        _validar("destino", nombre)
+        crudo = " ".join((linea or "").split()[:2]).encode("ascii", errors="replace")
+        if not of.linea_autorizable(crudo):
+            raise OrdenRechazada("eso no es una clave pública «tipo blob»")
+        salida = self._correr(lugar, "dar_acceso", [nombre], crudo + b"\n", TOPE_SALIDA_TEXTO)
+        try:
+            d = json.loads(salida.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ComprobacionFallida("dar_acceso: respuesta que no es JSON")
+        clave = d.get("clave_servidor") if isinstance(d, dict) else None
+        if not isinstance(clave, str) or not clave.startswith("ssh-ed25519 ") \
+                or not of.linea_autorizable(clave.encode()) \
+                or not isinstance(d.get("receptor"), str) or not re.fullmatch(r"[0-9.]{1,20}", d["receptor"]):
+            raise ComprobacionFallida("dar_acceso: respuesta sin una clave de servidor válida")
+        return {"receptor": d["receptor"], "clave_servidor": clave}
+
     def postfix_recargar(self, lugar: Lugar, mapa: str) -> None:
         if lugar.objetivo != CERROJO_NODO:
             raise OrdenRechazada("postfix_recargar va al nodo")

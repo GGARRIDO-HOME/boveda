@@ -469,11 +469,12 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
     nueva_ak = _cambios_authorized_keys(ruta_ak, ip, tipo_clave, blob_clave)
 
     # 2. Escritura, con deshacer: si una falla (N7: pmxcfs sin quórum), no queda nada a medias. Cada paso es idempotente.
-    with open(of.__file__, "rb") as f:
-        codigo = f.read()
     tx = _Cambios()
-    if tx.escribir(en("usr/local/lib/boveda", "orden_forzada.py"), codigo, 0o644):
-        cambios.append("orden_forzada.py")
+    # 0.7.4: el instalador también se queda en el nodo: «Darle acceso directo» lo lleva desde aquí a un CT.
+    for nombre_f, origen in (("orden_forzada.py", of.__file__), ("instalar_nodo.py", os.path.abspath(__file__))):
+        with open(origen, "rb") as f:
+            if tx.escribir(en("usr/local/lib/boveda", nombre_f), f.read(), 0o644):
+                cambios.append(nombre_f)
     if firmante_nuevo is not None and tx.escribir(ruta_firmante, firmante_nuevo, 0o644):
         cambios.append("firmante")
         if registrar is not None:

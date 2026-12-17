@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.7.4
+Seguridad: no
+
+Última parte de la 0.7 (`docs/DISENO-0.7.md`), sin la imagen Docker (queda para después de la 0.8).
+
+- **Darle acceso directo a un CT**, en su página: el nodo le instala el receptor de una máquina con lo que ya permite
+  (carpetas, firmante, IP de origen) y la bóveda lo da de alta en «Destinos» con la clave de servidor que llega por el
+  nodo. Operación nueva `dar_acceso` del receptor (0.7.4); `python -m boveda.motor.nodos acceso NODO CT NOMBRE`.
+- La instalación de un nodo deja también `instalar_nodo.py` junto al receptor (lo necesita `dar_acceso`): vuelve a
+  pegar la orden de «Nodos» para tenerlo.
+
 ## 0.7.3
 Seguridad: no
 

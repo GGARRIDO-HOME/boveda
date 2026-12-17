@@ -124,7 +124,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.7.3"
+VERSION_RECEPTOR = "0.7.4"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -367,6 +367,7 @@ VALIDOS = {
     "comentario": COMENTARIO_AUT.fullmatch,
     "accion": ACCION_AUT.fullmatch,
     "accion_entrada": ACCION_ENTRADA.fullmatch,
+    "destino": lambda v: bool(NODO.fullmatch(v)) and v not in ("local", "nodo"),
 }
 
 # operación -> (tipos de argumento, ¿lleva contenido por stdin?)
@@ -406,6 +407,9 @@ OPERACIONES = {
     # 0.7.3: rotar la clave con la que la bóveda entra en una máquina (solo `local`, en modo máquina): leer las suyas,
     # añadir otra con las MISMAS opciones (`command=`, `restrict`, `from=`) o dejar solo una. La clave, por stdin.
     "entrada": (("objetivo", "accion_entrada"), True),
+    # 0.7.4: «Darle acceso directo»: instala en un CT de este nodo el receptor de una máquina, con las raíces de los CT
+    # de estos límites, el mismo firmante y el mismo `from=`, y la clave de stdin. El CT pasa a ser un destino.
+    "dar_acceso": (("objetivo", "destino"), True),
     "cerrojo_tomar": (("objetivo", "quien"), False),
     "cerrojo_leer": (("objetivo",), False),
     "cerrojo_soltar": (("objetivo", "quien"), False),
@@ -1622,6 +1626,105 @@ def claves_de_entrada(accion: str, entrada, ruta_config: str) -> bytes:
         os.close(fd)
 
 
+# ── 0.7.4: darle acceso directo a un CT ─────────────────────────────────────────────────────────────
+
+# Corre en el CT (`pct exec`). Por stdin, un tar con orden_forzada.py, instalar_nodo.py, clave.pub y firmante.pub.
+# $1 nombre del destino, $2 IP de la bóveda (`from=`), $3 raíces separadas por comas. Instala como `--maquina` y
+# devuelve «CLAVE tipo blob» (la clave de servidor ed25519 del CT). 20 sin python3 · 21 sin sshd · 22 sin tar ·
+# 23 sin clave de servidor ed25519 · 4 la instalación falló («ERROR …», la primera línea de instalar_nodo).
+GUION_DAR_ACCESO = r'''
+set -u
+command -v python3 >/dev/null 2>&1 || exit 20
+{ command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; } || exit 21
+command -v tar >/dev/null 2>&1 || exit 22
+d=$(mktemp -d) || exit 4
+trap 'rm -rf "$d"' EXIT
+tar -xf - -C "$d" || exit 4
+if ! python3 -I "$d/instalar_nodo.py" --maquina "$1" --clave-pub "$d/clave.pub" --firmante-pub "$d/firmante.pub" \
+     --ip-boveda "$2" --raices "$3" > "$d/salida" 2>&1; then
+  printf 'ERROR '; grep -m 1 'instalar_nodo' "$d/salida" | head -c 300; echo; exit 4
+fi
+k=/etc/ssh/ssh_host_ed25519_key.pub
+[ -f "$k" ] || exit 23
+printf 'CLAVE '; head -c 1000 "$k" | head -n 1
+'''
+FALTA_EN_EL_CT = {20: "el CT no tiene python3", 21: "el CT no tiene servidor SSH (sshd)", 22: "el CT no tiene tar",
+                  23: "el CT no tiene clave de servidor ed25519 (/etc/ssh/ssh_host_ed25519_key.pub)"}
+
+
+def _tar(ficheros: dict) -> bytes:
+    import io
+    import tarfile
+    salida = io.BytesIO()
+    with tarfile.open(fileobj=salida, mode="w", format=tarfile.USTAR_FORMAT) as t:
+        for nombre, datos in ficheros.items():
+            info = tarfile.TarInfo(nombre)
+            info.size, info.mode, info.mtime = len(datos), 0o644, 0
+            t.addfile(info, io.BytesIO(datos))
+    return salida.getvalue()
+
+
+def _desde_de_la_boveda(ruta_config: str) -> str:
+    """El `from=` de la línea con la que la bóveda entra en ESTE nodo: el CT la tendrá igual (no se amplía nada)."""
+    ruta = _ruta_entrada(ruta_config)
+    try:
+        with open(ruta, "rb") as f:                   # en Proxmox es un enlace a /etc/pve/priv: solo se lee
+            crudo = f.read(TOPE_ENTRADA + 1)
+    except OSError:
+        raise Parada(NO_EXISTE, "no puedo leer authorized_keys de root de este nodo")
+    patron = _linea_de_entrada(ruta_config)
+    for l in crudo.decode("utf-8", "replace").splitlines():
+        m = patron.fullmatch(l)
+        if m:
+            return m.group(1)
+    raise Parada(NO_EXISTE, "este nodo no tiene la línea de la bóveda en authorized_keys de root")
+
+
+def dar_acceso(cfg, limites, ct: str, nombre: str, entrada, ruta_config: str) -> bytes:
+    """`dar_acceso CT NOMBRE`: el receptor de una máquina en un CT de este nodo, con lo que este nodo ya permite (las
+    raíces de sus CT, su firmante y el `from=` de la bóveda) y la clave pública de stdin. -> JSON con la versión del
+    receptor y la clave de servidor del CT (así la bóveda no tiene que fiarse de la primera conexión)."""
+    if tipo_de_guest(limites, ct) != "ct":
+        raise Parada(RECHAZO, "en una VM no se da acceso directo desde el nodo: dala de alta con la línea de «Destinos»")
+    if not linea_autorizable(entrada):
+        raise Parada(RECHAZO, "eso no es una clave pública «tipo blob» sin opciones")
+    raices = limites.get("raices") or []
+    if not raices or not all(raiz_valida_maquina(r) for r in raices):
+        raise Parada(RECHAZO, "las raíces de los CT de este nodo no valen para una máquina")
+    base = os.path.dirname(os.path.abspath(__file__))
+    ficheros = {}
+    for n in ("orden_forzada.py", "instalar_nodo.py"):
+        try:
+            ficheros[n] = _leer_seguro(os.path.join(base, n), n)
+        except ConfiguracionNoValida:
+            raise Parada(NO_EXISTE, "este nodo no tiene el instalador junto al receptor: vuelve a pegar en su Shell "
+                                    "la orden de «Nodos» para ponerlo al día")
+    try:
+        firmante = _leer_seguro(os.path.join(os.path.dirname(os.path.abspath(ruta_config)), FIRMANTE_NOMBRE),
+                                "el firmante", tope=64 << 10).decode("ascii").split("\n")[0].split()
+    except (ConfiguracionNoValida, UnicodeDecodeError):
+        raise Parada(NO_EXISTE, "este nodo no tiene firmante: no aceptaría la configuración del CT")
+    if len(firmante) != 3 or not linea_autorizable(f"{firmante[1]} {firmante[2]}".encode()):
+        raise Parada(CONFIG_MALA, "el firmante de este nodo no tiene la forma esperada")
+    ficheros["firmante.pub"] = f"{firmante[1]} {firmante[2]} firmante\n".encode()
+    ficheros["clave.pub"] = entrada.rstrip(b"\n") + b" boveda\n"
+    desde = _desde_de_la_boveda(ruta_config)
+    rc, salida = _correr(cfg, ct, GUION_DAR_ACCESO, [nombre, desde, ",".join(raices)], _tar(ficheros),
+                         TOPE_SALIDA_TEXTO, None, "ct")
+    texto = salida.decode("utf-8", "replace")
+    if rc in FALTA_EN_EL_CT:
+        raise Parada(NO_EXISTE, FALTA_EN_EL_CT[rc])
+    if rc != 0:
+        error = next((l[6:] for l in texto.splitlines() if l.startswith("ERROR ")), "")
+        error = re.sub(r"[^\w\s¿?¡!.,:;()«»/+=-]", "", error)[:200]
+        raise Parada(FALLO, f"la instalación en el CT falló: {error or f'código {rc}'}")
+    clave = next((l[6:].split()[:2] for l in texto.splitlines() if l.startswith("CLAVE ")), [])
+    if len(clave) != 2 or clave[0] != "ssh-ed25519" or not linea_autorizable(" ".join(clave).encode()):
+        raise Parada(COMPROBACION, "el CT no devolvió una clave de servidor ed25519 válida")
+    return (json.dumps({"receptor": VERSION_RECEPTOR, "clave_servidor": " ".join(clave)}, sort_keys=True)
+            + "\n").encode()
+
+
 def lineas_autorizadas(salida: bytes, contenido=None) -> bytes:
     """Las líneas de la bóveda que devolvió el guion, comprobadas; con `contenido` (autorizar), la clave tiene que
     estar entre ellas."""
@@ -1969,6 +2072,10 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
         comprobar_fichero_nodo(args[1], limites["raices"], maquina=True)
     if op == "vivo":
         return hacer_vivo(cfg, args[0], entrada, tipo)
+    if op == "dar_acceso":
+        if maquina:
+            raise Parada(RECHAZO, "dar acceso directo es cosa de un nodo de Proxmox")
+        return dar_acceso(cfg, limites, args[0], args[1], entrada, ruta_config)
     if op == "entrada":
         if not maquina or args[0] != OBJETIVO_LOCAL:
             raise Parada(RECHAZO, "la clave de entrada de un nodo de Proxmox se cambia desde su consola")

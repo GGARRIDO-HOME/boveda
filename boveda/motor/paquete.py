@@ -899,6 +899,14 @@ class MotorPaquete(Motor):
         return self._correr(self._mod(M_NODOS, accion, nodo, *extra), clave=clave if accion == "configurar" else None,
                             tiempo=600 if accion == "explorar" else 300 if accion in ("inventario", "buscar") else 120)
 
+    def dar_acceso(self, nodo: str, guest: str, nombre: str) -> Resultado:
+        """0.7.4: «Darle acceso directo» a un CT por su nodo (motor/nodos.py acceso)."""
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", nodo or "") \
+                or not re.fullmatch(r"[1-9][0-9]{0,8}", str(guest or "")) \
+                or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", nombre or "") or nombre in ("local", "nodo"):
+            raise ErrorMotor("petición de acceso directo no válida")
+        return self._correr(self._mod(M_NODOS, "acceso", nodo, str(guest), nombre), tiempo=300)
+
     def clave_entrada(self, accion: str) -> Resultado:
         """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta."""
         if accion not in ("estado", "empezar", "seguir", "cancelar"):

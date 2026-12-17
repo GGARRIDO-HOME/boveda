@@ -167,6 +167,11 @@ class Motor(abc.ABC):
     # nodo; necesita la clave). El nodo tiene que estar conectado (boveda/nodos_conexion.py).
 
     @abc.abstractmethod
+    def dar_acceso(self, nodo: str, guest: str, nombre: str) -> Resultado: ...
+    # 0.7.4, «Darle acceso directo»: el nodo instala en su CT `guest` el receptor de la máquina `nombre`. JSON en
+    # `texto` (receptor, clave_servidor); la web lo da de alta en «Destinos».
+
+    @abc.abstractmethod
     def clave_entrada(self, accion: str) -> Resultado: ...
     # 0.7.3, página «Destinos»: rotar la clave con la que la bóveda entra en nodos y destinos
     # (motor/clave_entrada.py). `estado` (solo lectura) | `empezar` | `seguir` | `cancelar` (con el escritor). JSON en
