@@ -295,6 +295,10 @@ class MotorPaquete(Motor):
         # 0.5: los nodos conectados desde la web (página «Nodos»). Con ellos, el motor llega a los CT por la orden
         # forzada de cada nodo y les manda la configuración firmada (boveda/conectores/elegir.py).
         env["BOVEDA_NODOS_CONECTADOS"] = str(self.cfg.estado / "nodos-conectados.json")
+        # 0.8.6: los hooks de ops/hooks y los guiones de ops/ del repo de datos llaman al motor por
+        # ops/lib/envoltorio.py, que busca un motor instalado aparte en $HOME (el de antes de la bóveda). El motor es
+        # este: se lo damos. Sin esto, «Publicar» se paraba en el pre-commit («el motor no está instalado»).
+        env["BOVEDA_PYTHON"] = self.python
         if clave:
             env["SOPS_AGE_KEY"] = clave
         if clave and firmar_nodos:
@@ -1016,11 +1020,21 @@ class MotorPaquete(Motor):
         if not r.ok:
             return r
         # Sin --no-verify: el pre-commit y el commit-msg se ejecutan, los de ops/hooks (vigilados).
-        r = self._correr(["git", *self._git_cfg(), "commit", "-m", mensaje, "--", *ficheros], tiempo=300)
+        r = self._correr(["git", *self._git_cfg(), *self._autor(), "commit", "-m", mensaje, "--", *ficheros],
+                         tiempo=300)
         if r.ok and PR.es_propio(self.cfg.diario, self.raiz):
             # Un commit de la bóveda en su repo: su HEAD queda en el diario para que no se rechace después.
             PR.registrar_head(self.cfg.diario, self.raiz, self._git("rev-parse", "HEAD").stdout.strip(), por="web")
         return r
+
+    def _autor(self) -> list:
+        """0.8.6: un repo de datos traído de fuera (un clon) puede no tener autor, y el usuario del servicio no tiene
+        configuración global: git se niega a hacer el commit (pasó en producción con «Publicar»). Entonces firma como
+        la bóveda, igual que en los repos que crea (nuevo.IDENTIDAD_GIT). Si el repo tiene autor, se respeta."""
+        nombre = self._git("config", "user.name").stdout.strip()
+        correo = self._git("config", "user.email").stdout.strip()
+        return [] if nombre and correo else ["-c", f"user.name={nombre or 'boveda'}",
+                                             "-c", f"user.email={correo or 'boveda@localhost'}"]
 
     def subir(self) -> Resultado:
         self._exigir_escritor()

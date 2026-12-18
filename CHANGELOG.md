@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.8.6
+Seguridad: no
+
+- **«Publicar» en un repo de datos sin autor.** Un repo traído de fuera (un clon) puede no tener `user.name`, y el
+  usuario del servicio no tiene configuración global: git se negaba a guardar («Author identity unknown»). Pasó
+  en producción con el primer «Publicar». Ahora la bóveda firma como `boveda`, igual que en los repos que crea; si
+  el repo ya tiene autor, se respeta.
+- **Los hooks del repo de datos usan el motor de la bóveda.** El pre-commit de homelab-ops comprueba huellas y
+  colados llamando al motor por `ops/lib/envoltorio.py`, que buscaba un motor instalado aparte en `$HOME` (el de
+  antes de la bóveda) y abortaba el commit. La bóveda le pasa ahora su propio intérprete (`BOVEDA_PYTHON`).
+
 ## 0.8.5
 Seguridad: no
 
