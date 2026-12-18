@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}Revelar {{ ruta }}{% endblock %}
+{% block contenido %}
+<h1>Revelar <code>{{ ruta }}</code></h1>
+<p>Se enseña el fichero entero, una vez, y queda anotado en la auditoría (quién, cuándo y cuál; nunca el contenido).</p>
+<form method="post" action="{{ url_for('revelar_entorno_post') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="ruta" value="{{ ruta }}">
+  <label for="frase">Tu frase otra vez</label>
+  <input id="frase" type="password" name="frase" autocomplete="current-password" required>
+  <button type="submit" class="peligro">Revelar</button>
+</form>
+<p><a href="{{ url_for('entornos') }}">Volver a Ficheros enteros</a></p>
+{% endblock %}

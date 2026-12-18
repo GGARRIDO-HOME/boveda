@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.8.4
+Seguridad: no
+
+- **Ficheros enteros** (Configuración → Ficheros enteros, `/entornos`): los `.env` de una máquina de desarrollo que
+  el repo de datos guarda enteros en `vault/sops/entornos-locales.sops.yaml`. La lista sale sin descifrar (en un
+  YAML de SOPS las rutas van en claro), y cada fichero se revela como un secreto: pidiendo la frase otra vez, una
+  vez y anotado en la auditoría sin el contenido. Si el fichero no está cifrado para la bóveda, la página lo dice
+  y da la clave pública que hay que añadir con `sops updatekeys`. La auditoría del 18-12 los encontró guardados
+  pero fuera del alcance de la bóveda.
+
 ## 0.8.3
 Seguridad: no
 

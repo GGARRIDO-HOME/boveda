@@ -145,6 +145,12 @@ class Motor(abc.ABC):
     def revelar(self, nombre: str, seccion: str, clave: str) -> bytearray: ...
 
     @abc.abstractmethod
+    def entornos(self) -> dict | None: ...           # 0.8.4: {"rutas", "destinatarios"} sin descifrar; None si no hay
+
+    @abc.abstractmethod
+    def revelar_entorno(self, ruta: str, clave: str) -> bytearray: ...
+
+    @abc.abstractmethod
     def capturar(self, ct: int, clave: str) -> Resultado: ...
 
     @abc.abstractmethod

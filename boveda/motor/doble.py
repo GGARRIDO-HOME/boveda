@@ -82,6 +82,8 @@ class MotorDoble(Motor):
         self._dentro = False
         self.diario = None          # un Diario real (las pruebas de B4 lo ponen); None: sin diario
         self.entregas = {}          # ruta de entrega -> valor (derivada en pasos)
+        self.ficheros_enteros = None  # 0.8.4: {ruta: contenido} de entornos-locales; None: el repo no lo tiene
+        self.destinatarios_enteros = ["age1destinatariodeprueba"]
 
     # ── utilidades ───────────────────────────────────────────────────────────
     def _anotar(self, metodo, *args):
@@ -464,6 +466,18 @@ class MotorDoble(Motor):
         self.vault[seccion].pop(k, None)
         self._tocar("vault/sops/services.sops.env", nombre)
         return Resultado(0, "")
+
+    def entornos(self):
+        if self.ficheros_enteros is None:
+            return None
+        return {"rutas": sorted(self.ficheros_enteros), "destinatarios": list(self.destinatarios_enteros), "error": ""}
+
+    def revelar_entorno(self, ruta, clave):
+        self._exigir_clave(clave)
+        self._anotar("revelar_entorno", ruta)
+        if ruta not in (self.ficheros_enteros or {}):
+            raise ErrorMotor(f"no se pudo descifrar {ruta}")
+        return bytearray(self.ficheros_enteros[ruta].encode())
 
     def revelar(self, nombre, seccion, clave):
         self._exigir_clave(clave)

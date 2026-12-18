@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}Ficheros enteros{% endblock %}
+{% block contenido %}
+<h1>Ficheros enteros</h1>
+<p class="suave">Los <code>.env</code> de una máquina de desarrollo guardados enteros, cada uno bajo su ruta, en
+<code>vault/sops/entornos-locales.sops.yaml</code>. No tienen destinos: no se entregan ni se rotan desde aquí, son la copia
+por si se pierde la máquina. La lista sale sin descifrar nada.</p>
+{% if e is none %}
+<p class="ok" id="sin-entornos">El repo de datos no tiene ficheros enteros.</p>
+{% elif e.error %}
+<p class="aviso">No se puede leer: {{ e.error }}.</p>
+{% else %}
+{% if not abre %}
+<div class="aviso" id="no-abre"><p><strong>La bóveda no puede abrir este fichero:</strong> no está cifrado para ella. Para
+  que se abra, en una máquina que sí lo abre, añade la clave pública de la bóveda a su regla de <code>.sops.yaml</code> y
+  ejecuta <code>sops updatekeys vault/sops/entornos-locales.sops.yaml</code>. Luego, aquí, «Traer».</p>
+  {% if publicas %}<p>Clave pública de la bóveda: {% for p in publicas %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</div>
+{% endif %}
+<div class="tabla"><table id="tabla-entornos"><caption class="solo-lector">Ficheros guardados enteros</caption>
+  <thead><tr><th scope="col">Fichero</th><th scope="col"><span class="solo-lector">Acción</span></th></tr></thead>
+  <tbody>
+  {% for r in e.rutas %}
+    <tr><td><code>{{ r }}</code></td>
+      <td>{% if abre %}<a class="boton secundario" href="{{ url_for('revelar_entorno', ruta=r) }}">Revelar</a>{% endif %}</td></tr>
+  {% else %}
+    <tr><td colspan="2">Ninguno.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="suave">{{ e.rutas|length }} {{ "fichero" if e.rutas|length == 1 else "ficheros" }}. Cifrado para {{ e.destinatarios|length }} {{ "destinatario" if e.destinatarios|length == 1 else "destinatarios" }}.</p>
+{% endif %}
+{% endblock %}

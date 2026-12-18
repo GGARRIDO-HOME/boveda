@@ -33,7 +33,8 @@
   "vistas_web.miembros": ["vistas_web.miembros", "acceso.cuenta"],
   "vistas_web.configuracion": ["vistas_web.configuracion", "nodos_web.pagina", "destinos_web.pagina",
       "repositorio_web.pagina", "versiones_web.pagina", "agentes_web.agentes_lista", "agentes_web.propuestas_lista",
-      "agentes_web.propuesta_ver", "adoptar_lista", "adoptar", "guardar", "ayuda"],
+      "agentes_web.propuesta_ver", "adoptar_lista", "adoptar", "guardar", "ayuda",
+      "entornos", "revelar_entorno", "revelar_entorno_post"],
 } %}
 {% macro enlace(endpoint, texto, ic, cuenta=0) %}<a class="entrada" href="{{ url_for(endpoint) }}"{% if ep in grupos[endpoint] %} aria-current="page"{% endif %}>{{ icono(ic) }}<span>{{ texto }}</span>{% if cuenta %}<span class="num" aria-label="{{ cuenta }} por revisar">{{ cuenta }}</span>{% endif %}</a>{% endmacro %}
 <aside class="lateral" id="lateral" aria-label="Menú">

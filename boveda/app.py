@@ -358,6 +358,20 @@ def pendiente_guardar() -> dict:
     return {"sin_guardar": sin_guardar, "sin_subir": sin_subir}
 
 
+def _publicas_de(clave: str) -> set:
+    """0.8.4: las claves públicas de una identidad: para saber, sin descifrar, si un fichero cifrado se abre."""
+    import pyrage
+    out = set()
+    for linea in clave.splitlines():
+        linea = linea.strip()
+        if linea.startswith("AGE-SECRET-KEY-"):
+            try:
+                out.add(str(pyrage.x25519.Identity.from_str(linea).to_public()))
+            except Exception:                          # noqa: BLE001 - una línea rara no tumba la página
+                pass
+    return out
+
+
 def avisos_rapidos(a: dict) -> list:
     """Lo que hay que revisar sin preguntar a nadie (la portada no hace esperar): el detalle está en Salud."""
     m = motor()
@@ -2767,6 +2781,58 @@ def _registrar(app: Flask) -> None:
         auditar("revelar", secreto=nombre)
         try:
             return render_template("revelado.html", s=f, valor=bytes(valor).decode(errors="replace"))
+        finally:
+            S.borrar(valor)
+
+    # ── 0.8.4: ficheros enteros (entornos-locales) ──────────────────────────
+    def _entornos():
+        e = motor().entornos()
+        if e is None:
+            abort(404)
+        return e
+
+    @app.get("/entornos")
+    @requiere_desbloqueo
+    def entornos():
+        e = motor().entornos()
+        publicas = _publicas_de(g.sesion.clave()) if e else set()
+        abre = bool(e and publicas & set(e["destinatarios"]))
+        return render_template("entornos.html", e=e, abre=abre, publicas=sorted(publicas))
+
+    @app.get("/entornos/revelar")
+    @requiere_desbloqueo
+    def revelar_entorno():
+        ruta = request.args.get("ruta", "")
+        if ruta not in _entornos()["rutas"]:
+            abort(404)
+        return render_template("revelar_entorno.html", ruta=ruta)
+
+    @app.post("/entornos/revelar")
+    def revelar_entorno_post():
+        if not desbloqueada():
+            return error("Revelar necesita la sesión desbloqueada.", 403)
+        ruta = request.form.get("ruta", "")
+        if ruta not in _entornos()["rutas"]:
+            abort(404)
+        if not request.form.get("frase"):
+            auditar("revelar-entorno-sin-frase", fichero=ruta)
+            return error("Revelar vuelve a pedir la frase.", 403)
+        ident, resp = comprobar_frase()
+        if resp:
+            return resp
+        if ident is None:
+            auditar("revelar-entorno-fallido", fichero=ruta)
+            return error("Frase incorrecta.", 403)
+        S.borrar(ident)
+        try:
+            valor = motor().revelar_entorno(ruta, g.sesion.clave())
+        except ErrorMotor as e:
+            auditar("revelar-entorno-fallido", fichero=ruta, motivo="no se descifra")
+            return error(str(e), 409)
+        g.sesion.recordar(valor)
+        auditar("revelar-entorno", fichero=ruta)
+        try:
+            return render_template("revelado_entorno.html", ruta=ruta, valor=bytes(valor).decode(errors="replace"))
         finally:
             S.borrar(valor)
 

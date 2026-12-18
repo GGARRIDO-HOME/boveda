@@ -54,6 +54,8 @@ MAPA = "ops/vault-mapa.yaml"
 SERVICIOS = "vault/sops/services.sops.env"
 INFRA = "vault/sops/infrastructure.sops.yaml"
 HUELLAS = "vault/huellas.json"
+# 0.8.4: ficheros enteros (los .env de una máquina de desarrollo), cada uno bajo su ruta, en un YAML de SOPS.
+ENTORNOS = "vault/sops/entornos-locales.sops.yaml"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 MAQUINA_ARG = re.compile(r"[a-z][a-z0-9.-]{0,62}")      # como seguridad.MAQUINA: nunca empieza por guion
 # Lo que decide a quién se cifra o qué se ejecuta al hacer commit: si cambia, se desancla. El mapa es
@@ -856,6 +858,31 @@ class MotorPaquete(Motor):
                            cwd=self.raiz, env=self._entorno(clave), capture_output=True, timeout=60)
         if r.returncode != 0:
             raise ErrorMotor(f"no se pudo descifrar {k} (¿está en el vault?)")
+        return bytearray(r.stdout)
+
+    def entornos(self) -> dict | None:
+        """0.8.4: las rutas guardadas y a quién está cifrado, sin descifrar: en un YAML de SOPS las claves van en claro
+        y solo los valores cifrados. None si el repo de datos no tiene el fichero."""
+        try:
+            texto = (self.raiz / ENTORNOS).read_text(encoding="utf-8")
+        except OSError:
+            return None
+        try:
+            datos = yaml.safe_load(texto)
+        except yaml.YAMLError:
+            datos = None
+        if not isinstance(datos, dict) or not isinstance(datos.get("sops"), dict):
+            return {"rutas": [], "destinatarios": [], "error": "no es un fichero de SOPS"}
+        age = datos["sops"].get("age") or []
+        return {"rutas": sorted(str(k) for k in datos if k != "sops"),
+                "destinatarios": sorted({a.get("recipient", "") for a in age if isinstance(a, dict)} - {""}),
+                "error": ""}
+
+    def revelar_entorno(self, ruta: str, clave: str) -> bytearray:
+        r = subprocess.run(["sops", "-d", "--extract", json.dumps([ruta]), ENTORNOS],
+                           cwd=self.raiz, env=self._entorno(clave), capture_output=True, timeout=60)
+        if r.returncode != 0:
+            raise ErrorMotor(f"no se pudo descifrar {ruta} (¿la bóveda es destinataria del fichero?)")
         return bytearray(r.stdout)
 
     def capturar(self, ct, clave: str) -> Resultado:
