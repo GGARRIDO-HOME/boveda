@@ -1,0 +1,86 @@
+"""0.8.8: Diagnóstico dice lo que de verdad falta. Infrastructure sin cubrir es un aviso (la bóveda no tiene la clave
+«infra»), las huellas se regeneran con un botón, el ensayo de un programa retirado no cuenta y los programas que nunca
+se simularon salen como pendientes."""
+import io
+from contextlib import redirect_stdout
+
+from boveda.motor import interpretes as I
+from boveda.motor.vault import huellas_cli
+
+
+class _Ind:
+    def __init__(self, problemas):
+        self.problemas, self.secretos, self.agujas = problemas, {"a": {}}, {}
+
+
+def _comprobar(monkeypatch, problemas):
+    monkeypatch.setattr(huellas_cli.huellas, "cargar_huellas", lambda: _Ind(problemas))
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = huellas_cli.comprobar()
+    return rc, buf.getvalue()
+
+
+def test_infrastructure_sin_cubrir_es_un_aviso(monkeypatch):
+    rc, texto = _comprobar(monkeypatch, ["huellas.json no cubre infrastructure"])
+    r = I.huellas_comprobar(texto, rc)
+    assert rc == 0 and r["ok"] and r["secretos"] == 1 and r["problemas"] == []
+    assert len(r["avisos"]) == 1 and "clave «infra»" in r["avisos"][0]
+
+
+def test_otra_version_de_services_sigue_siendo_un_fallo(monkeypatch):
+    rc, texto = _comprobar(monkeypatch, ["huellas.json es de otra versión de services: regenerar",
+                                         "huellas.json no cubre infrastructure"])
+    r = I.huellas_comprobar(texto, rc)
+    assert rc == 1 and not r["ok"] and r["problemas"] == ["huellas.json es de otra versión de services: regenerar"]
+    assert len(r["avisos"]) == 1
+
+
+def test_services_sin_cubrir_no_es_un_aviso(monkeypatch):
+    rc, _ = _comprobar(monkeypatch, ["huellas.json no cubre services"])
+    assert rc == 1
+
+
+def test_el_aviso_sale_en_diagnostico_sin_ponerlo_en_rojo(abierto, doble, monkeypatch):
+    monkeypatch.setattr(doble, "huellas_comprobar", lambda: (None, {"ok": True, "secretos": 3, "problemas": [],
+                                                                    "avisos": ["huellas.json no cubre infrastructure"]}))
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert "no cubre infrastructure" in html and "Las huellas no están al día" not in html
+
+
+def test_huellas_viejas_ofrecen_regenerarlas(abierto, doble):
+    doble.fallar["huellas_comprobar"] = "huellas.json es de otra versión de services"
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert 'action="/salud/huellas"' in html and "Regenerar las huellas</button>" in html
+    r = abierto.post("/salud/huellas", {})
+    assert r.status_code == 302 and ("huellas_regenerar",) in doble.llamadas
+
+
+def test_regenerar_huellas_que_falla_lo_dice(abierto, doble):
+    doble.fallar["huellas_regenerar"] = "falta la pimienta"
+    r = abierto.post("/salud/huellas", {})
+    assert r.status_code == 409 and "falta la pimienta" in r.get_data(as_text=True)
+
+
+def test_regenerar_huellas_sin_desbloquear_no_llama_al_motor(nav, doble):
+    nav.get("/salud")
+    r = nav.post("/salud/huellas", {})
+    assert r.status_code in (302, 403) and ("huellas_regenerar",) not in doble.llamadas
+
+
+def test_el_ensayo_de_un_programa_retirado_no_cuenta(abierto, app):
+    ens = app.extensions["boveda"]["ensayos"]
+    ens.guardar(199, [{"ct": 199, "servicio": "preuba", "ruta": "/opt/prueba/.env", "veredicto": "PARCIAL",
+                       "diff": [], "solo_ct": ["X"], "solo_tpl": [], "error": ""}])
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert "preuba" not in html and "con cambios sin entregar" not in html
+
+
+def test_los_programas_sin_simular_salen_como_pendientes(abierto):
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert "2 programa(s) sin simular nunca" in html and "Sin simular nunca" in html
+    assert 'href="/maquinas/201"' in html and "tienda" in html
+    abierto.post("/entregar/ensayo", {"ct": "201"})
+    abierto.post("/entregar/ensayo", {"ct": "202"})
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert "sin simular nunca" not in html

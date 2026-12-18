@@ -90,8 +90,9 @@ def test_cambiar_valor_ofrece_lo_que_acepta_el_servidor(abierto):
 
 
 def test_salud_resume_en_una_linea(abierto):
-    assert "Todo en orden." in abierto.get("/salud").get_data(as_text=True)
+    # 0.8.8: los dos programas del doble no se han simulado nunca, y eso es algo que revisar.
+    assert "2 programa(s) sin simular nunca" in abierto.get("/salud").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
     html = abierto.get("/salud").get_data(as_text=True)
-    assert "Todo en orden." not in html and "con cambios sin entregar" in html
+    assert "Todo en orden." not in html and "con cambios sin entregar" in html and "1 programa(s) sin simular" in html
     assert '<details class="avanzado" open>' in html

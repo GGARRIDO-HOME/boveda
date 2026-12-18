@@ -439,6 +439,10 @@ salud.huellas:
   que: "Una huella es un resumen corto que sirve para reconocer un valor sin mostrarlo. Esta comprobación mira que coincidan con los secretos."
   dudas: "Si dice que no están al día, hay que regenerarlas."
 
+salud.regenerar_huellas:
+  titulo: "Regenerar las huellas"
+  que: "Vuelve a calcular las huellas de los secretos con el vault de ahora. Hace falta cuando el vault cambió fuera de la bóveda (un commit desde otra máquina). No cambia ningún valor ni toca ninguna máquina; el fichero de huellas queda para «Publicar»."
+
 salud.coherencia:
   titulo: "Comprobación de coherencia"
   que: "Revisa que la lista de secretos, la bóveda y las plantillas digan lo mismo. Si falla, hay que corregirlo antes de entregar."

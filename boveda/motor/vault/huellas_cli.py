@@ -71,14 +71,23 @@ def regenerar() -> int:
     return 0
 
 
+# 0.8.8: infrastructure sin cubrir es lo normal en una bóveda sin la clave «infra» (no puede abrirla, ni regenerar sus
+# huellas): se dice como aviso («!»), no como fallo. Antes, Diagnóstico quedaba en rojo para siempre por esto.
+SOLO_AVISO = ("no cubre infrastructure",)
+
+
 def comprobar() -> int:
     ind = huellas.cargar_huellas()
-    if ind.problemas:
-        for p in ind.problemas:
+    avisos = [p for p in ind.problemas if p.endswith(SOLO_AVISO)]
+    graves = [p for p in ind.problemas if p not in avisos]
+    if graves:
+        for p in graves:
             print(f"  ✗ {p}")
-        return 1
-    print(f"  ✓ al día: {len(ind.secretos)} secretos, {len(ind.agujas)} agujas")
-    return 0
+    else:
+        print(f"  ✓ al día: {len(ind.secretos)} secretos, {len(ind.agujas)} agujas")
+    for p in avisos:
+        print(f"  ! {p}: sus secretos no se reconocen por huella (hace falta la clave «infra» para regenerarlas)")
+    return 1 if graves else 0
 
 
 def comprobar_indice() -> int:

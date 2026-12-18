@@ -73,9 +73,10 @@ def ensayo(texto: str) -> list:
 
 def huellas_comprobar(texto: str, rc: int) -> dict:
     problemas = [l.strip()[1:].strip() for l in texto.splitlines() if l.strip().startswith("✗")]
+    avisos = [l.strip()[1:].strip() for l in texto.splitlines() if l.strip().startswith("!")]   # 0.8.8
     m = re.search(r"✓ al día: (\d+) secretos", texto)
     return {"ok": rc == 0 and m is not None and not problemas,
-            "secretos": int(m.group(1)) if m else None, "problemas": problemas}
+            "secretos": int(m.group(1)) if m else None, "problemas": problemas, "avisos": avisos}
 
 
 def coherencia(texto: str, rc: int) -> dict:

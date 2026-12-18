@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.8.8
+Seguridad: no
+
+- **Regenerar las huellas desde Diagnóstico.** Cuando el vault cambia fuera de la bóveda (un commit desde otra
+  máquina), las huellas se quedan de otra versión y «Comprobar los destinos» se para («sin huellas al día»). Solo se
+  regeneraban como efecto de otra escritura. Ahora, con la bóveda desbloqueada, Diagnóstico → Huellas tiene el botón
+  «Regenerar las huellas»; el fichero queda para «Publicar».
+- **Infrastructure sin cubrir es un aviso, no un fallo.** Una bóveda sin la clave «infra» no puede abrir
+  infrastructure ni regenerar sus huellas, y Diagnóstico decía «Las huellas no están al día» para siempre. Ahora lo
+  explica en gris y no cuenta como algo que revisar. Services sin cubrir sigue siendo un fallo.
+- **Lo pendiente de verdad.** El último ensayo de un programa que ya no está en el registro (retirado, o de una prueba)
+  ya no sale en «Diferencias detectadas» ni cuenta como cambios sin entregar. Y los programas que no se han simulado
+  nunca salen como pendientes, con el enlace a su máquina: hasta simularlos no se sabe si su CT está alineado.
+
 ## 0.8.7
 Seguridad: no
 

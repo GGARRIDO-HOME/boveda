@@ -1,0 +1,29 @@
+# Mutantes de la 0.8.8: lo que dice Diagnóstico (boveda/motor/vault/huellas_cli.py, boveda/app.py, salud.html).
+T = "tests/test_088_diagnostico.py::"
+HC = "boveda/motor/vault/huellas_cli.py"
+AP = "boveda/app.py"
+SA = "boveda/templates/salud.html"
+
+MUTANTES = [
+    ("088: infrastructure sin cubrir vuelve a ser fallo", HC,
+     '    avisos = [p for p in ind.problemas if p.endswith(SOLO_AVISO)]', '    avisos = []',
+     f"{T}test_infrastructure_sin_cubrir_es_un_aviso"),
+    ("088: todo es aviso", HC,
+     '    graves = [p for p in ind.problemas if p not in avisos]', '    graves = []',
+     f"{T}test_otra_version_de_services_sigue_siendo_un_fallo {T}test_services_sin_cubrir_no_es_un_aviso"),
+    ("088: el fallo al regenerar se calla", AP,
+     '        if aviso:\n            raise Conflicto(aviso)\n        return redirect(url_for("salud"))',
+     '        return redirect(url_for("salud"))',
+     f"{T}test_regenerar_huellas_que_falla_lo_dice"),
+    ("088: el ensayo de un programa retirado cuenta", AP,
+     '                if vigentes is not None and (str(ct), b.get("servicio")) not in vigentes:\n                    continue\n',
+     '',
+     f"{T}test_el_ensayo_de_un_programa_retirado_no_cuenta"),
+    ("088: los programas sin simular no se cuentan", SA,
+     '{% if sin_simular %}{% set _ = fallos.append(sin_simular|length ~ " programa(s) sin simular nunca") %}{% endif %}\n',
+     '',
+     f"{T}test_los_programas_sin_simular_salen_como_pendientes"),
+    ("088: sin botón de regenerar", SA,
+     '<button type="submit">Regenerar las huellas</button>', '<span>Regenerar las huellas</span>',
+     f"{T}test_huellas_viejas_ofrecen_regenerarlas"),
+]

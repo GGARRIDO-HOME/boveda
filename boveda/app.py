@@ -1660,19 +1660,46 @@ def _registrar(app: Flask) -> None:
                 _, estado = m.estado_cli()
             except ErrorMotor as ex:
                 coherencia = {"ok": False, "lineas": [], "fallos": [str(ex)], "avisos": []}
-        deriva = []
-        for ct, d in sorted(ext("ensayos").leer().items()):
+        deriva, sin_simular = [], []
+        try:
+            vigentes = {(str(e["ct"]), n) for n, e in despliegues().items()}
+        except Exception:                               # noqa: BLE001 - un mapa roto no tumba Diagnóstico
+            vigentes = None
+        ensayos = ext("ensayos").leer()
+        for ct, d in sorted(ensayos.items()):
             for b in d.get("bloques", []):
+                # 0.8.8: el ensayo de un programa que ya no está en el registro (retirado, o de una prueba) no es
+                # deriva de nada: antes seguía saliendo, y contaba como pendiente si no se había entregado.
+                if vigentes is not None and (str(ct), b.get("servicio")) not in vigentes:
+                    continue
                 deriva.append({"ct": ct, "cuando": d.get("cuando"), "entregado": d.get("entregado"), **b})
+        if vigentes is not None:
+            # 0.8.8: un programa que nunca se ha simulado no se sabe si está alineado con su CT.
+            simulados = {(str(b["ct"]), b.get("servicio")) for b in deriva}
+            sin_simular = sorted(vigentes - simulados, key=lambda x: (len(x[0]), x[0], x[1]))
         parche = m.diff_motor() if not e.anclado else ""
         try:
             n_sobrantes = len(sobrantes())
         except Exception:                               # noqa: BLE001 - un mapa roto no tumba Diagnóstico
             n_sobrantes = 0
         return render_template("salud.html", motor=e, parche=parche, huellas=huellas, coherencia=coherencia,
-                               estado=estado, n_sobrantes=n_sobrantes,
+                               estado=estado, n_sobrantes=n_sobrantes, sin_simular=sin_simular,
                                deriva=deriva, abiertas=ext("diario").abiertas(), ocupado=m.ocupado(),
                                verificacion=ext("verificacion").get("todo"))
+
+    @app.post("/salud/huellas")
+    @requiere_desbloqueo
+    @escritura()
+    def regenerar_huellas_post():
+        """0.8.8: regenerar las huellas a mano. Se quedan viejas cuando el vault cambia por fuera de la bóveda (un commit
+        desde otra máquina), y sin ellas «Comprobar los destinos» no puede dar veredicto. Antes solo se regeneraban como
+        efecto de otra escritura. Deja vault/huellas.json para «Publicar»."""
+        with motor().escritor(f"web regenerar huellas ({por()})"):
+            aviso = regenerar_huellas()
+        auditar("huellas-regenerar", resultado="fallo" if aviso else "ok")
+        if aviso:
+            raise Conflicto(aviso)
+        return redirect(url_for("salud"))
 
     @app.post("/salud/verificar")
     def verificar():

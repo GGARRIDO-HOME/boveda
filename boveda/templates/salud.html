@@ -14,6 +14,7 @@
 {% if distintos %}{% set _ = fallos.append(distintos|length ~ " programa(s) con cambios sin entregar") %}{% endif %}
 {% if ocupado %}{% set _ = fallos.append("Hay una operación en curso: " ~ ocupado) %}{% endif %}
 {% if n_sobrantes %}{% set _ = fallos.append(n_sobrantes ~ " valor(es) del vault sin secreto en el mapa") %}{% endif %}
+{% if sin_simular %}{% set _ = fallos.append(sin_simular|length ~ " programa(s) sin simular nunca") %}{% endif %}
 <div class="caja resumen" role="status">
   {% if fallos %}<p class="mal"><strong>{{ fallos|length }} cosa(s) que revisar:</strong> {{ fallos|join(" · ") }}.</p>
   {% else %}<p class="ok"><strong>Todo en orden.</strong></p>{% endif %}
@@ -78,7 +79,14 @@
   <h2>Huellas{{ ayuda("salud.huellas") }}</h2>
   {% if huellas is none %}<p class="suave">Sin comprobar (modo solo lectura).</p>
   {% elif huellas.ok %}<p class="ok">Al día: {{ huellas.secretos }} secretos.</p>
-  {% else %}<ul class="mal">{% for p in huellas.problemas %}<li>{{ p }}</li>{% else %}<li>no están al día</li>{% endfor %}</ul>{% endif %}
+  {% else %}<ul class="mal">{% for p in huellas.problemas %}<li>{{ p }}</li>{% else %}<li>no están al día</li>{% endfor %}</ul>
+    {% if desbloqueada %}
+    <form method="post" action="{{ url_for('regenerar_huellas_post') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Regenerar las huellas</button>{{ ayuda("salud.regenerar_huellas") }}
+    </form>
+    {% else %}<p class="suave">Desbloquea para regenerarlas.</p>{% endif %}
+  {% endif %}
+  {% if huellas %}{% for a in huellas.avisos or [] %}<p class="suave">{{ a }}.</p>{% endfor %}{% endif %}
 </section>
 
 <section class="caja">
@@ -110,6 +118,11 @@
     <td class="suave">{{ b.cuando|fecha }}</td></tr>{% endfor %}
   </table></div>
   {% else %}<p class="suave">Aún no hay ensayos. Se hacen desde la ficha de cada programa (necesita desbloquear).</p>{% endif %}
+  {% if sin_simular %}
+  <h3>Sin simular nunca</h3>
+  <p class="suave">No se sabe si su fichero en el CT coincide con lo que entregaría la bóveda: en la máquina, «Simular cambios».</p>
+  <ul>{% for ct, svc in sin_simular %}<li><a href="{{ url_for('maquina', destino=ct) }}">CT {{ ct }}</a> · {{ svc }}</li>{% endfor %}</ul>
+  {% endif %}
 </section>
 </details>
 {% endblock %}
