@@ -1701,6 +1701,24 @@ def _registrar(app: Flask) -> None:
             raise Conflicto(aviso)
         return redirect(url_for("salud"))
 
+    @app.post("/salud/simular")
+    @requiere_desbloqueo
+    def simular_pendientes():
+        """0.8.10: simular de una vez las máquinas con programas que nunca se han simulado (Diagnóstico, «Sin simular
+        nunca»). Es el mismo ensayo que «Simular cambios» de cada máquina: solo lectura."""
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return error(f"Solo lectura: {motivo}.", 409)
+        hechos = {(str(c), b.get("servicio")) for c, d in ext("ensayos").leer().items() for b in d.get("bloques", [])}
+        cts = []
+        for n, e in despliegues().items():
+            if (str(e["ct"]), n) not in hechos and e["ct"] not in cts:
+                cts.append(e["ct"])
+        for ct in cts:
+            ensayar(ct)
+        auditar("ensayo-pendientes", cts=[str(c) for c in cts])
+        return redirect(url_for("salud") + "#deriva")
+
     @app.post("/salud/verificar")
     def verificar():
         motivo = solo_lectura_motivo()

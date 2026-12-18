@@ -84,3 +84,34 @@ def test_los_programas_sin_simular_salen_como_pendientes(abierto):
     abierto.post("/entregar/ensayo", {"ct": "202"})
     html = abierto.get("/salud").get_data(as_text=True)
     assert "sin simular nunca" not in html
+
+
+# ── 0.8.10 ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_simular_los_pendientes_de_una_vez(abierto, doble):
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert "Simular los pendientes</button>" in html
+    r = abierto.post("/salud/simular", {})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/salud#deriva")
+    assert ("ensayo", 201) in doble.llamadas and ("ensayo", 202) in doble.llamadas
+    assert "sin simular nunca" not in abierto.get("/salud").get_data(as_text=True)
+
+
+def test_simular_los_pendientes_no_repite_los_ya_simulados(abierto, doble):
+    abierto.post("/entregar/ensayo", {"ct": "201"})
+    antes = doble.llamadas.count(("ensayo", 201))
+    abierto.post("/salud/simular", {})
+    assert doble.llamadas.count(("ensayo", 201)) == antes and ("ensayo", 202) in doble.llamadas
+
+
+def test_simular_los_pendientes_sin_desbloquear_no_llama_al_motor(nav, doble):
+    nav.get("/salud")
+    r = nav.post("/salud/simular", {})
+    assert r.status_code in (302, 403) and not [x for x in doble.llamadas if x[0] == "ensayo"]
+
+
+def test_el_nodo_tiene_el_boton_del_inventario(abierto, estado, doble):
+    from boveda import nodos_conexion as NC
+    NC.guardar(estado, "pve", "192.0.2.10", 22, "ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl")
+    html = abierto.get("/nodos/pve").get_data(as_text=True)
+    assert 'action="/nodos/pve/inventario"' in html and "Actualizar la lista de CT y VM</button>" in html

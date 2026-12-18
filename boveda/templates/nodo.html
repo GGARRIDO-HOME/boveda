@@ -18,6 +18,10 @@
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
       <button type="submit" class="secundario">Enviar configuración</button>{{ ayuda("nodos.enviar_configuracion") }}
     </form>
+    <form method="post" action="{{ url_for('nodos_web.inventario', nodo=n.nombre) }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
+      <button type="submit" class="secundario">Actualizar la lista de CT y VM</button>{{ ayuda("nodos.inventario") }}
+    </form>
   </div>
   <details class="mas"><summary>Más acciones: quitar el nodo</summary>
     <form method="post" action="{{ url_for('nodos_web.quitar', nodo=n.nombre) }}" data-confirmar="¿Quitar {{ n.nombre }}? La bóveda deja de escribir en sus CT.">

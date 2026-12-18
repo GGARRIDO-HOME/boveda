@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.8.10
+Seguridad: no
+
+- **«Simular los pendientes» en Diagnóstico.** Los programas que no se han simulado nunca se simulan de una vez, con el
+  mismo ensayo (solo lectura) que «Simular cambios» de cada máquina. Antes había que entrar en cada CT.
+- **El botón que faltaba en la página de un nodo: «Actualizar la lista de CT y VM».** La acción existía desde la 0.5,
+  pero ninguna página la ofrecía.
+
 ## 0.8.9
 Seguridad: no
 
