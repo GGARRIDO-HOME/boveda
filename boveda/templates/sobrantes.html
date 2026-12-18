@@ -12,7 +12,7 @@ nombres: no se descifra nada.</p>
   <ul>
     <li>Se quita <code>{{ elegido.clave }}</code> del vault ({{ elegido.seccion }}).</li>
     <li>Se regeneran las huellas. El mapa no cambia: esta clave no está en él.</li>
-    <li>Después hace falta «Guardar» (commit), como con cualquier otro cambio.</li>
+    <li>Después hace falta «Publicar» (el botón de arriba), como con cualquier otro cambio.</li>
   </ul>
   {% if elegido.igual_a %}
   <p class="ok">Tiene el mismo valor que {% for n in elegido.igual_a %}<a href="{{ url_for('ver_secreto', nombre=n) }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}:

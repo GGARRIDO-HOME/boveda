@@ -11,8 +11,10 @@ from test_060_remoto import Cfg, bare, commit, repo
 
 
 def _boton(html):
-    m = re.search(r'<a class="boton pendiente" id="pendiente-guardar" href="([^"]+)"[^>]*>.*?</svg>([^<]+)</a>', html, re.S)
-    return (m.group(1), m.group(2).strip()) if m else None
+    """0.8.5: el botón es «Publicar (N)» y abre el formulario que publica (antes, un enlace a /guardar)."""
+    m = re.search(r'<summary class="boton pendiente" id="pendiente-guardar"[^>]*>.*?</svg>([^<]+)</summary>\s*'
+                  r'<form method="post" action="([^"]+)"', html, re.S)
+    return (m.group(2), m.group(1).strip()) if m else None
 
 
 # ── por subir (git de verdad, remoto en carpeta) ───────────────────────────────────────────────────────────────────
@@ -44,23 +46,24 @@ def test_sin_nada_pendiente_no_sale_el_boton(abierto):
 
 def test_con_cambios_sin_guardar_sale_guardar_con_su_numero(abierto, doble):
     doble.sucios |= {"ops/vault-mapa.yaml", "vault/huellas.json"}
-    assert _boton(abierto.get("/salud").get_data(as_text=True)) == ("/guardar", "Guardar (2)")
+    assert _boton(abierto.get("/salud").get_data(as_text=True)) == ("/guardar/publicar", "Publicar (2)")
     # En cualquier página, no solo en la portada.
-    assert _boton(abierto.get("/configuracion").get_data(as_text=True)) == ("/guardar", "Guardar (2)")
+    assert _boton(abierto.get("/configuracion").get_data(as_text=True)) == ("/guardar/publicar", "Publicar (2)")
 
 
 def test_guardado_sin_subir_sale_subir_y_la_pagina_lo_dice(abierto, monkeypatch):
     monkeypatch.setattr(REM, "por_subir", lambda cfg, raiz: 3)
-    assert _boton(abierto.get("/salud").get_data(as_text=True)) == ("/guardar", "Subir (3)")
+    assert _boton(abierto.get("/salud").get_data(as_text=True)) == ("/guardar/publicar", "Publicar (3)")
     html = abierto.get("/guardar").get_data(as_text=True)
     assert "3 cambios guardados sin subir." in html
-    assert "Nada se guarda ni se sube solo" in html
+    assert "Nada se publica solo" in html
 
 
 def test_primero_guardar_luego_subir(abierto, doble, monkeypatch):
     monkeypatch.setattr(REM, "por_subir", lambda cfg, raiz: 1)
     doble.sucios.add("vault/huellas.json")
-    assert _boton(abierto.get("/salud").get_data(as_text=True))[1] == "Guardar (1)"
+    html = abierto.get("/salud").get_data(as_text=True)
+    assert _boton(html)[1] == "Publicar (1)" and 'id="publicar-mensaje"' in html, "con algo sin guardar, pide el mensaje"
 
 
 def test_con_la_sesion_bloqueada_no_se_cuenta(nav, doble):

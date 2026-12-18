@@ -75,7 +75,7 @@ def test_el_menu_lateral_del_prototipo(abierto):
     assert menu.count('aria-current="page"') == 1 and 'href="/" aria-current="page"' in menu
     assert ">Servicios<" in menu and "Programas" not in menu and "menu-mas" not in menu
     conf = abierto.get("/configuracion").get_data(as_text=True)
-    for ruta in ("/nodos", "/destinos", "/propuestas", "/agentes", "/adoptar", "/versiones", "/guardar", "/repositorio",
+    for ruta in ("/nodos", "/destinos", "/propuestas", "/agentes", "/adoptar", "/versiones", "/repositorio",
                  "/salud"):
         assert f'href="{ruta}"' in conf, ruta
     # cada página marca su sección del menú

@@ -1,25 +1,30 @@
 {% extends "base.html" %}
-{% block titulo %}Guardar{% endblock %}
+{% block titulo %}Publicar{% endblock %}
 {% block contenido %}
-<h1>Guardar{{ ayuda("guardar.que_es") }}</h1>
-<p class="suave">Nada se guarda ni se sube solo: lo que cambias en la bóveda queda aquí hasta que pulses «Guardar los cambios», y lo guardado no llega a la copia remota hasta «Subir».</p>
-<h2>Cambios sin guardar</h2>
+<h1>Publicar{{ ayuda("guardar.que_es") }}</h1>
+<p class="suave">Nada se publica solo: lo que cambias en la bóveda queda aquí hasta que pulses «Publicar», que lo guarda en
+el historial y lo sube a la copia remota en un paso.</p>
+<h2>Cambios sin publicar</h2>
 {% if cambios.ficheros %}
 <div class="caja"><strong>Ficheros:</strong><ul>{% for f in cambios.ficheros %}<li><code>{{ f }}</code></li>{% endfor %}</ul>
 <strong>Secretos tocados:</strong> {{ cambios.secretos|join(", ") or "—" }}</div>
-<form method="post" action="{{ url_for('guardar_commit') }}" class="caja" autocomplete="off">
+{% endif %}
+{% if otros %}<details class="mas" id="otros-cambios"><summary>{{ otros|length }} {{ "fichero cambiado" if otros|length == 1 else "ficheros cambiados" }} que la bóveda no guarda</summary>
+<p class="suave">No son de la bóveda (los cambió otra herramienta o alguien a mano): «Publicar» no los incluye.</p>
+<ul>{% for f in otros %}<li><code>{{ f }}</code></li>{% endfor %}</ul></details>{% endif %}
+{% if pendiente.sin_subir %}<p class="aviso" id="por-subir">{{ pendiente.sin_subir }} {{ "cambio guardado" if pendiente.sin_subir == 1 else "cambios guardados" }} sin subir.</p>{% endif %}
+{% if cambios.ficheros or pendiente.sin_subir %}
+<form method="post" action="{{ url_for('guardar_publicar') }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if cambios.ficheros %}
   <label for="mensaje">Qué has cambiado, en una frase (sin valores: se rechaza si lleva alguno)</label>
   <input id="mensaje" type="text" name="mensaje" required minlength="3" maxlength="300">
-  <button type="submit">Guardar los cambios</button>{{ ayuda("guardar.commit") }}
+  {% endif %}
+  <button type="submit">Publicar</button>{{ ayuda("guardar.commit") }}
 </form>
-{% else %}<p class="ok">No hay cambios sin guardar.</p>{% endif %}
+{% else %}<p class="ok" id="nada-que-publicar">No hay nada sin publicar.</p>{% endif %}
 <h2>Copia remota</h2>
-{% if pendiente.sin_subir %}<p class="aviso" id="por-subir">{{ pendiente.sin_subir }} {{ "cambio guardado" if pendiente.sin_subir == 1 else "cambios guardados" }} sin subir.</p>{% endif %}
 <p class="suave">Dónde está y cómo cambiarla: <a href="{{ url_for('repositorio_web.pagina') }}">Repositorio</a>.</p>
-<form method="post" action="{{ url_for('guardar_subir') }}" data-confirmar="¿Subir lo guardado a la copia remota?">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Subir a la copia remota</button>{{ ayuda("guardar.subir") }}
-</form>
 <form method="post" action="{{ url_for('repositorio_web.traer') }}" data-confirmar="¿Traer lo nuevo de la copia remota? Lo que no escribió esta bóveda tendrás que aceptarlo en Salud.">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Traer de la copia remota</button>{{ ayuda("repositorio.traer") }}
 </form>

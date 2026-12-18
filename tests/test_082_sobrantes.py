@@ -95,7 +95,7 @@ def test_quitar_una_copia(abierto, doble):
     assert r.status_code == 200, r.get_data(as_text=True)[:400]
     texto = r.get_data(as_text=True)
     assert "PANEL_VIEJA" not in doble.vault["services"]
-    assert "api_token" in texto and "no se ha perdido nada" in texto and "Guardar" in texto
+    assert "api_token" in texto and "no se ha perdido nada" in texto and "Publicar" in texto
     assert ("quitar_del_vault", "panel_vieja", "services") in [tuple(x) for x in doble.llamadas if x[0] == "quitar_del_vault"]
     assert any(x[0] == "huellas_regenerar" for x in doble.llamadas)
     # El resto, intacto: el mapa no cambia y la otra sobrante sigue.

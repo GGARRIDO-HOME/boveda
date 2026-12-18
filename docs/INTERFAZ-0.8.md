@@ -17,16 +17,17 @@ misma CSP (`default-src 'self'`): ningún guion ni estilo en línea, y todo func
 | Operaciones | `/operaciones` | Por fases: a medias (diario), diferencias detectadas, sin comprobar, la última comprobación y las propuestas de agentes |
 | Actividad | `/actividad` | Lo de siempre |
 | Miembros | `/miembros` | Quién puede entrar (usuarios de acceso o logins de Tailscale) y cuántos tokens de agente hay |
-| Configuración | `/configuracion` | Nodos, Destinos, Importar secretos detectados, Ficheros enteros (0.8.4), Guardar, Repositorio, Versiones, Tokens de agente, Propuestas, Diagnóstico y Ayuda |
+| Configuración | `/configuracion` | Nodos, Destinos, Importar secretos detectados, Ficheros enteros (0.8.4), Repositorio, Versiones, Tokens de agente, Propuestas, Diagnóstico y Ayuda |
 | Buscar | `/buscar?q=` | Servicios, equipos y secretos por nombre (y los secretos por lo que mira «Buscar» de Secretos). Nunca un valor |
 
 La cabecera lleva el buscador (Ctrl+K lo enfoca), el tema claro u oscuro, la campana y la sesión. La campana cuenta
 las operaciones a medias, si la última comprobación falló, y las máquinas cuya última simulación no cuadró. Lo hace
 sin preguntar al motor: lee el diario y la caché de simulaciones, porque cada página la pinta.
 
-Desde la 0.8.3, con la sesión abierta, la cabecera lleva también **«Guardar (N)»** si hay ficheros cambiados sin
-guardar, o **«Subir (N)»** si hay cambios guardados que la copia remota no tiene. Ninguno de los dos pasos es
-automático: el botón lleva a la página Guardar. Cuenta con `git status` y contra lo último que se trajo, sin red.
+Con la sesión abierta y algo pendiente, la cabecera lleva **«Publicar (N)»** (0.8.5; en la 0.8.3 eran «Guardar» y
+«Subir»): abre un formulario que pide el mensaje, guarda y sube a la copia remota en un paso. Nada se publica solo.
+Cuenta los ficheros que guarda la bóveda (`git status`) y los cambios guardados que la copia remota no tiene,
+contra lo último que se trajo, sin red.
 
 ## Decisiones
 

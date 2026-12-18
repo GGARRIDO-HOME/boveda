@@ -94,7 +94,7 @@ def test_tarjetas_moviles_y_hora_local_en_el_js_y_el_css():
 def test_guardar_sin_jerga_de_git(abierto):
     html = abierto.get("/guardar").get_data(as_text=True)
     assert "commit" not in re.sub(r"<dialog.*?</dialog>|guardar_commit|/guardar/commit", "", html, flags=re.S).lower()
-    assert "Subir a la copia remota" in html
+    assert "Nada se publica solo" in html                  # 0.8.5: Guardar y Subir son un solo paso, «Publicar»
 
 
 def test_salud_con_boton_claro(abierto):

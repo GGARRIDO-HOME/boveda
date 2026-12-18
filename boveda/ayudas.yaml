@@ -467,13 +467,13 @@ salud.aceptar_motor:
   cuidado: "Si no los reconoces, no aceptes."
 
 guardar.que_es:
-  titulo: "Guardar y subir cambios"
-  que: "Guardar registra en el historial local lo que has cambiado. Subir lo envía fuera de tu equipo."
+  titulo: "Publicar los cambios"
+  que: "Publicar guarda en el historial lo que has cambiado y lo sube a la copia remota, fuera de este servidor. No pasa solo: el botón «Publicar» de arriba avisa cuando hay algo pendiente."
 
 guardar.commit:
-  titulo: "Guardar en el historial"
-  que: "Registra los cambios en el historial local. Escribe una frase corta de qué cambiaste."
-  cuidado: "Si el mensaje lleva un valor secreto, la bóveda lo rechaza."
+  titulo: "Publicar"
+  que: "Escribe una frase corta de qué cambiaste. Se guarda en el historial y se sube a la copia remota. Si no hay copia remota, se queda guardado solo aquí."
+  cuidado: "Si el mensaje lleva un valor secreto, la bóveda lo rechaza y no publica nada."
 
 guardar.subir:
   titulo: "Subir al remoto"

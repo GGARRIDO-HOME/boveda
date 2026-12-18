@@ -313,7 +313,8 @@ def test_miembros_con_usuario_y_contrasena(estado, doble, reloj, desbloqueo_simu
 
 def test_configuracion_lleva_a_todo(abierto):
     html = abierto.get("/configuracion").get_data(as_text=True)
-    for ruta in ("/nodos", "/destinos", "/adoptar", "/guardar", "/repositorio", "/versiones", "/agentes",
+    # 0.8.5: Guardar sale de Configuración: es el botón «Publicar» de la cabecera.
+    for ruta in ("/nodos", "/destinos", "/adoptar", "/repositorio", "/versiones", "/agentes",
                  "/propuestas", "/salud", "/ayuda"):
         assert f'href="{ruta}"' in html, ruta
     abierto.post("/bloquear")

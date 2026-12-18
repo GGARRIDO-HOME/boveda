@@ -62,7 +62,7 @@ MUTANTES = [
      "tests/test_mapa_texto.py::test_anadir_destino_conserva_comentarios "
      "tests/test_web_flujos.py::test_asignar_existente_edita_plantilla_y_mapa_conservando_comentarios"),
     ("El valor vuelve en el HTML", "boveda/app.py",
-     'texto="Guardado en el vault y en el mapa. Falta «Guardar» (commit).",',
+     'texto="Guardado en el vault y en el mapa. Falta «Publicar» (el botón de arriba).",',
      'texto="Guardado: " + request.form.get("valor", ""),',
      "tests/test_web_seguridad.py::test_ningun_valor_en_html_log_diario_ni_auditoria"),
     ("El valor va al log", "boveda/app.py",

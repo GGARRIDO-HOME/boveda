@@ -341,12 +341,22 @@ def n_avisos() -> int:
         return 0
 
 
+def por_guardar(cambios: dict) -> tuple:
+    """0.8.5: (lo que guarda «Publicar», lo demás). El motor solo guarda lo suyo (GESTIONADOS): contar también un
+    fichero ajeno dejaría el botón encendido para siempre (visto en la demo)."""
+    patron = getattr(motor(), "GESTIONADOS", None)
+    ficheros = cambios.get("ficheros", [])
+    if patron is None:
+        return list(ficheros), []
+    return [f for f in ficheros if patron.match(f)], [f for f in ficheros if not patron.match(f)]
+
+
 def pendiente_guardar() -> dict:
     """0.8.3: lo que falta por guardar (ficheros cambiados sin commit) y por subir (commits que el remoto no tiene). Va en
     la cabecera: la 0.8 quitó «Guardar» del menú y nada decía que hubiera algo pendiente (visto en producción)."""
     from . import remoto as REM
     try:
-        sin_guardar = len(motor().cambios()["ficheros"])
+        sin_guardar = len(por_guardar(motor().cambios())[0])
     except Exception:                                   # noqa: BLE001 - el aviso no tumba ninguna página
         log.exception("contar lo que falta por guardar")
         sin_guardar = 0
@@ -1956,7 +1966,7 @@ def _registrar(app: Flask) -> None:
             S.borrar(valor)
         auditar("alta", secreto=nombre, seccion=seccion, modo=modo)
         return render_template("resultado.html", titulo=f"Alta de {nombre}", ok=True, avisos=avisos,
-                               texto="Guardado en el vault y en el mapa. Falta «Guardar» (commit).",
+                               texto="Guardado en el vault y en el mapa. Falta «Publicar» (el botón de arriba).",
                                volver=url_for("ver_secreto", nombre=nombre))
 
     # ── Asignar y entregar ───────────────────────────────────────────────────
@@ -2694,7 +2704,7 @@ def _registrar(app: Flask) -> None:
             avisos += [aviso] if aviso else []
             ext("diario").cerrar(op, "completada")
         auditar("quitar-sobrante", secreto=nombre)
-        texto = (f"Quitado {s['clave']} del vault. Falta «Guardar» (commit). "
+        texto = (f"Quitado {s['clave']} del vault. Falta «Publicar» (el botón de arriba). "
                  + (f"Tenía el mismo valor que {', '.join(s['igual_a'])}: no se ha perdido nada."
                     if s["igual_a"] else "Borrar NO revoca: si ese valor se usa en algún sitio, revócalo allí."))
         return render_template("resultado.html", titulo=f"Quitado {s['clave']}", ok=True, avisos=avisos,
@@ -2941,7 +2951,9 @@ def _registrar(app: Flask) -> None:
     @app.get("/guardar")
     @requiere_desbloqueo
     def guardar():
-        return render_template("guardar.html", cambios=motor().cambios())
+        cambios = motor().cambios()
+        suyos, otros = por_guardar(cambios)
+        return render_template("guardar.html", cambios=dict(cambios, ficheros=suyos), otros=otros)
 
     def _mensaje_con_valor(mensaje: str) -> bool:
         if S.contiene_valor(mensaje, g.sesion.valores):
@@ -2967,7 +2979,7 @@ def _registrar(app: Flask) -> None:
             r = motor().commit(mensaje)
         auditar("commit", resultado="ok" if r.ok else "fallo")
         return render_template("resultado.html", titulo="Guardar", ok=r.ok, salida=r.texto,
-                               texto="Commit hecho. «Subir» es aparte." if r.ok else "El commit no se hizo.",
+                               texto="Guardado. Falta subirlo: «Publicar» arriba." if r.ok else "El commit no se hizo.",
                                volver=url_for("guardar"))
 
     @app.post("/guardar/subir")
@@ -2979,6 +2991,46 @@ def _registrar(app: Flask) -> None:
         auditar("subir", resultado="ok" if r.ok else "fallo")
         return render_template("resultado.html", titulo="Subir", ok=r.ok, salida=r.texto,
                                texto="Subido." if r.ok else "No se pudo subir.", volver=url_for("guardar"))
+
+    @app.post("/guardar/publicar")
+    @requiere_desbloqueo
+    @escritura()
+    def guardar_publicar():
+        """0.8.5: Guardar y Subir en un paso (el botón «Publicar» de la cabecera). Con cambios, pide el mensaje y los
+        guarda; luego sube lo guardado si hay copia remota. Si guardar falla, no se sube nada."""
+        from . import remoto as REM
+        hay_cambios = bool(por_guardar(motor().cambios())[0])
+        pasos = []
+        if hay_cambios:
+            mensaje = request.form.get("mensaje", "").strip()
+            if not (3 <= len(mensaje) <= 300) or "\x00" in mensaje:
+                raise S.EntradaInvalida("El mensaje tiene que tener entre 3 y 300 caracteres.")
+            if _mensaje_con_valor(mensaje):
+                auditar("commit-rechazado", motivo="el mensaje llevaba un valor")
+                return error("El mensaje contiene un valor secreto: no se publica nada. Escribe otro mensaje.", 400)
+            with motor().escritor(f"web publicar ({por()})"):
+                r = motor().commit(mensaje)
+            auditar("commit", resultado="ok" if r.ok else "fallo")
+            pasos.append(("Guardar", r.ok, r.texto))
+            if not r.ok:
+                return render_template("resultado.html", titulo="Publicar", ok=False, salida=r.texto,
+                                       texto="No se pudo guardar: no se ha subido nada.", volver=url_for("guardar"))
+        if not REM.url_actual(cfg(), cfg().datos):
+            texto = ("Guardado. No hay copia remota: se queda solo en este servidor (elígela en Repositorio)."
+                     if hay_cambios else "No hay nada que publicar.")
+            return render_template("resultado.html", titulo="Publicar", ok=hay_cambios, texto=texto,
+                                   salida="\n".join(t for _, _, t in pasos), volver=url_for("guardar"))
+        with motor().escritor(f"web subir ({por()})"):
+            r = motor().subir()
+        auditar("subir", resultado="ok" if r.ok else "fallo")
+        pasos.append(("Subir", r.ok, r.texto))
+        if r.ok:
+            texto = "Publicado: guardado y subido a la copia remota." if hay_cambios else "Publicado: subido a la copia remota."
+        else:
+            texto = ("Guardado, pero no se pudo subir: el botón «Publicar» de arriba lo seguirá avisando."
+                     if hay_cambios else "No se pudo subir.")
+        return render_template("resultado.html", titulo="Publicar", ok=r.ok, texto=texto,
+                               salida="\n".join(f"{n}: {t}" for n, _, t in pasos), volver=url_for("guardar"))
 
     # ── Operaciones abiertas ─────────────────────────────────────────────────
     @app.post("/operaciones/reanudar")

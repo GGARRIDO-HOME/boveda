@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.8.5
+Seguridad: no
+
+- **«Publicar»**: Guardar y Subir en un paso. El botón de la cabecera, «Publicar (N)», abre un formulario que pide
+  el mensaje (si hay algo sin guardar), lo guarda y lo sube a la copia remota. Si guardar falla, no se sube nada;
+  si subir falla, lo dice y el botón sigue avisando. Sin copia remota, se queda guardado aquí. «Guardar» sale de
+  Configuración: lo pidió el dueño, no tenía sentido ahí ni como dos pasos.
+- El botón y «Publicar» cuentan solo los ficheros que guarda la bóveda. Los demás cambios del repo de datos salen
+  aparte en la página Publicar. Antes, un fichero ajeno dejaba el botón encendido para siempre.
+
 ## 0.8.4
 Seguridad: no
 
