@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.8.11
+Seguridad: no
+
+- **«Ver el valor» a la vista.** En la ficha de un secreto el botón (con el icono del ojo) está junto a «Rotar» y
+  «Cambiar valor»; antes estaba dentro de «Más acciones». En «Cambiar valor», «Ver el valor actual» enseña el de ahora
+  y vuelve a esa página. Sigue pidiendo la frase otra vez y quedando anotado, como «Revelar».
+- **«Comprobar los destinos» con varios programas en un CT.** La variable de un programa secundario se buscaba en el
+  .env del principal y salía «n/d» (CT 139). Ahora cada programa se busca en su fichero.
+- **Un PEM escapado en un .env ya no sale DISTINTO.** Las claves en una línea con `\n` (y el `\n` final, como en
+  el CT 121) son el mismo valor que el del vault.
+
 ## 0.8.10
 Seguridad: no
 

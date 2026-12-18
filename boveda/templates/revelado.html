@@ -19,5 +19,5 @@
 <p id="copiar-estado" role="status"></p>
 <p id="ya-no" tabindex="-1" hidden>Ya no se enseña: <a href="{{ url_for('revelar', nombre=s.nombre) }}">vuelve a Revelar</a> (pide la frase otra vez).</p>
 <p id="portapapeles" role="status"></p>
-<p><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver a la ficha</a></p>
+<p>{% if volver == "valor" %}<a href="{{ url_for('cambiar_valor', nombre=s.nombre) }}">Volver a cambiar el valor</a> · {% endif %}<a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver a la ficha</a></p>
 {% endblock %}

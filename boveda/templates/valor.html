@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% from "_iconos.html" import icono %}
 {% block titulo %}Cambiar el valor de {{ s.nombre }}{% endblock %}
 {% block contenido %}
 <h1>Cambiar el valor de {{ s.nombre }}{{ ayuda("secreto.cambiar_valor") }}</h1>
+{# 0.8.11: el valor de ahora, a un clic (pide la frase otra vez, como «Ver el valor» en la ficha). #}
+<p><a class="boton secundario" id="ver-actual" href="{{ url_for('revelar', nombre=s.nombre, volver='valor') }}">{{ icono("ojo") }}Ver el valor actual</a>{{ ayuda("secreto.revelar") }}</p>
 {% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
 {% if s.seccion != "services" %}
 <div class="aviso grave">Los secretos de infrastructure no se cambian desde la web: hace falta la clave «infra», que la bóveda no tiene.</div>

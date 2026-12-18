@@ -2835,7 +2835,7 @@ def _registrar(app: Flask) -> None:
     @requiere_desbloqueo
     def revelar(nombre):
         f, _ = buscar_secreto(nombre)
-        return render_template("revelar.html", s=f)
+        return render_template("revelar.html", s=f, volver=request.args.get("volver", ""))
 
     @app.post("/secretos/<nombre>/revelar")
     def revelar_post(nombre):
@@ -2856,7 +2856,8 @@ def _registrar(app: Flask) -> None:
         g.sesion.recordar(valor)
         auditar("revelar", secreto=nombre)
         try:
-            return render_template("revelado.html", s=f, valor=bytes(valor).decode(errors="replace"))
+            return render_template("revelado.html", s=f, valor=bytes(valor).decode(errors="replace"),
+                                   volver=request.form.get("volver", ""))
         finally:
             S.borrar(valor)
 

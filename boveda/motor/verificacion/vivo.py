@@ -374,9 +374,17 @@ def rutas_por_ct() -> dict:
     desplegar-secretos.sh que salia vacia (ver _unidades_del_deployer): un
     destino sin `fichero` quedaba sin ruta y daba n/d."""
     rutas = {}
-    for e in sorted(registro.despliegues().values(), key=lambda e: e["secundario"]):
+    for n, e in sorted(registro.despliegues().items(), key=lambda x: x[1]["secundario"]):
         rutas.setdefault(str(e["ct"]), e["env"])
+        # 0.8.11: y la de cada programa, (CT, programa). Desde la 0.8.7 un CT tiene varios .env: con solo la del
+        # principal, una variable de un secundario que el proceso no tiene en su entorno salía n/d.
+        rutas[(str(e["ct"]), n)] = e["env"]
     return rutas
+
+
+def _ruta(rutas: dict, ct, servicio: str, fichero):
+    """El fichero donde buscar una variable: el del destino, el de su programa, o el del principal del CT."""
+    return fichero or rutas.get((str(ct), servicio)) or rutas.get(str(ct))
 
 
 def vault_actual() -> tuple[dict, bool]:
@@ -468,6 +476,8 @@ class PorValor:
         # de dos caracteres y unos ficheros llevan salto final y otros no.
         formas = {esp, esp.replace("\\r\\n", "\n").replace("\\n", "\n"), esp.replace("\n", "\\n")}
         formas |= {f[:-1] if f.endswith("\n") else f + "\n" for f in set(formas)}
+        # 0.8.11: el salto final también puede venir escapado (dos caracteres): los PEM del .env del CT 121.
+        formas |= {f + "\\n" for f in set(formas) if not f.endswith("\\n")}
         return h(vivo) in {h(f) for f in formas}
 
 
@@ -496,6 +506,8 @@ class PorHuella:
         base = vivo.rstrip("\n")
         cands = {base}
         if tolerante:
+            base = base[:-2] if base.endswith("\\n") else base      # 0.8.11: el salto final escapado
+            cands.add(base)
             cands |= {base.replace("\r\n", "\\r\\n").replace("\n", "\\n"), base.replace("\n", "\\n"),
                       base.replace("\\r\\n", "\n").replace("\\n", "\n")}
         guardada = self.ind.secretos[clave]["huella"]
@@ -928,8 +940,8 @@ def _vivo_por_orden(po, ct, entradas, rutas_ct) -> str:
     for _n, _var, _pl, fich, serv, _fmt, _sec in entradas:
         if serv:
             unidades |= {serv, *_unidades_del_deployer().get(serv, ())}
-        if fich or rutas_ct.get(ct):
-            ficheros.add(fich or rutas_ct.get(ct))
+        if _ruta(rutas_ct, ct, serv, fich):
+            ficheros.add(_ruta(rutas_ct, ct, serv, fich))
     if not variables:
         variables = {"PATH"}                 # nada que mirar en el entorno: aun así, unidades y ficheros
     try:
@@ -1048,12 +1060,14 @@ def main() -> int:
                 # No esta en el entorno del contenedor. Muchos servicios leen su
                 # .env en tiempo de ejecucion en vez de recibirlo como variable;
                 # para esos, la verdad esta en el fichero, no en docker inspect.
-                ruta = fich or rutas_ct.get(ct)
+                ruta = _ruta(rutas_ct, ct, serv, fich)
                 if ruta:
                     real = leer_var_fichero(ct, ruta, var)
                     if real is not None:
                         total_f = h(real)
-                        if vault.coincide(clave, real, plantilla, tolerante=False):
+                        # 0.8.11: un PEM en un .env (formato env_ml) va con los saltos escapados y el vault lo guarda
+                        # con saltos de verdad: es el mismo valor. Antes salía DISTINTO (los JWT del CT 121).
+                        if vault.coincide(clave, real, plantilla, tolerante=fmt == "env_ml"):
                             # EL FICHERO ESTA BIEN. ¿Y EL PROCESO?
                             # Comprobar el fichero NO demuestra que el proceso
                             # lo haya releido. El 2026-08-23, tras rotar
