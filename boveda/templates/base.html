@@ -79,6 +79,9 @@
   {% endif %}
   <span class="hueco"></span>
   <button type="button" class="ico" id="cambiar-tema" hidden>{{ icono("luna") }}<span class="solo-lector">Cambiar entre tema claro y oscuro</span></button>
+  {% if con_menu and desbloqueada and (pendiente.sin_guardar or pendiente.sin_subir) %}
+  <a class="boton pendiente" id="pendiente-guardar" href="{{ url_for('guardar') }}" title="Guardar y Subir no son automáticos">{{ icono("nube") }}{% if pendiente.sin_guardar %}Guardar ({{ pendiente.sin_guardar }}){% else %}Subir ({{ pendiente.sin_subir }}){% endif %}</a>
+  {% endif %}
   {% if con_menu %}
   <a class="ico avisos" href="{{ url_for('vistas_web.operaciones') }}">{{ icono("campana") }}<span class="solo-lector">Avisos: {{ n_avisos }} por revisar</span>{% if n_avisos %}<i aria-hidden="true"></i>{% endif %}</a>
   {% endif %}

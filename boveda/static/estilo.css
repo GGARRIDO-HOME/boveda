@@ -396,6 +396,7 @@ nav.menu .hueco { flex: 1; min-height: 1.2rem; }
                         background: transparent; color: var(--suave); }
 .cabecera .ico:hover { background: var(--claro); color: var(--acento); }
 .cabecera .ico[hidden] { display: none; }
+.cabecera .pendiente { white-space: nowrap; display: inline-flex; align-items: center; gap: .4rem; }
 .avisos i { position: absolute; top: 8px; right: 9px; width: 10px; height: 10px; border-radius: 50%; background: #f06a55;
             border: 2px solid var(--caja); }
 .buscador { display: flex; align-items: center; gap: .55rem; width: min(440px, 50%); padding: 0 .8rem;

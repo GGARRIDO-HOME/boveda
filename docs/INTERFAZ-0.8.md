@@ -24,6 +24,10 @@ La cabecera lleva el buscador (Ctrl+K lo enfoca), el tema claro u oscuro, la cam
 las operaciones a medias, si la última comprobación falló, y las máquinas cuya última simulación no cuadró. Lo hace
 sin preguntar al motor: lee el diario y la caché de simulaciones, porque cada página la pinta.
 
+Desde la 0.8.3, con la sesión abierta, la cabecera lleva también **«Guardar (N)»** si hay ficheros cambiados sin
+guardar, o **«Subir (N)»** si hay cambios guardados que la copia remota no tiene. Ninguno de los dos pasos es
+automático: el botón lleva a la página Guardar. Cuenta con `git status` y contra lo último que se trajo, sin red.
+
 ## Decisiones
 
 - **Las acciones no se mueven.** Las pantallas nuevas solo leen. Lo que el prototipo simulaba (rotar, aplicar,

@@ -341,6 +341,23 @@ def n_avisos() -> int:
         return 0
 
 
+def pendiente_guardar() -> dict:
+    """0.8.3: lo que falta por guardar (ficheros cambiados sin commit) y por subir (commits que el remoto no tiene). Va en
+    la cabecera: la 0.8 quitó «Guardar» del menú y nada decía que hubiera algo pendiente (visto en producción)."""
+    from . import remoto as REM
+    try:
+        sin_guardar = len(motor().cambios()["ficheros"])
+    except Exception:                                   # noqa: BLE001 - el aviso no tumba ninguna página
+        log.exception("contar lo que falta por guardar")
+        sin_guardar = 0
+    try:
+        sin_subir = REM.por_subir(cfg(), cfg().datos)
+    except Exception:                                   # noqa: BLE001
+        log.exception("contar lo que falta por subir")
+        sin_subir = 0
+    return {"sin_guardar": sin_guardar, "sin_subir": sin_subir}
+
+
 def avisos_rapidos(a: dict) -> list:
     """Lo que hay que revisar sin preguntar a nadie (la portada no hace esperar): el detalle está en Salud."""
     m = motor()
@@ -1323,6 +1340,8 @@ def _registrar(app: Flask) -> None:
                 "n_por_migrar": _cuantas_por_migrar() if desbloqueada() and not cfg().instalacion else 0,
                 # 0.8: el número de la campana y de «Operaciones» (barato: el diario y la caché de simulaciones).
                 "n_avisos": n_avisos() if not cfg().instalacion and (cfg().acceso != "clave" or g.get("acceso")) else 0,
+                # 0.8.3: «Guardar (N)» / «Subir (N)» en la cabecera; solo con la sesión abierta (la página lo pide).
+                "pendiente": pendiente_guardar() if desbloqueada() and not cfg().instalacion else {"sin_guardar": 0, "sin_subir": 0},
                 "version_boveda": VERSION}
 
     def _cuantas_por_migrar() -> int:

@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.8.3
+Seguridad: no
+
+- **«Guardar (N)» / «Subir (N)» en la cabecera** cuando hay algo pendiente: ficheros cambiados sin guardar, o
+  cambios guardados que la copia remota aún no tiene (contado sin red, contra lo último que se trajo). Lleva a la
+  página Guardar, que ahora dice que nada se guarda ni se sube solo y cuántos cambios faltan por subir. La 0.8 quitó
+  «Guardar» del menú y nada avisaba: en producción quedaron sin guardar claves nuevas y valores quitados.
+
 ## 0.8.2
 Seguridad: no
 

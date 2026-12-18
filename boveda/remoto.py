@@ -295,6 +295,14 @@ def _cuentas(cfg, raiz, rama_: str) -> tuple | None:
     return delante, detras
 
 
+def por_subir(cfg, raiz) -> int:
+    """0.8.3: commits guardados que la copia remota aún no tiene (sin red: contra lo último que se trajo). Sin remoto, 0."""
+    if not _es_repo(raiz):
+        return 0
+    c = _cuentas(cfg, raiz, rama(cfg, raiz))
+    return c[0] if c else 0
+
+
 def estado(cfg, raiz) -> dict:
     """Lo que enseña la página «Repositorio». Sin red: lo de las cuentas es contra lo último que se trajo."""
     url = url_actual(cfg, raiz)

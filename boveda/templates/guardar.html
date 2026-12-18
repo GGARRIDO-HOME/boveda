@@ -2,6 +2,7 @@
 {% block titulo %}Guardar{% endblock %}
 {% block contenido %}
 <h1>Guardar{{ ayuda("guardar.que_es") }}</h1>
+<p class="suave">Nada se guarda ni se sube solo: lo que cambias en la bóveda queda aquí hasta que pulses «Guardar los cambios», y lo guardado no llega a la copia remota hasta «Subir».</p>
 <h2>Cambios sin guardar</h2>
 {% if cambios.ficheros %}
 <div class="caja"><strong>Ficheros:</strong><ul>{% for f in cambios.ficheros %}<li><code>{{ f }}</code></li>{% endfor %}</ul>
@@ -14,6 +15,7 @@
 </form>
 {% else %}<p class="ok">No hay cambios sin guardar.</p>{% endif %}
 <h2>Copia remota</h2>
+{% if pendiente.sin_subir %}<p class="aviso" id="por-subir">{{ pendiente.sin_subir }} {{ "cambio guardado" if pendiente.sin_subir == 1 else "cambios guardados" }} sin subir.</p>{% endif %}
 <p class="suave">Dónde está y cómo cambiarla: <a href="{{ url_for('repositorio_web.pagina') }}">Repositorio</a>.</p>
 <form method="post" action="{{ url_for('guardar_subir') }}" data-confirmar="¿Subir lo guardado a la copia remota?">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Subir a la copia remota</button>{{ ayuda("guardar.subir") }}
