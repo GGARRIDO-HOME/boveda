@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.8.9
+Seguridad: no
+
+- **«Configuración» en Importar secretos detectados copia la línea del CT a la plantilla.** Antes no se tocaba: la
+  página avisaba de «añádelas a mano», y la siguiente entrega completa quitaba esas variables del CT. En el CT 917
+  eran 15 (interruptores, URLs, modelos). Ahora la línea pasa a la plantilla con el valor que tiene en el CT; el resto
+  de variables del fichero se leen tapadas, y su valor no llega a la web. Una línea cuyo valor es un secreto del vault
+  no se copia: hay que marcarla como secreto.
+
 ## 0.8.8
 Seguridad: no
 

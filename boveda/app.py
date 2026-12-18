@@ -2902,6 +2902,40 @@ def _registrar(app: Flask) -> None:
                 out.append({"var": var, "servicio": b.get("servicio"), "ruta": b.get("ruta")})
         return out
 
+    def _lineas_de_configuracion(ct, variables: list) -> list:
+        """0.8.9: las variables marcadas «configuración» -> [(servicio, VAR, línea tal como está en el CT)]. Antes no
+        se tocaban y la siguiente entrega completa las quitaba del CT. La línea sale del fichero del CT con el resto de
+        variables tapadas (`${SECRET:oculto}`): a la web solo llegan las que se piden. Una línea que contiene un valor
+        del vault no se copia: sería un secreto marcado como configuración."""
+        salida = []
+        for ruta in sorted({v["ruta"] for v in variables}):
+            pedidas = {v["var"]: v for v in variables if v["ruta"] == ruta}
+            _, leido = motor().importar_env(ct, ruta)
+            if not leido["ok"]:
+                raise Conflicto(f"No se pudo leer {ruta}: {leido['motivo']}")
+            gestionables = {x["nombre"] for x in leido["variables"] if x["gestionable"]}
+            for var in pedidas:
+                if var not in gestionables:
+                    raise S.EntradaInvalida(f"{var} no se puede copiar: no tiene la forma VAR=valor de una línea.")
+            tapadas = {n: "oculto" for n in gestionables if n not in pedidas}
+            if not tapadas:
+                raise S.EntradaInvalida(f"{ruta}: todas sus variables son configuración; impórtalo como programa.")
+            _, info = motor().importar_env(ct, ruta, tapadas)
+            if not info["ok"]:
+                raise Conflicto(f"No se pudo leer {ruta}: {info['motivo']}")
+            for linea in info["plantilla"].splitlines():
+                var = linea.split("=", 1)[0] if "=" in linea and not linea.startswith("#") else None
+                if var in pedidas:
+                    if coincidencias_con_vault(linea.split("=", 1)[1]):
+                        raise S.EntradaInvalida(f"{var} tiene un valor que es un secreto del vault: márcala como "
+                                                "secreto, no como configuración.")
+                    salida.append((pedidas[var]["servicio"], var, linea))
+        return salida
+
+    def _poner_configuracion(lineas: list) -> None:
+        for svc, var, linea in lineas:
+            motor().editar_plantilla(svc, lambda t, x=var, l=linea: MT.fijar_linea_plantilla(t, x, l))
+
     @app.get("/adoptar")
     @requiere_desbloqueo
     def adoptar_lista():
@@ -2945,10 +2979,27 @@ def _registrar(app: Flask) -> None:
                     raise S.EntradaInvalida(f"{v['servicio']} no está en `despliegues`.")
                 elegidas.append((var, nombre, modo, v))
             elif accion == "configuracion":
+                if v["servicio"] not in dep:
+                    raise S.EntradaInvalida(f"{v['servicio']} no está en `despliegues`.")
                 configuracion.append(var)
+        if not elegidas and not configuracion:
+            return render_template("resultado.html", titulo="Adoptar", ok=True,
+                                   texto="No se marcó ninguna variable.", volver=url_for("adoptar", ct=ct))
+        lineas_conf = _lineas_de_configuracion(ct, [candidatas[v] for v in configuracion])
         if not elegidas:
-            return render_template("resultado.html", titulo="Adoptar", ok=True, configuracion=configuracion,
-                                   texto="No se marcó ningún secreto.", volver=url_for("adoptar", ct=ct))
+            antes_tpl = {candidatas[v]["servicio"]: motor().plantilla(candidatas[v]["servicio"]) for v in configuracion}
+            with motor().escritor(f"web adoptar configuración CT{ct} ({por()})"):
+                try:
+                    _poner_configuracion(lineas_conf)
+                except Exception:
+                    for svc, tpl in antes_tpl.items():
+                        if tpl is not None:
+                            motor().editar_plantilla(svc, lambda t, x=tpl: x)
+                    raise
+            auditar("adoptar", ct=ct, secretos=[], configuracion=configuracion)
+            return render_template("resultado.html", titulo=f"Adoptado en CT{ct}", ok=True,
+                                   texto=f"{len(configuracion)} variable(s) de configuración copiadas del CT a la "
+                                         "plantilla, con el valor que tienen allí.", volver=url_for("adoptar", ct=ct))
         mapa = motor().mapa()
         for _, nombre, _, _ in elegidas:
             if MT.seccion_de(mapa, nombre):
@@ -2966,6 +3017,7 @@ def _registrar(app: Flask) -> None:
             huellas[nombre] = info["huella"]
         antes_mapa = motor().mapa_texto()
         antes_tpl = {v["servicio"]: motor().plantilla(v["servicio"]) for _, _, _, v in elegidas}
+        antes_tpl.update({candidatas[v]["servicio"]: motor().plantilla(candidatas[v]["servicio"]) for v in configuracion})
         with motor().escritor(f"web adoptar CT{ct} ({por()})"):
             op = ext("diario").abrir("adoptar", ",".join(n for _, n, _, _ in elegidas), [str(ct)], por())
             try:
@@ -2977,6 +3029,7 @@ def _registrar(app: Flask) -> None:
                     motor().editar_mapa(lambda t, n=nombre, e=entrada: MT.anadir_entrada(t, "services", n, e))
                     motor().editar_plantilla(v["servicio"], lambda t, x=var, n=nombre: MT.fijar_linea_plantilla(
                         t, x, f"{x}=${{SECRET:{n}}}"))
+                _poner_configuracion(lineas_conf)
                 r = motor().capturar(ctv, g.sesion.clave())
                 if not r.ok or "No se escribe nada" in r.texto:
                     raise Conflicto(f"La captura falló; se deshacen el mapa y la plantilla. {r.texto[-400:]}")

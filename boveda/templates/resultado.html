@@ -11,8 +11,7 @@
 <div class="aviso">Revoca el valor viejo donde lo tuvieras guardado fuera de la bóveda (otro panel, un fichero suelto):
   rotar aquí no lo borra.</div>
 {% endif %}
-{% if configuracion %}<div class="aviso">Marcadas como configuración (no se tocan): {{ configuracion|join(", ") }}. Ojo: la
-  próxima entrega completa las quitaría del CT si no están en la plantilla; añádelas a mano.</div>{% endif %}
+{% if configuracion %}<div class="aviso">Copiadas a la plantilla como configuración, con el valor que tienen en el CT: {{ configuracion|join(", ") }}.</div>{% endif %}
 {% for r in resultados or [] %}<h2>{{ r.etiqueta or ("CT " ~ r.ct) }} · <span class="{{ 'ok' if r.ok else 'mal' }}">{{ "bien" if r.ok else "mal" }}</span></h2>
 <pre>{{ r.texto }}</pre>{% endfor %}
 {% if filas %}<h2>Verificación</h2><div class="tabla"><table><caption class="solo-lector">Resultado de la verificación</caption><tr><th scope="col">CT</th><th scope="col">Variable</th><th scope="col">Estado</th></tr>
