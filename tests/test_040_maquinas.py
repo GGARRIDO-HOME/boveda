@@ -261,5 +261,6 @@ def test_el_programa_en_una_maquina_sale_en_las_listas(tmp_path, estado, doble, 
     assert 'href="/programas/web"' in nav.get("/programas").get_data(as_text=True)
     assert nav.get("/programas/web").status_code == 200
     r = nav.post("/programas/nuevo", {"servicio": "otro", "ct": "web1", "ruta": "/srv/otro/.env"})
-    assert r.status_code == 400 and "ya está el programa «web»" in r.get_data(as_text=True)
+    # 0.8.7: un segundo programa en la misma máquina entra como secundario (antes se negaba).
+    assert r.status_code == 200 and doble.mapa()["despliegues"]["otro"]["secundario"] is True
     assert nav.get("/adoptar").status_code == 200            # adoptar sigue siendo solo de CT y no se rompe

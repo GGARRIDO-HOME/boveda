@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.8.7
+Seguridad: no
+
+- **Varios programas en un CT.** Un CT tenía como mucho un programa principal y uno secundario, y al importar un
+  segundo `.env` de un CT que ya tenía programa la bóveda se negaba («ya está el programa…»). Pasó en el CT 139, que
+  tiene tres ficheros con secretos en la misma carpeta. Ahora un CT tiene un principal (el del healthcheck y el de
+  `--rollback`) y tantos secundarios como ficheros: importar o añadir un programa en un CT con principal lo marca
+  `secundario`. Al desplegar el CT se comparan todos antes de escribir ninguno, y se escriben y reinician todos.
+- Sigue sin valer que dos programas escriban el mismo fichero de un CT (el registro lo rechaza), dos principales,
+  o secundarios sin principal. Si se retira o se mueve el principal, el primer secundario pasa a principal.
+- Al importar un segundo fichero de una carpeta ya importada, el nombre propuesto lleva el del fichero
+  (`weadding-staging-secretos`) en vez de repetir el de la carpeta.
+
 ## 0.8.6
 Seguridad: no
 

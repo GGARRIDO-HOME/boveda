@@ -86,6 +86,7 @@ class Desplegador:
         self.reinicios: dict = {}      # servicio -> compose | systemd | ninguno (ausente: compose)
         self.pruebas: dict = {}        # servicio -> prueba_funcional normalizada, si la declara
         self.leido: dict = {}          # ruta -> bytes leídos al comparar (None si no existía): base de la huella previa
+        self.secundarios: list = []    # 0.8.7: [(servicio, ruta)] de los demás programas del CT, en orden del mapa
         self.origen: str = ""          # con --ct-destino: el CT del que sale el programa (self.ct es el destino)
 
     # ── lugares ──────────────────────────────────────────────────────────────
@@ -375,7 +376,7 @@ class Desplegador:
     def reiniciar(self, solo: str, aplicar: bool) -> int:
         """Tras parchear UNA línea de un .env (escritor env_linea): recrear sin
         volver a generar el fichero. Mismo reinicio, healthcheck y cerrojo."""
-        pares = [(self.svc, self.ruta)] + ([self.secundario] if self.secundario else [])
+        pares = [(self.svc, self.ruta)] + list(self.secundarios)
         elegidos = [(s, r) for s, r in pares if not solo or s == solo]
         if not elegidos:
             err(f"ERROR: el CT {self.ct} no tiene el servicio '{solo}'")
@@ -418,8 +419,7 @@ class Desplegador:
         out(f"\n{GRIS}Comparación con producción:{FIN}")
         if not self.diff_envs(texto, self.ct, self.ruta):
             return 1                                                 # set -e
-        if self.secundario:
-            svc2, ruta2 = self.secundario
+        for svc2, ruta2 in self.secundarios:       # 0.8.7: todos se comparan antes de escribir ninguno
             out(f"\n{VERDE}═══ CT{self.ct} · {svc2} · {ruta2}{FIN}")
             texto2 = self.render_env(svc2)
             if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):
@@ -448,8 +448,7 @@ class Desplegador:
             return 1                                                 # set -e
         out(f"  {VERDE}desplegado{FIN} {self.ruta}")
 
-        if self.secundario:
-            svc2, ruta2 = self.secundario
+        for svc2, ruta2 in self.secundarios:
             # ANTES, si el render fallaba aquí, se desplegaba un .env VACÍO al
             # segundo servicio del contenedor.
             texto2 = self.render_env(svc2)
@@ -467,7 +466,7 @@ class Desplegador:
         if not self.restart_service(self.ct, self.svc, self.ruta):
             return 1                                                 # set -e
         out(f"\n{GRIS}Healthcheck...{FIN}")
-        pruebas = [self.svc] + ([self.secundario[0]] if self.secundario else [])
+        pruebas = [self.svc] + [s for s, _ in self.secundarios]
         if self.healthcheck(self.ct, self.svc) and all(self.prueba(self.ct, s) for s in pruebas):
             if self.origen:
                 out(f"\n{VERDE}✓ Despliegue completo en CT{self.ct}. Sin --rollback para un destino: la copia previa "
@@ -599,7 +598,7 @@ def _con_destino(a: dict, dep: "Desplegador", origen: str, programa: str) -> int
         return 1
     nuevo = Desplegador(destino, programa)
     nuevo.nodo = nodo
-    nuevo.svc, nuevo.ruta, nuevo.secundario = dep.svc, dep.ruta, dep.secundario
+    nuevo.svc, nuevo.ruta, nuevo.secundarios = dep.svc, dep.ruta, list(dep.secundarios)
     nuevo.unidades, nuevo.reinicios, nuevo.pruebas = dep.unidades, dep.reinicios, dep.pruebas
     nuevo.origen = origen
     try:
@@ -622,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         # desplegaría a medias.
         try:
             tablas = registro.tablas_deployer()
+            secundarios = registro.secundarios_por_ct()
         except (registro.ErrorRegistro, _datos.ErrorDatos, OSError):
             err("ERROR: no se pudo leer el registro de despliegues (ops/vault-mapa.yaml, sección despliegues).")
             err("       No se despliega nada.")
@@ -641,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
             out(f"Nodo vacio para el CT {ct}")
             return 1
         dep.svc, dep.ruta = svc, tablas["CT_RUTA"][ct]
-        dep.secundario = (tablas["CT_SVC2"][ct], tablas["CT_RUTA2"][ct]) if ct in tablas["CT_SVC2"] else None
+        dep.secundarios = list(secundarios.get(ct, []))
         dep.unidades = tablas["UNIDAD"]
         # Campos opcionales por servicio (ausentes = lo de siempre). La misma lectura
         # del registro: si falla, ya se ha cortado arriba.

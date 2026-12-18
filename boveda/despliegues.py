@@ -72,7 +72,7 @@ def normalizar(crudo) -> dict:
         return {}       # 0.4.13: `despliegues: {}` es un registro sin programas (p. ej. tras retirar el último)
     if not isinstance(crudo, dict):
         raise ErrorDespliegues("el mapa no tiene sección `despliegues`")
-    salida, principal, secundario = {}, {}, {}
+    salida, principal, secundario, ficheros = {}, {}, {}, {}
     for nombre, e in crudo.items():
         if not NOMBRE_OK.match(str(nombre)):
             raise ErrorDespliegues(f"nombre de servicio inválido: {nombre!r}")
@@ -93,15 +93,24 @@ def normalizar(crudo) -> dict:
         if pf is not None and reinicio == "ninguno":
             raise ErrorDespliegues(f"{nombre}: una `prueba_funcional` necesita un reinicio: el proceso que prueba "
                                    f"tiene que haber cargado el .env nuevo")
+        # 0.8.7: un CT tiene un programa principal (el del healthcheck y el --rollback) y tantos secundarios como
+        # ficheros haga falta entregar en él; antes, uno solo. Lo que no puede haber es dos programas que escriban el
+        # mismo fichero: el segundo pisaría al primero en cada entrega.
         es_sec = bool(e.get("secundario", False))
-        tabla = secundario if es_sec else principal
-        if e["ct"] in tabla:
-            raise ErrorDespliegues(f"CT {e['ct']}: dos servicios {'secundarios' if es_sec else 'principales'} "
-                                   f"({tabla[e['ct']]} y {nombre}); el deployer solo admite uno de cada")
-        tabla[e["ct"]] = nombre
+        if (e["ct"], env) in ficheros:
+            raise ErrorDespliegues(f"CT {e['ct']}: {ficheros[(e['ct'], env)]} y {nombre} escriben el mismo "
+                                   f"fichero {env}")
+        ficheros[(e["ct"], env)] = nombre
+        if es_sec:
+            secundario.setdefault(e["ct"], []).append(nombre)
+        elif e["ct"] in principal:
+            raise ErrorDespliegues(f"CT {e['ct']}: dos servicios principales ({principal[e['ct']]} y {nombre}); "
+                                   f"marca uno como `secundario: true`")
+        else:
+            principal[e["ct"]] = nombre
         salida[nombre] = {"ct": e["ct"], "env": env, "secundario": es_sec, "unidad": unidad,
                           "reinicio": reinicio, "prueba": pf}
-    for ct, nombre in secundario.items():
+    for ct, nombres in secundario.items():
         if ct not in principal:
-            raise ErrorDespliegues(f"{nombre} es secundario en el CT {ct}, pero ese CT no tiene servicio principal")
+            raise ErrorDespliegues(f"{nombres[0]} es secundario en el CT {ct}, pero ese CT no tiene servicio principal")
     return salida

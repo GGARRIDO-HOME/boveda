@@ -851,14 +851,14 @@ def test_retirar_el_ultimo_programa(abierto, doble):
     assert abierto.get("/programas").status_code == 200
 
 
-def test_nuevo_programa_en_un_ct_con_otro_principal_se_niega_sin_escribir(abierto, doble):
-    """0.4.13: en CT 140, «prueba» en el CT 199 de «preuba» dejaba dos principales y el registro dejaba de cargar."""
-    antes = (doble.texto_mapa, dict(doble.plantillas), {k: dict(v) for k, v in doble.vault.items()})
-    r = abierto.post("/programas/nuevo", {"servicio": "otra", "ct": "201", "reinicio": "ninguno",
-                                          "v0_var": "OTRA_TOK", "v0_origen": "generado"})
-    html = r.get_data(as_text=True)
-    assert r.status_code == 400 and "ya está el programa «tienda»" in html and "Retirar" in html
-    assert (doble.texto_mapa, dict(doble.plantillas), {k: dict(v) for k, v in doble.vault.items()}) == antes
+def test_nuevo_programa_en_un_ct_con_otro_principal_entra_como_secundario(abierto, doble):
+    """0.4.13 lo negaba (un principal por CT y el registro no cargaba con dos). 0.8.7: un CT tiene un principal y
+    tantos secundarios como ficheros; el nuevo entra marcado `secundario` y el registro sigue cargando."""
+    r = abierto.post("/programas/nuevo", {"servicio": "otra", "ct": "201", "ruta": "/opt/otra/.env",
+                                          "reinicio": "ninguno", "v0_var": "OTRA_TOK", "v0_origen": "generado"})
+    assert r.status_code == 200, r.get_data(as_text=True)
+    desp = yaml.safe_load(doble.texto_mapa)["despliegues"]
+    assert desp["otra"]["secundario"] is True and not desp["tienda"].get("secundario")
 
 
 def test_nuevo_programa_con_el_mismo_fichero_que_otro_se_niega(abierto, doble):

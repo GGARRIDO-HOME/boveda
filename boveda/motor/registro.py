@@ -95,15 +95,30 @@ def despliegues(mapa: pathlib.Path | None = None) -> dict:
 
 
 def tablas_deployer(mapa: pathlib.Path | None = None) -> dict:
+    """Las tablas de bash del desplegador. 0.8.7: con varios secundarios en un CT, CT_SVC2/CT_RUTA2 dan el primero;
+    todos están en secundarios_por_ct()."""
     d = despliegues(mapa)
     t = {"CT_SVC": {}, "CT_RUTA": {}, "CT_SVC2": {}, "CT_RUTA2": {}, "UNIDAD": {}}
     for nombre, e in d.items():
-        sufijo = "2" if e["secundario"] else ""
-        t["CT_SVC" + sufijo][str(e["ct"])] = nombre
-        t["CT_RUTA" + sufijo][str(e["ct"])] = e["env"]
+        ct = str(e["ct"])
+        if e["secundario"]:
+            t["CT_SVC2"].setdefault(ct, nombre)
+            t["CT_RUTA2"].setdefault(ct, e["env"])
+        else:
+            t["CT_SVC"][ct] = nombre
+            t["CT_RUTA"][ct] = e["env"]
         if e["unidad"]:
             t["UNIDAD"][nombre] = e["unidad"]
     return t
+
+
+def secundarios_por_ct(mapa: pathlib.Path | None = None) -> dict:
+    """0.8.7: CT -> [(programa, ruta)] de sus secundarios, en el orden del mapa."""
+    s = {}
+    for nombre, e in despliegues(mapa).items():
+        if e["secundario"]:
+            s.setdefault(str(e["ct"]), []).append((nombre, e["env"]))
+    return s
 
 
 def bash(mapa: pathlib.Path | None = None) -> str:

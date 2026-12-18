@@ -142,8 +142,12 @@ despliegues:
 - `ct` es un entero; `env`, una ruta absoluta sin comodines, comillas, `$`, espacios ni `\`.
 - `unidad` (opcional) es la unidad de systemd o el servicio de compose si no se llama como el
   despliegue. No puede empezar por guion: el desplegador la usa sin comillas.
-- Un guest tiene como mucho un despliegue principal y uno `secundario`, y no hay secundario sin
-  principal.
+- Un guest tiene un despliegue principal y tantos `secundario` como ficheros haya que entregar en él
+  (0.8.7; antes, uno). No hay secundario sin principal, ni dos despliegues que escriban el mismo
+  fichero. El principal es el del healthcheck y el de `--rollback`; al desplegar el guest se
+  comparan todos antes de escribir ninguno, y se escriben y reinician todos. Al importar o añadir un
+  programa en un guest que ya tiene principal, la web lo marca `secundario`; si se retira o se mueve
+  el principal, el primer secundario pasa a principal.
 - `reinicio` (opcional, por defecto `compose`) dice cómo se reinicia el servicio tras escribir su
   `.env`:
   - `compose`: lo de siempre. `docker compose up -d` con los ficheros de compose del contenedor, o
@@ -166,8 +170,6 @@ despliegues:
   - `espera` es el código HTTP esperado (100 a 599, por defecto 200). `timeout` son segundos (1 a 60,
     por defecto 15).
   - No puede ir con `reinicio: ninguno`: probaría el proceso viejo.
-- Un guest tiene como mucho un despliegue principal y uno `secundario`, y no hay secundario sin
-  principal.
 
 Los campos `reinicio` y `prueba_funcional` son opcionales: un registro sin ellos se despliega como
 antes, con las mismas órdenes. Las reglas viven en `boveda/despliegues.py`, que comparten el

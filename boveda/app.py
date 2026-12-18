@@ -814,26 +814,25 @@ def _campos_datos() -> dict:
             "prueba_funcional": prueba}
 
 
-def _exigir_programa_cabe(mapa: dict, svc: str, entrada: dict) -> None:
-    """0.4.13: antes de escribir nada, que el registro siga valiendo con el programa nuevo (un principal por CT, un
-    fichero por programa). Si no, se dice qué hacer en vez de dejar un registro que el motor no carga."""
+def _exigir_programa_cabe(mapa: dict, svc: str, entrada: dict) -> dict:
+    """0.4.13: antes de escribir nada, que el registro siga valiendo con el programa nuevo (un fichero por programa).
+    Si no, se dice qué hacer en vez de dejar un registro que el motor no carga. 0.8.7: en un CT que ya tiene su
+    programa principal, el nuevo entra como secundario (un CT admite tantos como ficheros); devuelve la entrada tal
+    como se escribirá."""
     desp = mapa.get("despliegues") or {}
     for otro, e in desp.items():
         if isinstance(e, dict) and e.get("ct") == entrada["ct"] and e.get("env") == entrada["env"]:
             raise S.EntradaInvalida(f"El programa «{otro}» ya escribe {entrada['env']} en {entrada['ct']}: elige otro "
                                     f"fichero, o retira «{otro}» antes (su página → «Más opciones» → «Retirar»).")
+    if any(isinstance(x, dict) and x.get("ct") == entrada["ct"] and not x.get("secundario") for x in desp.values()):
+        entrada = {**entrada, "secundario": True}
     try:
         # El desplegador indexa por destino (CT o máquina): un programa principal en cada uno.
         DESP.normalizar({**{n: x for n, x in desp.items() if isinstance(x, dict) and DESP.destino_ok(x.get("ct"))},
                          svc: entrada})
     except DESP.ErrorDespliegues as e:
-        if "principales" in str(e):
-            otro = next((n for n, x in desp.items() if isinstance(x, dict) and x.get("ct") == entrada["ct"]
-                         and not x.get("secundario")), "otro")
-            raise S.EntradaInvalida(f"En {entrada['ct']} ya está el programa «{otro}». Cada CT tiene un programa "
-                                    f"principal: retira «{otro}» antes (su página → «Más opciones» → «Retirar»), o "
-                                    "usa otro destino.") from None
         raise S.EntradaInvalida(f"El registro no quedaría válido: {e}") from None
+    return entrada
 
 
 def _plan_mapa(texto: str, plan: dict) -> str:
@@ -843,10 +842,27 @@ def _plan_mapa(texto: str, plan: dict) -> str:
             texto = MT.fijar_clave_despliegue(texto, svc, clave, valor)
         return texto
     if plan["accion"] == "mover":
-        return MT.cambiar_ct_programa(texto, svc, plan["ct"])
+        return _ascender_secundario(MT.cambiar_ct_programa(texto, svc, plan["ct"]), texto, svc)
     if plan["accion"] == "retirar":
-        return MT.retirar_programa(texto, svc)
+        return _ascender_secundario(MT.retirar_programa(texto, svc), texto, svc)
     raise S.EntradaInvalida("Acción desconocida.")
+
+
+def _ascender_secundario(despues: str, antes: str, svc: str) -> str:
+    """0.8.7: si `svc` era el principal de su CT y se va (retirado o movido), el primer secundario que queda en ese
+    CT pasa a principal. Sin esto, el registro se quedaría con secundarios sin principal y no cargaría."""
+    previo = ((yaml.safe_load(antes) or {}).get("despliegues") or {}).get(svc) or {}
+    if not isinstance(previo, dict) or previo.get("secundario"):
+        return despues
+    quedan = (yaml.safe_load(despues) or {}).get("despliegues") or {}
+    del_ct = [n for n, e in quedan.items() if isinstance(e, dict) and e.get("ct") == previo.get("ct")]
+    if not del_ct or any(not quedan[n].get("secundario") for n in del_ct):
+        return despues
+    try:
+        return MT.fijar_clave_despliegue(despues, del_ct[0], "secundario", None)
+    except MT.EdicionImposible as e:
+        raise S.EntradaInvalida(f"«{del_ct[0]}» tendría que pasar a principal de {previo.get('ct')} y no se pudo "
+                                f"editar el mapa: {e}") from None
 
 
 def _plan_plantilla(texto: str, plan: dict) -> str:
@@ -1537,6 +1553,11 @@ def _registrar(app: Flask) -> None:
             return error(f"No se pudo leer {ruta} en {m['texto']}: {info['motivo']}", 502)
         svc = request.args.get("servicio", "").strip() or _servicio_propuesto(ruta)
         svc = svc if S.SERVICIO_OK.match(svc) and len(svc) <= 64 else _servicio_propuesto(ruta)
+        if not request.args.get("servicio") and motor().plantilla(svc) is not None:
+            # 0.8.7: varios ficheros de una carpeta (backend.env, secretos.env…) no proponen el mismo nombre.
+            fichero = re.sub(r"[^a-z0-9-]+", "-", ruta.rsplit("/", 1)[-1].removesuffix(".env").lower()).strip("-")
+            if fichero:
+                svc = f"{svc}-{fichero}"[:64]
         variables = info["variables"]
         propuestos = nombres_propuestos(svc, [v["nombre"] for v in variables if v["gestionable"]],
                                         _nombres_de_secretos(motor().mapa()))
@@ -1593,7 +1614,7 @@ def _registrar(app: Flask) -> None:
         ctv = int(destino) if destino.isdigit() else destino
         entrada = {"ct": ctv, "env": ruta, **({"unidad": unidad} if unidad else {}),
                    **({"reinicio": reinicio} if reinicio != "compose" else {})}
-        _exigir_programa_cabe(mapa, svc, entrada)
+        entrada = _exigir_programa_cabe(mapa, svc, entrada)
         antes_mapa = motor().mapa_texto()
         with motor().escritor(f"web importar {svc} en {destino} ({por()})"):
             op = ext("diario").abrir("importar", svc, [destino], por())
@@ -2161,7 +2182,7 @@ def _registrar(app: Flask) -> None:
         entrada = {"ct": ct, "env": ruta, **({"unidad": unidad} if unidad else {}),
                    **({"reinicio": reinicio} if reinicio != "compose" else {}),
                    **({"mundo": "desarrollo"} if mundo == "desarrollo" else {})}
-        _exigir_programa_cabe(mapa, svc, entrada)
+        entrada = _exigir_programa_cabe(mapa, svc, entrada)
         valores = {}
         try:
             for var, accion, secreto, i in filas:
