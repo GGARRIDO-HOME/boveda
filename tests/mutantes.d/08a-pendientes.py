@@ -8,7 +8,7 @@ MUTANTES = [
      '        for ct in cts:\n            ensayar(ct)\n', '',
      f"{T}test_simular_los_pendientes_de_una_vez"),
     ("0810: se vuelven a simular los ya simulados", AP,
-     '            if (str(e["ct"]), n) not in hechos and e["ct"] not in cts:',
+     '            if (todo or (str(e["ct"]), n) not in hechos or str(e["ct"]) in desalineados) and e["ct"] not in cts:',
      '            if e["ct"] not in cts:',
      f"{T}test_simular_los_pendientes_no_repite_los_ya_simulados"),
     ("0810: sin botón del inventario", NO,

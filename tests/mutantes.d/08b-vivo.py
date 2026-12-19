@@ -11,4 +11,7 @@ MUTANTES = [
      '                        if vault.coincide(clave, real, plantilla, tolerante=fmt == "env_ml"):',
      '                        if vault.coincide(clave, real, plantilla, tolerante=False):',
      f"{T}test_un_pem_escapado_en_un_env_es_el_mismo_valor"),
+    ("0812: el nodo mismo vuelve a pedir `vivo`", VI,
+     '    if lugar.objetivo == _op.CERROJO_NODO:', '    if False:',
+     f"{T}test_el_sasl_passwd_del_nodo_se_lee_sin_pedir_vivo"),
 ]

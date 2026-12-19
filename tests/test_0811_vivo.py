@@ -8,7 +8,7 @@ import textwrap
 
 from boveda.motor.verificacion import vivo
 
-from test_motor_verificacion import _escribir, _vivo, ssh, toy  # noqa: F401  (fixtures)
+from test_motor_verificacion import _escribir, _vivo, por_orden, ssh, toy, VALOR_APP  # noqa: F401  (fixtures)
 
 PEM = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA\n-----END PUBLIC KEY-----"
 
@@ -71,3 +71,34 @@ def test_la_ruta_de_cada_programa():
     assert vivo._ruta(rutas, 201, "cron", None) == "/a/cron.env"
     assert vivo._ruta(rutas, 201, "", None) == "/a/.env"
     assert vivo._ruta(rutas, 201, "cron", "/x") == "/x"
+
+
+# ── 0.8.12: el nodo mismo ─────────────────────────────────────────────────────────────────────────────────────────
+
+MAPA_NODO = textwrap.dedent("""\
+    esquema: 1
+    services:
+      app_token:
+        origen: {clave: APP_TOKEN}
+        captura: "extraer de app"
+        destinos:
+          - {ct: nodo1, fichero: /etc/postfix/sasl_passwd, formato: postfix_sasl}
+    despliegues: {}
+    """)
+
+
+def test_el_sasl_passwd_del_nodo_se_lee_sin_pedir_vivo(toy, ssh, por_orden, capsys, monkeypatch):
+    _escribir(toy, MAPA_NODO)
+    ssh()
+    t = por_orden(ficheros={"/etc/postfix/sasl_passwd": f"[smtp.ejemplo.org]:587 avisos@ejemplo.org:{VALOR_APP}\n"})
+    real_vivo = t.vivo
+
+    def vivo_como_el_nodo(lugar, *a, **k):          # la orden forzada de verdad: `vivo` solo va a un CT
+        if lugar.objetivo == "nodo":
+            raise t.op.OrdenRechazada("esa operación solo va a un CT")
+        return real_vivo(lugar, *a, **k)
+    t.vivo = vivo_como_el_nodo
+    codigo, out = _vivo(capsys, monkeypatch, "--ct", "nodo1")
+    assert "SIN RESPUESTA" not in out and "coinciden 1 · DISTINTOS 0" in out, out
+    assert ("leer", "nodo", "/etc/postfix/sasl_passwd") in t.pedidos
+    assert VALOR_APP not in out

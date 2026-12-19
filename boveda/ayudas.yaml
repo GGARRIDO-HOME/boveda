@@ -445,7 +445,7 @@ nodos.inventario:
 
 salud.simular_pendientes:
   titulo: "Simular los pendientes"
-  que: "Hace la simulación de cada máquina con programas que nunca se han simulado, una tras otra. Solo lee los ficheros de las máquinas: no cambia nada. Después cada una sale en «Diferencias detectadas» con su veredicto."
+  que: "Hace la simulación de cada máquina con programas que nunca se han simulado o cuya última simulación no salió alineada (una simulación vieja, de antes de adoptar o de entregar), una tras otra. «Volver a simular todas» las repasa todas. Solo lee los ficheros de las máquinas: no cambia nada. Después cada una sale en «Diferencias detectadas» con su veredicto."
 
 salud.regenerar_huellas:
   titulo: "Regenerar las huellas"

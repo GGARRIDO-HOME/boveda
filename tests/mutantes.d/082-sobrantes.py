@@ -7,7 +7,7 @@ SA = "boveda/templates/salud.html"
 
 MUTANTES = [
     ("082: los secretos del mapa salen como sobrantes", AP,
-     "            if clave in del_mapa:\n                continue\n            h = huella(clave)",
+     '            if clave in del_mapa or ("__" in clave and clave.split("__", 1)[0] in del_mapa):\n                continue\n            h = huella(clave)',
      "            h = huella(clave)",
      f"{T}test_lista_las_claves_sin_secreto_y_dice_cual_es_copia"),
     ("082: «mismo valor» sin mirar la huella", AP,

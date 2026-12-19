@@ -98,6 +98,7 @@ def test_simular_los_pendientes_de_una_vez(abierto, doble):
 
 
 def test_simular_los_pendientes_no_repite_los_ya_simulados(abierto, doble):
+    doble.solo_ct = {}                   # 0.8.12: uno que no salió alineado sí se repite (test_0812_pendientes)
     abierto.post("/entregar/ensayo", {"ct": "201"})
     antes = doble.llamadas.count(("ensayo", 201))
     abierto.post("/salud/simular", {})

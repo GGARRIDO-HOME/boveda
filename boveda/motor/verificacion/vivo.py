@@ -944,10 +944,16 @@ def _vivo_por_orden(po, ct, entradas, rutas_ct) -> str:
             ficheros.add(_ruta(rutas_ct, ct, serv, fich))
     if not variables:
         variables = {"PATH"}                 # nada que mirar en el entorno: aun así, unidades y ficheros
-    try:
-        d = t.vivo(lugar, variables, sorted(unidades), sorted(ficheros))
-    except _op.ErrorOrden:
-        return ""
+    if lugar.objetivo == _op.CERROJO_NODO:
+        # 0.8.12: el nodo mismo no tiene procesos que mirar por aquí (la orden forzada rechaza `vivo` en el nodo:
+        # «esa operación solo va a un CT»), y sus destinos son ficheros (el sasl_passwd de postfix): se leen con
+        # `leer`. Antes la respuesta vacía se contaba como SIN RESPUESTA (n5 y ser6 en Diagnóstico).
+        d = {"contenedores": [], "unidades": {}, "ficheros": {}}
+    else:
+        try:
+            d = t.vivo(lugar, variables, sorted(unidades), sorted(ficheros))
+        except _op.ErrorOrden:
+            return ""
     _VIVO[str(ct)] = d
     lineas = ["###ENV"]
     for c in d["contenedores"]:

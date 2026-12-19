@@ -558,7 +558,9 @@ def sobrantes(mapa=None) -> list:
     for seccion in S.SECCIONES:
         del_mapa = {clave_en_vault(str(n), seccion): str(n) for n in (mapa.get(seccion) or {})}
         for clave in sorted(vault.get(seccion, ())):
-            if clave in del_mapa:
+            # 0.8.12: `base__algo` es una subclave de un secreto que sí está en el mapa (ci_runner_credenciales__runner,
+            # pdm_tokens__n5: la regla de vault/poner.py). No sobra.
+            if clave in del_mapa or ("__" in clave and clave.split("__", 1)[0] in del_mapa):
                 continue
             h = huella(clave)
             nombre = str(clave).lower()
@@ -1705,14 +1707,20 @@ def _registrar(app: Flask) -> None:
     @requiere_desbloqueo
     def simular_pendientes():
         """0.8.10: simular de una vez las máquinas con programas que nunca se han simulado (Diagnóstico, «Sin simular
-        nunca»). Es el mismo ensayo que «Simular cambios» de cada máquina: solo lectura."""
+        nunca»). Es el mismo ensayo que «Simular cambios» de cada máquina: solo lectura.
+        0.8.12: también las que su última simulación no dio IDENTICO ni EQUIVALENTE (una simulación vieja seguía
+        diciendo PARCIAL o DIFF después de adoptar o de entregar), y con `todo=1`, todas."""
         motivo = solo_lectura_motivo()
         if motivo:
             return error(f"Solo lectura: {motivo}.", 409)
-        hechos = {(str(c), b.get("servicio")) for c, d in ext("ensayos").leer().items() for b in d.get("bloques", [])}
+        ensayos = ext("ensayos").leer()
+        hechos = {(str(c), b.get("servicio")) for c, d in ensayos.items() for b in d.get("bloques", [])}
+        desalineados = {str(c) for c, d in ensayos.items() for b in d.get("bloques", [])
+                        if b.get("veredicto") not in ("IDENTICO", "EQUIVALENTE")}
+        todo = request.form.get("todo") == "1"
         cts = []
         for n, e in despliegues().items():
-            if (str(e["ct"]), n) not in hechos and e["ct"] not in cts:
+            if (todo or (str(e["ct"]), n) not in hechos or str(e["ct"]) in desalineados) and e["ct"] not in cts:
                 cts.append(e["ct"])
         for ct in cts:
             ensayar(ct)

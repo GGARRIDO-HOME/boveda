@@ -113,7 +113,7 @@
   <h2>Diferencias detectadas (última simulación de cada CT){{ ayuda("salud.deriva") }}</h2>
   {% if deriva %}
   <div class="tabla"><table><caption class="solo-lector">Deriva por máquina</caption><tr><th scope="col">CT</th><th scope="col">Servicio</th><th scope="col">Veredicto</th><th scope="col">Solo en el CT</th><th scope="col">Cuándo</th></tr>
-  {% for b in deriva %}<tr><td>{{ b.ct }}</td><td>{{ b.servicio }}</td><td>{{ b.veredicto }}</td>
+  {% for b in deriva %}<tr><td>{{ b.ct }}</td><td>{{ b.servicio }}</td><td>{{ b.veredicto }}{% if b.entregado and b.veredicto not in ["IDENTICO", "EQUIVALENTE"] %} <span class="suave">· entregado después ({{ b.entregado|fecha }}): vuelve a simular para confirmarlo</span>{% endif %}</td>
     <td>{{ b.solo_ct|join(", ") or "—" }}{% if b.solo_ct and desbloqueada %} · <a href="{{ url_for('adoptar', ct=b.ct) }}">adoptar</a>{% endif %}</td>
     <td class="suave">{{ b.cuando|fecha }}</td></tr>{% endfor %}
   </table></div>
@@ -122,9 +122,15 @@
   <h3>Sin simular nunca</h3>
   <p class="suave">No se sabe si su fichero en el CT coincide con lo que entregaría la bóveda: en la máquina, «Simular cambios».</p>
   <ul>{% for ct, svc in sin_simular %}<li><a href="{{ url_for('maquina', destino=ct) }}">CT {{ ct }}</a> · {{ svc }}</li>{% endfor %}</ul>
+  {% endif %}
+  {# 0.8.12: también para las que no salieron alineadas, y «todo» para repasarlas todas. #}
+  {% set desalineadas = (deriva or []) | rejectattr("veredicto", "in", ["IDENTICO", "EQUIVALENTE"]) | list %}
+  {% if sin_simular or deriva %}
   {% if desbloqueada %}
-  <form method="post" action="{{ url_for('simular_pendientes') }}">
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Simular los pendientes</button>{{ ayuda("salud.simular_pendientes") }}
+  <form method="post" action="{{ url_for('simular_pendientes') }}" class="acciones">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% if sin_simular or desalineadas %}<button type="submit">Simular los pendientes</button>{{ ayuda("salud.simular_pendientes") }}{% endif %}
+    <button type="submit" name="todo" value="1" class="secundario">Volver a simular todas</button>
   </form>
   {% else %}<p class="suave">Desbloquea para simularlos.</p>{% endif %}
   {% endif %}

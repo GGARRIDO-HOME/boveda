@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.8.12
+Seguridad: no
+
+- **«Aplicar» ya no quita los PEM de un .env.** Las variables multilínea de un programa (destino `env_ml`, el par JWT
+  del CT 121) van en lo que se entrega, escapadas como las escribe su destino. Antes la plantilla las tenía como
+  comentario: la entrega escribía el PEM en su línea y, acto seguido, el .env entero sin ella; y la simulación las
+  daba como «solo en el CT». Si el valor no se puede leer, la simulación se para en vez de entregar un .env sin él.
+- **Las subclaves no son «valores sin secreto en el mapa».** `pdm_tokens__n5`, `ci_runner_credenciales__runner`,
+  `calibre_web_keys__key`… son partes de un secreto que sí está en el mapa (de 12 avisos, quedan los 5 de verdad).
+- **«Simular los pendientes» repite también las simulaciones que no salieron alineadas** (una vieja, de antes de
+  adoptar o de entregar, seguía diciendo PARCIAL o DIFF), y **«Volver a simular todas»** las repasa todas. La tabla
+  dice cuándo una se entregó después de simularla.
+- **Los destinos del propio nodo ya no salen «SIN RESPUESTA» en «Comprobar los destinos».** El `sasl_passwd` de n5 y
+  ser6 se lee con `leer`; la orden del nodo no acepta `vivo` sobre el nodo, y la respuesta vacía se contaba como caído.
+
 ## 0.8.11
 Seguridad: no
 

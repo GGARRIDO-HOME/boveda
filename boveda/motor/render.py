@@ -91,6 +91,38 @@ def cargar_secrets(d: _datos.Datos | None = None, avisos: list | None = None) ->
     return secrets
 
 
+P_HUECO_ML = re.compile(r"^#\s*([A-Za-z_][A-Za-z0-9_]*)=\.\.\.\s*$")     # «# JWT_KEY=...», de generar_plantillas
+
+
+def lineas_env_ml(servicio: str, d: _datos.Datos, secrets: dict, faltan: list) -> dict:
+    """{VAR: 'VAR="…"'} de los destinos env_ml del programa `servicio`, con el valor escapado por el mismo escritor
+    que usa la entrega (formatos env_ml: salto final repuesto; \\, " y saltos escapados). Un secreto que no se
+    puede leer va a `faltan`: sin él, el render quitaría la línea del CT."""
+    import yaml
+    from .escritores import formatos
+    try:
+        mapa = yaml.safe_load(d.mapa.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    out = {}
+    for seccion in ("services", "infrastructure"):
+        for nombre, e in (mapa.get(seccion) or {}).items():
+            for dest in ((e.get("destinos") or []) if isinstance(e, dict) else []):
+                if not (isinstance(dest, dict) and dest.get("formato") == "env_ml"
+                        and dest.get("servicio") == servicio and dest.get("var")):
+                    continue
+                var = str(dest["var"])
+                clave = str(nombre).upper() if seccion == "services" else str(nombre).lower()
+                if clave not in secrets:
+                    faltan.append(clave)
+                    continue
+                v = secrets[clave]
+                if seccion == "services":
+                    v = v.replace("\\n", "\n")            # sops escribe los saltos de un .env como \n
+                out[var] = formatos._aplicar_env_ml("env_ml", f"{var}=\n", var, None, v).rstrip("\n")
+    return out
+
+
 def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | None = None) -> Render:
     """El .env de un servicio, en memoria. rc 0 si se pudo renderizar entero."""
     d = d or _datos.datos()
@@ -113,10 +145,20 @@ def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | Non
     template = tpl_path.read_text()
     faltan = []
     lineas_out = []
+    # 0.8.12: las variables multilínea del programa (destino env_ml) van en el render, escapadas como las escribe el
+    # destino. Antes la plantilla las tenía como comentario: «Aplicar» escribía el PEM en su línea y, acto seguido,
+    # el .env entero sin ella (CT 121), y la simulación las daba como «solo en el CT».
+    ml = lineas_env_ml(servicio, d, secrets, faltan)
     for linea in template.splitlines():
+        hueco = P_HUECO_ML.match(linea)
+        if hueco and hueco.group(1) in ml:
+            lineas_out.append(ml.pop(hueco.group(1)))
+            continue
         if linea.startswith("#") or not linea.strip():
             lineas_out.append(linea)
             continue
+        if linea.split("=", 1)[0].strip() in ml:
+            ml.pop(linea.split("=", 1)[0].strip())      # la plantilla ya la trae: manda la plantilla
 
         def sustituir(m):
             nombre = m.group(1).upper()
@@ -126,6 +168,7 @@ def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | Non
             return m.group(0)
         lineas_out.append(P_SECRET.sub(sustituir, linea))
 
+    lineas_out += list(ml.values())                     # sin hueco en la plantilla: al final
     renderizado = "\n".join(lineas_out)
     lineas_reales = [l for l in renderizado.splitlines() if l.strip() and not l.startswith("#")]
     render_plano = "\n".join(lineas_reales) + "\n"
