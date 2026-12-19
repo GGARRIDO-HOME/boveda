@@ -89,9 +89,42 @@ def _limites_seccion(lineas: list, seccion: str) -> tuple:
     return cab[0], fin
 
 
+def _flujo(d) -> str:
+    """Un valor en estilo flujo de YAML, en una línea y en el orden de sus claves: `{ct: 121, var: X}`."""
+    return yaml.safe_dump(d, default_flow_style=True, allow_unicode=True, width=10**9, sort_keys=False).strip()
+
+
+def _destinos_en_bloque(lineas: list, j: int, nombre: str) -> int:
+    """0.8.13: `    destinos: [{ct: 121, …}, …]` (en una línea) pasa a una lista de bloque, un `- {…}` por línea, para poder
+    editarla. Devuelve cuántas líneas se añadieron. Con un comentario en la línea se niega: se perdería."""
+    resto = lineas[j][len("    destinos:"):].strip()
+    lista = None
+    if resto.startswith("[") and "#" not in resto:
+        try:
+            lista = yaml.safe_load(resto)
+        except yaml.YAMLError:
+            lista = None
+    if not (isinstance(lista, list) and all(isinstance(d, dict) for d in lista)):
+        raise EdicionImposible(f"«{nombre}»: `destinos` está escrito en una sola línea; edítalo a mano")
+    lineas[j:j + 1] = ["    destinos:"] + [f"    - {_flujo(d)}" for d in lista]
+    return len(lista)
+
+
 def _limites_entrada(lineas: list, seccion: str, nombre: str) -> tuple:
     cab, fin_sec = _limites_seccion(lineas, seccion)
     cabs = [i for i in range(cab + 1, fin_sec) if re.match(rf"^  {re.escape(nombre)}:\s*(#.*)?$", lineas[i])]
+    if not cabs:
+        # 0.8.13: una entrada en una línea (`  dashboard-v2:       {ct: 121, env: /opt/x/.env}`, como están los
+        # despliegues del mapa de verdad) se pasa a bloque para editarla. Con un comentario al final no: se perdería.
+        # `lineas` se cambia aquí mismo; quien llama compara el resultado con lo esperado (_verificar).
+        flujo = [i for i in range(cab + 1, fin_sec)
+                 if re.match(rf"^  {re.escape(nombre)}:[ \t]*\{{.*\}}[ \t]*$", lineas[i])]
+        if len(flujo) == 1:
+            d = yaml.safe_load(lineas[flujo[0]].split(":", 1)[1])
+            if isinstance(d, dict):
+                lineas[flujo[0]:flujo[0] + 1] = [f"  {nombre}:"] + [f"    {k}: {_escalar(v)}" for k, v in d.items()]
+                cab, fin_sec = _limites_seccion(lineas, seccion)
+                cabs = [flujo[0]]
     if len(cabs) != 1:
         raise EdicionImposible(f"«{nombre}»: {len(cabs)} bloques en el mapa, se esperaba 1")
     i = cabs[0]
@@ -169,9 +202,9 @@ def anadir_destino(texto: str, nombre: str, destino: dict) -> str:
         resto = lineas[j][len("    destinos:"):].strip()
         if resto.startswith("[]"):
             lineas[j:j + 1] = ["    destinos:"] + _item_lista(destino, 4)
-        elif resto and not resto.startswith("#"):
-            raise EdicionImposible(f"«{nombre}»: `destinos` está escrito en una sola línea; edítalo a mano")
         else:
+            if resto and not resto.startswith("#"):
+                fin += _destinos_en_bloque(lineas, j, nombre)       # 0.8.13
             k = j + 1
             sangria = None
             while k < fin and (re.match(r"^ {4,}", lineas[k]) or not lineas[k].strip()):
@@ -231,7 +264,7 @@ def cambiar_destino(texto: str, nombre: str, indice: int, nuevo: dict | None) ->
     j = cab[0]
     resto = lineas[j][len("    destinos:"):].strip()
     if resto and not resto.startswith("#") and not resto.startswith("[]"):
-        raise EdicionImposible(f"«{nombre}»: `destinos` está escrito en una sola línea; edítalo a mano")
+        fin += _destinos_en_bloque(lineas, j, nombre)               # 0.8.13
     items = _items_destinos(lineas, j, fin)
     if len(items) != len(actuales):
         raise EdicionImposible(f"«{nombre}»: no encuentro cada destino en el texto; edítalo a mano")
@@ -371,7 +404,7 @@ def _editar_destinos_de(texto: str, seccion: str, nombre: str, svc: str, cambio)
     j = cab[0]
     resto = lineas[j][len("    destinos:"):].strip()
     if resto and not resto.startswith("#") and not resto.startswith("[]"):
-        raise EdicionImposible(f"«{nombre}»: `destinos` está escrito en una sola línea; edítalo a mano")
+        fin += _destinos_en_bloque(lineas, j, nombre)
     # Cada elemento empieza en una línea «- » y acaba antes del siguiente elemento
     # o de algo con sangría menor o igual que su guion.
     items, k = [], j + 1
@@ -404,8 +437,10 @@ def _editar_destinos_de(texto: str, seccion: str, nombre: str, svc: str, cambio)
             nueva = []
             hecho = False
             for l in lineas[a:b]:
-                if not hecho and re.match(r"^\s*(- )?\s*ct:", l):
-                    l = re.sub(r"^((?:\s*- )?\s*ct:[ \t]*)\S+", lambda m: m.group(1) + _escalar(nuevo["ct"]), l, count=1)
+                # 0.8.13: también en flujo, `- {ct: 917, servicio: …` (el valor acaba en la coma o la llave).
+                if not hecho and re.match(r"^\s*(- )?\s*\{?\s*ct:", l):
+                    l = re.sub(r"^((?:\s*- )?\s*\{?\s*ct:[ \t]*)[^,}\s#]+",
+                               lambda m: m.group(1) + _escalar(nuevo["ct"]), l, count=1)
                     hecho = True
                 nueva.append(l)
             if not hecho:

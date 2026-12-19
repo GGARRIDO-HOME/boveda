@@ -1,0 +1,36 @@
+# Mutantes de la 0.8.13: editar el mapa escrito en una línea (despliegues, listas de destinos, `- {ct: …}`).
+T = "tests/test_0813_mapa_en_una_linea.py::"
+MT = "boveda/mapa_texto.py"
+
+MUTANTES = [
+    ("0813: un despliegue en una línea no se encuentra", MT,
+     '        if len(flujo) == 1:\n            d = yaml.safe_load(', '        if False:\n            d = yaml.safe_load(',
+     f"{T}test_retirar_un_programa_escrito_en_una_linea"),
+    ("0813: una línea con comentario se pasa a bloque", MT,
+     r'''                 if re.match(rf"^  {re.escape(nombre)}:[ \t]*\{{.*\}}[ \t]*$", lineas[i])]''',
+     r'''                 if re.match(rf"^  {re.escape(nombre)}:[ \t]*\{{.*\}}", lineas[i])]''',
+     f"{T}test_una_linea_con_comentario_no_se_toca"),
+    ("0813: una lista de destinos en una línea se niega", MT,
+     '        fin += _destinos_en_bloque(lineas, j, nombre)\n    # Cada elemento',
+     '        raise EdicionImposible("una sola línea")\n    # Cada elemento',
+     f"{T}test_retirar_un_programa_escrito_en_una_linea"),
+    ("0813: la lista con comentario se pasa a bloque", MT,
+     '    if resto.startswith("[") and "#" not in resto:', '    if resto.startswith("["):',
+     f"{T}test_una_linea_con_comentario_no_se_toca"),
+    ("0813: el ct en flujo no se cambia", MT,
+     r'''                if not hecho and re.match(r"^\s*(- )?\s*\{?\s*ct:", l):''',
+     r'''                if not hecho and re.match(r"^\s*(- )?\s*ct:", l):''',
+     f"{T}test_mover_de_ct_un_programa_escrito_en_una_linea"),
+    ("0813: el ct en flujo se come la coma", MT,
+     r'''                    l = re.sub(r"^((?:\s*- )?\s*\{?\s*ct:[ \t]*)[^,}\s#]+",''',
+     r'''                    l = re.sub(r"^((?:\s*- )?\s*\{?\s*ct:[ \t]*)\S+",''',
+     f"{T}test_mover_de_ct_un_programa_escrito_en_una_linea"),
+    ("0813: añadir a una lista en una línea se niega", MT,
+     '                fin += _destinos_en_bloque(lineas, j, nombre)       # 0.8.13',
+     '                raise EdicionImposible("una sola línea")',
+     f"{T}test_anadir_y_cambiar_un_destino_de_una_lista_en_una_linea"),
+    ("0813: cambiar un destino de una lista en una línea se niega", MT,
+     '        fin += _destinos_en_bloque(lineas, j, nombre)               # 0.8.13',
+     '        raise EdicionImposible("una sola línea")',
+     f"{T}test_anadir_y_cambiar_un_destino_de_una_lista_en_una_linea"),
+]

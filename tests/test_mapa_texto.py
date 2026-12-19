@@ -109,10 +109,15 @@ def test_marcar_campo():
     _comentarios_intactos(nuevo)
 
 
-def test_flujo_en_una_linea_se_niega():
-    m = MAPA.replace("    destinos: []\n  sin_destinos", "    destinos: [{ct: 1, var: X}]\n  sin_destinos")
+def test_flujo_en_una_linea_con_comentario_se_niega():
+    # 0.8.13: sin comentario, la lista en una línea se pasa a bloque y se edita; con él, se niega (se perdería).
+    m = MAPA.replace("    destinos: []\n  sin_destinos", "    destinos: [{ct: 1, var: X}]  # ojo\n  sin_destinos")
     with pytest.raises(MT.EdicionImposible):
         MT.anadir_destino(m, "vacio", {"ct": 2, "var": "Y"})
+    m = MAPA.replace("    destinos: []\n  sin_destinos", "    destinos: [{ct: 1, var: X}]\n  sin_destinos")
+    nuevo = MT.anadir_destino(m, "vacio", {"ct": 2, "var": "Y"})
+    assert yaml.safe_load(nuevo)["services"]["vacio"]["destinos"] == [{"ct": 1, "var": "X"}, {"ct": 2, "var": "Y"}]
+    _comentarios_intactos(nuevo)
 
 
 PLANTILLA = "# Plantilla\n# OTRA=${SECRET:comentada}\nA=${SECRET:a}\nB=valor de config\n"
@@ -214,9 +219,10 @@ def test_retirar_quita_el_programa_y_sus_destinos_y_deja_destinos_vacios_como_li
 
 
 def test_un_destino_escrito_en_una_linea_no_se_edita_a_ciegas():
+    # 0.8.13: en una línea sí se edita (test_0813_mapa_en_una_linea); con un comentario, no: se perdería.
     t = MAPA_CON_COMENTARIOS.replace("    destinos:\n    - ct: 201          # dónde vive\n      servicio: tienda\n"
                                      "      var: API_TOKEN\n    - ct: 202\n      servicio: notas\n"
-                                     "      var: NOTAS_TOKEN\n", "    destinos: [{ct: 201, servicio: tienda}]\n", 1)
+                                     "      var: NOTAS_TOKEN\n", "    destinos: [{ct: 201, servicio: tienda}]  # ojo\n", 1)
     with pytest.raises(MT.EdicionImposible, match="una sola línea"):
         MT.cambiar_ct_programa(t, "tienda", 205)
 

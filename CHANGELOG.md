@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.8.13
+Seguridad: no
+
+- **«Retirar programa» y «Mover de CT» con el mapa escrito en una línea.** Los despliegues de una línea
+  (`  dashboard-v2: {ct: 121, env: …}`), las listas de destinos en una línea (`destinos: [{ct: 121, …}]`) y los
+  elementos `- {ct: 917, …}` acababan en «no se puede editar»: es como está escrito el mapa de verdad, y al retirar
+  el Dashboard (CT 121) hubo que editarlo a mano. Ahora se pasan a bloque antes de editarlos, el resultado se sigue
+  comprobando contra lo esperado, y una línea con un comentario al final se sigue negando (se perdería).
+
 ## 0.8.12
 Seguridad: no
 
