@@ -358,10 +358,14 @@ pide (A11).
 
 Decidido al revisar el prototipo; corrige lo anterior donde choque.
 
-- **Mapa de la infraestructura en el Resumen.** Nodo → máquinas (CT o VM) → servicios, y SSH directo → servicios.
-  Se ve todo, con el color de lo peor de cada rama (actuar, revisar, al día). Cada pendiente se pinta sobre el nodo,
-  la máquina o el servicio al que toca (`en: nodo:N | maq:K | svc:S`); «Por revisar» solo guarda lo que no cae en
-  ninguna caja. Pulsar una caja abre su detalle con las acciones. En móvil es un árbol en lista.
+- **El Resumen absorbe Pendiente; Pendiente desaparece del menú.** Arriba las cuatro cifras (Equipos, Servicios,
+  Secretos, Claves SSH), cada una con cuántas hay que actuar y cuántas revisar; pulsarla abre su lista filtrada por
+  lo más urgente. Debajo, «Poner al día», la lista entera de lo pendiente con su botón y la comprobación de los
+  destinos. El número del menú y la campana van al Resumen; `/pendiente` lleva al Resumen. Sustituye a D3.
+- **El mapa de la infraestructura vive en Infraestructura › Ver como mapa.** Nodo → máquinas (CT o VM) →
+  servicios, y SSH directo → servicios, con el color de lo peor de cada rama. Cada pendiente se pinta sobre el nodo,
+  la máquina o el servicio al que toca (`en: nodo:N | maq:K | svc:S`), y su «Ver en el mapa» abre ahí con la caja
+  marcada. Pulsar una caja abre su detalle con las acciones. En móvil es un árbol en lista.
 - **Mismas pestañas de estado** en Infraestructura, Servicios, Secretos y Claves SSH: Todos, Hay que actuar, Por
   revisar, Al día, con los colores del mapa. Secretos sigue siendo tabla, y sus categorías pasan a un desplegable
   «Tipo».

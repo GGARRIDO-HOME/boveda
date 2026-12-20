@@ -687,7 +687,7 @@ button.nodo-arbol.sel { outline: 3px solid var(--acento); outline-offset: 1px; }
 button.enlinea-b { margin: 0 0 0 .4rem; padding: .25rem .7rem; font-size: .85rem; }
 @media (max-width: 650px) { .estado-pub span { display: none; } .boton-notas span { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-</style>
+.cifra-est{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .35rem;font-size:.8rem;font-weight:400}.cifra{min-width:0}@media (max-width:40rem){.cifras{grid-template-columns:1fr 1fr}}</style>
 </head>
 <body class="notas">
 <a class="saltar" href="#principal">Saltar al contenido</a>
@@ -714,7 +714,7 @@ button.enlinea-b { margin: 0 0 0 .4rem; padding: .25rem .7rem; font-size: .85rem
   <button type="button" class="ico" id="cambiar-tema" title="Tema claro u oscuro"><span data-ic="luna"></span><span class="solo-lector">Cambiar entre tema claro y oscuro</span></button>
   <span id="cerrojo"></span>
   <span id="publicacion"></span>
-  <a class="ico avisos" href="#pendiente" id="campana"><span data-ic="campana"></span><span class="solo-lector" id="campana-texto"></span><i aria-hidden="true"></i></a>
+  <a class="ico avisos" href="#resumen" id="campana"><span data-ic="campana"></span><span class="solo-lector" id="campana-texto"></span><i aria-hidden="true"></i></a>
   <div class="sesion" id="sesion"></div>
 </header>
 <main id="principal" tabindex="-1"></main>
@@ -836,14 +836,13 @@ function pendientes() {
 
 /* ── Menú, cabecera y vistas ─────────────────────────────────────────────────────── */
 const MENU = [
-  ['resumen', 'Resumen', 'inicio', ['resumen']],
+  ['resumen', 'Resumen', 'inicio', ['resumen', 'pendiente', 'aceptar', 'propuesta']],
   'Gestión',
   ['infraestructura', 'Infraestructura', 'servidor', ['infraestructura', 'maquina', 'nodo', 'importar', 'alta']],
   ['servicios', 'Servicios', 'rejilla', ['servicios', 'servicio', 'nuevo-servicio']],
   ['secretos', 'Secretos', 'llave', ['secretos', 'secreto']],
   ['claves', 'Claves SSH', 'ssh', ['claves']],
   'Supervisión',
-  ['pendiente', 'Pendiente', 'actividad', ['pendiente', 'aceptar', 'propuesta']],
   ['actividad', 'Actividad', 'reloj', ['actividad']],
   null,
   ['miembros', 'Miembros', 'personas', ['miembros', 'mi-acceso']],
@@ -853,8 +852,8 @@ function vistaActual() { const h = location.hash.slice(1) || 'resumen'; const m 
 function pintarMenu() {
   const [v] = vistaActual(), n = pendientes().length;
   $('#menu').innerHTML = MENU.map(x => x === null ? '<span class="hueco"></span>' : typeof x == 'string' ? `<p class="grupo" aria-hidden="true">${x}</p>` :
-    `<a class="entrada" href="#${x[0]}"${x[3].includes(v) ? ' aria-current="page"' : ''}>${ic(x[2])}<span>${x[1]}</span>${x[0] == 'pendiente' && n ? `<span class="num" aria-label="${n} por revisar">${n}</span>` : ''}</a>`).join('');
-  $('#campana-texto').textContent = `Pendiente: ${n}`;
+    `<a class="entrada" href="#${x[0]}"${x[3].includes(v) ? ' aria-current="page"' : ''}>${ic(x[2])}<span>${x[1]}</span>${x[0] == 'resumen' && n ? `<span class="num" aria-label="${n} por revisar">${n}</span>` : ''}</a>`).join('');
+  $('#campana-texto').textContent = `Pendiente en el Resumen: ${n}`;
   $('#campana i').hidden = !n;
   $('#sesion').innerHTML = S.abierta ? `<span class="etiqueta ok" title="Se bloquea tras 15 min sin usarla">abierta</span><button type="button" class="secundario" onclick="bloquear()">${ic('abierto')}Bloquear</button>`
     : `<button type="button" onclick="desbloquear()">${ic('candado')}Desbloquear</button>`;
@@ -885,25 +884,27 @@ addEventListener('hashchange', () => { S.sel = S.selSig || null; S.selSig = null
 
 /* Resumen */
 V.resumen = () => {
-  const gen = pendientes().filter(x => !x.en), auto = pendientes().filter(x => x.auto);
-  return `<div class="cabeza"><h1>Resumen</h1></div>
-  ${nota('El mapa de la infraestructura, con lo pendiente encima', 'Nodo → máquina → servicio (o SSH directo → máquina → servicio), todo, y cada caja con el color de lo peor que tiene debajo. Pulsa una caja: sale lo suyo con sus botones. «Por revisar» queda solo para lo que no es de ninguna caja. Desaparece «Servicios con algo pendiente»: ya se ve en el mapa.')}
+  const p = pendientes(), auto = p.filter(x => x.auto);
+  const peor = (l, nv) => { const e = l.map(nv); return e.includes('grave') ? 'grave' : e.includes('leve') ? 'leve' : 'ok'; };
+  const cuantos = (l, nv) => l.filter(x => nv(x) != 'ok').length;
+  const cifra = (h, col, ico, tx, n, l, nv, campo) => { const e = peor(l, nv), c = cuantos(l, nv);
+    return `<a class="cifra" href="#${h}" onclick="S.${campo}='${c ? e : ''}';S.vInfra='lista';S.vSSH='lista'"><span class="cifra-ico ${col}">${ic(ico)}</span><span>${tx}<strong>${n}</strong>${c ? `<small class="cifra-est">${['grave', 'leve'].map(v => { const k = l.filter(x => nv(x) == v).length; return k ? `<span class="punto p-${v}"></span>${k} ${v == 'grave' ? 'actuar' : 'revisar'}` : ''; }).join(' ')}</small>` : '<small class="cifra-est suave">al día</small>'}</span></a>`; };
+  return `<div class="cabeza"><div><h1>Resumen</h1><p class="suave">Lo que hay y lo que falta por hacer, en el orden en que conviene hacerlo. El historial está en <a href="#actividad">Actividad</a>.</p></div></div>
+  ${nota('Absorbe Pendiente', 'Arriba las cifras, cada una con cuántas hay que actuar y cuántas revisar (pulsa para ir a la lista, filtrada por lo más urgente). Debajo, todo lo pendiente con su botón. El mapa de la infraestructura pasa a Infraestructura › Ver como mapa; «Ver en el mapa» te lleva allí con la caja marcada. La campana y el número del menú van al Resumen.')}
   <section class="cifras caja" aria-label="Cifras">
-    <a class="cifra" href="#infraestructura"><span class="cifra-ico azul">${ic('servidor')}</span><span>Equipos<strong>${MAQ.length}</strong></span></a>
-    <a class="cifra" href="#servicios"><span class="cifra-ico verde">${ic('rejilla')}</span><span>Servicios<strong>${Object.keys(SERV).length}</strong></span></a>
-    <a class="cifra" href="#secretos"><span class="cifra-ico violeta">${ic('llave')}</span><span>Secretos<strong>${SEC.length}</strong></span></a>
-    <a class="cifra" href="#claves"><span class="cifra-ico naranja">${ic('ssh')}</span><span>Claves SSH<strong>${SEC.filter(s => s.tipo).length}</strong></span></a>
+    ${cifra('infraestructura', 'azul', 'servidor', 'Equipos', MAQ.length, MAQ, nvMaq, 'fInfra')}
+    ${cifra('servicios', 'verde', 'rejilla', 'Servicios', Object.keys(SERV).length, Object.keys(SERV), nvSvc, 'fServ')}
+    ${cifra('secretos', 'violeta', 'llave', 'Secretos', SEC.length, SEC, nvSec, 'fSec')}
+    ${cifra('claves', 'naranja', 'ssh', 'Claves SSH', ACCESOS.length, ACCESOS, a => a.est, 'fSSH')}
   </section>
-  <div class="vista-general">
-    <section class="caja panel-mapa"><div class="panel-cab"><h2>Infraestructura</h2><a href="#infraestructura">Ver como lista</a></div>${barraMapa()}${mapaInfra({ solo: S.soloPend })}</section>
-    <div class="columna-lado">${S.sel ? detalle(S.sel) : ''}
-    <section class="caja panel-revisar" role="status"><div class="panel-cab"><h2>Por revisar</h2><span class="chip${gen.length ? ' mal' : ''}">${gen.length}</span></div>
-    <p class="suave lado-texto">Lo que no es de ningún nodo, máquina o servicio.</p>
-    ${gen.length ? `<ul class="revisar">${gen.map(x => `<li><a href="#pendiente"><span class="revisar-ico ${x.g == 'grave' ? 'mal' : 'leve'}">${ic('alerta')}</span><span>${x.t}</span>${ic('sigue')}</a></li>`).join('')}</ul>` : `<p class="vacio ok">${ic('bien')} Nada fuera del mapa.</p>`}
-    ${auto.length > 1 ? `<div class="lado-pie"><button onclick="ponerAlDia()">Poner al día (${auto.length})</button></div>` : ''}
-    <a class="pie-panel" href="#pendiente">Todo lo pendiente (${pendientes().length})</a></section></div>
-  </div>`;
+  ${auto.length > 1 ? `<section class="caja puesta"><h2>${ic('capas')} Poner al día</h2><p>La bóveda puede hacer sola ${auto.length} de estas cosas: ${auto.map(x => x.t.toLowerCase()).join('; ')}. No escribe en ninguna máquina: lo que cambiaría algo te lo deja para que lo revises.</p>
+    <button onclick="ponerAlDia()">Poner al día</button></section>` : ''}
+  <h2>Pendiente <span class="chip${p.some(x => x.g == 'grave') ? ' mal' : ''}">${p.length}</span></h2>
+  <section class="caja">${p.length ? `<ol class="pendiente">${p.map(x => `<li class="${x.g}"><div><strong>${x.t}</strong>${x.auto ? '<span class="automatico">lo hace «Poner al día»</span>' : ''}<p class="suave">${x.d}</p><div class="acciones">${x.b}${x.en ? `<a href="#infraestructura" onclick="S.selSig='${x.en}';S.vInfra='mapa'">Ver en el mapa</a>` : ''}</div></div></li>`).join('')}</ol>` : `<p class="vacio ok">${ic('bien')} Nada pendiente.</p>`}</section>
+  <section class="caja"><h2>Comprobación de los destinos</h2><p class="${S.verif.ok ? 'ok' : 'mal'}">La última (${S.verif.cuando}, nocturna a las ${S.hora}) ${S.verif.ok ? `cuadró: ${S.verif.n} de ${S.verif.n}` : 'encontró diferencias'}.</p>
+  <button class="secundario" onclick="comprobarDestinos()">Comprobar ahora</button></section>`;
 };
+V.pendiente = V.resumen;
 
 /* El mapa de la infraestructura: nodo → máquina → servicio, coloreado por lo pendiente */
 const GRAV = { grave: 3, leve: 2, info: 2 };
@@ -1210,19 +1211,7 @@ V.claves = () => {
   return cab + (grupos || '<section class="caja"><p class="suave">Nada con este filtro.</p></section>') + `<p class="acciones"><button class="secundario" onclick="rotarEntrada()">Rotar la clave de entrada</button></p>`;
 };
 
-/* Pendiente (antes Operaciones) */
-V.pendiente = () => {
-  const p = pendientes(), auto = p.filter(x => x.auto);
-  return `<div class="cabeza"><div><h1>Pendiente</h1><p class="suave">Todo lo que hay que hacer, en el orden en que conviene hacerlo. El historial está en <a href="#actividad">Actividad</a>.</p></div></div>
-  ${nota('Antes «Operaciones»; absorbe lo que hacía Diagnóstico', 'Una sola lista con su botón en cada cosa: operaciones a medias, datos y versiones por aceptar, huellas, simular, sobrantes, importar, por migrar y propuestas. Lo que está bien no sale. «Poner al día» hace de una vez lo que la bóveda puede hacer sola.')}
-  ${auto.length > 1 ? `<section class="caja puesta"><h2>${ic('capas')} Poner al día</h2><p>La bóveda puede hacer sola ${auto.length} de estas cosas: ${auto.map(x => x.t.toLowerCase()).join('; ')}. No escribe en ninguna máquina: lo que cambiaría algo te lo deja para que lo revises.</p>
-    <button onclick="ponerAlDia()">Poner al día</button></section>` : ''}
-  <section class="caja">${p.length ? `<ol class="pendiente">${p.map(x => `<li class="${x.g}"><div><strong>${x.t}</strong>${x.auto ? '<span class="automatico">lo hace «Poner al día»</span>' : ''}<p class="suave">${x.d}</p><div class="acciones">${x.b}${x.en ? `<a href="#resumen" onclick="S.selSig='${x.en}'">Ver en el mapa</a>` : ''}</div></div></li>`).join('')}</ol>` : `<p class="vacio ok">${ic('bien')} Nada pendiente.</p>`}</section>
-  <section class="caja"><h2>Comprobación de los destinos</h2><p class="${S.verif.ok ? 'ok' : 'mal'}">La última (${S.verif.cuando}, nocturna) ${S.verif.ok ? `cuadró: ${S.verif.n} de ${S.verif.n}` : 'encontró diferencias'}.</p>
-  <button class="secundario" onclick="comprobarDestinos()">Comprobar ahora</button></section>`;
-};
-
-V.aceptar = () => `<nav class="migas"><ol><li><a href="#pendiente">Pendiente</a></li><li><span aria-current="page">Aceptar datos</span></li></ol></nav>
+V.aceptar = () => `<nav class="migas"><ol><li><a href="#resumen">Resumen</a></li><li><span aria-current="page">Aceptar datos</span></li></ol></nav>
   <h1>Aceptar los datos nuevos</h1>${nota('Página propia (salía de Diagnóstico)', 'Es la pantalla que más hay que leer antes de decidir: por eso no va en una hoja. Al aceptar, sigue sola con «Poner al día».')}
   ${S.datos ? `<p>La copia remota trae un commit que no escribió esta bóveda. Su código se ejecutará con tu identidad abierta: léelo.</p>
   <div class="caja"><dl><dt>Datos aceptados</dt><dd><code>f4b6d22</code></dd><dt>Datos ahora</dt><dd><code>3f2a91c</code></dd><dt>Autor</dt><dd>admin, desde otra máquina</dd></dl></div>
@@ -1236,11 +1225,11 @@ V.aceptar = () => `<nav class="migas"><ol><li><a href="#pendiente">Pendiente</a>
 +    destinos: [{ct: 118, servicio: litellm, var: UI_PASSWORD}]</pre></details>
   <form class="caja" onsubmit="event.preventDefault();ponerAlDia(true)"><label for="frase-ac">Tu frase otra vez</label><input id="frase-ac" type="password" required autocomplete="current-password">
   <button type="submit" class="peligro fuerte">Aceptar y poner al día</button><p class="suave">Después: huellas, coherencia, simular las pendientes, comprobar los destinos y el receptor de los nodos. Se publica solo.</p></form>`
-  : `<p class="ok">${ic('bien')} No hay nada por aceptar.</p><p><a href="#pendiente">Volver a Pendiente</a></p>`}`;
+  : `<p class="ok">${ic('bien')} No hay nada por aceptar.</p><p><a href="#resumen">Volver al Resumen</a></p>`}`;
 
 V.propuesta = id => {
   const p = S.propuestas.find(x => x.id == id); if (!p) return '<h1>No existe</h1>';
-  return `<nav class="migas"><ol><li><a href="#pendiente">Pendiente</a></li><li><span aria-current="page">${p.id}</span></li></ol></nav>
+  return `<nav class="migas"><ol><li><a href="#resumen">Resumen</a></li><li><span aria-current="page">${p.id}</span></li></ol></nav>
   <h1>${p.tipo}: ${p.id}</h1><p><span class="etiqueta ${p.estado == 'pendiente' ? 'ojo' : p.estado == 'rechazada' ? 'mal' : 'ok'}">${p.estado}</span> propuesta por <code>${p.agente}</code> ${p.creada}</p>
   ${nota('Se mantiene', 'Las pendientes salen en Pendiente; el historial, en Miembros › Agentes.')}
   <h2>Lo que propone</h2><dl>${p.datos.map(([a, b]) => `<dt>${a}</dt><dd><code>${b}</code></dd>`).join('')}</dl><h2>Motivo del agente</h2><div class="caja">${p.motivo}</div>
@@ -1278,7 +1267,7 @@ V['mi-acceso'] = () => `<h1>Mi acceso</h1>${nota('Se mantiene; en la 0.9.2, la p
 V.configuracion = () => {
   const f = (h, t, d, i) => `<li><a href="#${h}">${ic(i)}<span class="crece"><strong>${t}</strong><small>${d}</small></span>${ic('sigue')}</a></li>`;
   return `<h1>Configuración</h1><p class="suave">Dónde guarda la bóveda la copia, su versión, los avisos y el mantenimiento.</p>
-  ${nota('De 10 filas a 5', 'Nodos y Destinos pasan a Infraestructura; Importar a cada máquina; Tokens y Propuestas a Miembros y Pendiente. Diagnóstico desaparece: cada cosa está donde afecta. Avisos es nueva (0.9.0).')}
+  ${nota('De 10 filas a 5', 'Nodos y Destinos pasan a Infraestructura; Importar a cada máquina; Tokens y Propuestas a Miembros y al Resumen. Diagnóstico desaparece: cada cosa está donde afecta. Avisos es nueva (0.9.0).')}
   <section class="caja"><h2>Copia y versiones</h2><ul class="filas">${f('repositorio', 'Repositorio', 'Dónde se sube la copia cifrada, y el estado de la última subida', 'nube')}${f('versiones', 'Versiones', 'Actualizar la bóveda o volver a la anterior, con su firma', 'capas')}</ul></section>
   <section class="caja"><h2>Avisos</h2><ul class="filas">${f('avisos', 'Avisos', 'Correo, Telegram o webhook: a dónde avisa la bóveda, y la comprobación nocturna', 'campana')}</ul></section>
   <section class="caja"><h2>Datos y ayuda</h2><ul class="filas">${f('entornos', 'Ficheros enteros', 'Los .env de desarrollo guardados enteros', 'caja')}${f('ayuda', 'Ayuda', 'Qué es cada cosa, y el informe técnico para pedir ayuda', 'alerta')}</ul></section>`;
@@ -1342,7 +1331,7 @@ V.avisos = () => `<nav class="migas"><ol><li><a href="#configuracion">Configurac
 V.entornos = () => `<nav class="migas"><ol><li><a href="#configuracion">Configuración</a></li><li><span aria-current="page">Ficheros enteros</span></li></ol></nav>
   <h1>Ficheros enteros</h1><p class="suave">Los .env de una máquina de desarrollo guardados enteros, como copia. No tienen destinos.</p>${nota('Se mantiene', 'Revelar abre una hoja que se vacía al cerrarse.')}
   <div class="tabla"><table><tr><th>Fichero</th><th></th></tr>${['/home/dev/app/.env', '/home/dev/scripts/.env'].map(r => `<tr><td><code>${r}</code></td><td><button class="secundario" onclick="verFichero('${r}')">Revelar</button></td></tr>`).join('')}</table></div>`;
-V.diagnostico = () => `<h1>Diagnóstico ya no existe</h1>${nota('Se reparte', 'Cada cosa está donde afecta: datos aceptados en Repositorio, versión y firmante en Versiones, operaciones a medias y huellas en Pendiente, el cerrojo en la cabecera, la última comprobación en cada máquina, y el informe técnico completo en Ayuda.')}<p><a href="#pendiente">Ir a Pendiente</a> · <a href="#ayuda">Ayuda</a></p>`;
+V.diagnostico = () => `<h1>Diagnóstico ya no existe</h1>${nota('Se reparte', 'Cada cosa está donde afecta: datos aceptados en Repositorio, versión y firmante en Versiones, operaciones a medias y huellas en el Resumen, el cerrojo en la cabecera, la última comprobación en cada máquina, y el informe técnico completo en Ayuda.')}<p><a href="#resumen">Ir a Pendiente</a> · <a href="#ayuda">Ayuda</a></p>`;
 V.ayuda = () => `<h1>Ayuda</h1>${nota('Recibe el informe técnico de Diagnóstico', 'Lo que no hace falta para trabajar pero sí para pedir ayuda (por ejemplo, al abrir una incidencia del proyecto): un texto para copiar, sin ningún valor ni nombre de secreto.')}
   <dl class="glosario"><dt>Hoja</dt><dd><p>Un cuadro encima de la página para una decisión corta: simular, aplicar y ver el resultado sin perder dónde estabas. En el móvil ocupa toda la pantalla y el botón «atrás» la cierra.</p></dd>
   <dt>Poner al día</dt><dd><p>Lo que la bóveda puede hacer sola tras traer datos o instalar una versión. Nunca escribe en una máquina sin que lo veas.</p></dd>
