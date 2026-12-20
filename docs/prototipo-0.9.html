@@ -779,7 +779,7 @@ const ACCESOS = [
 ];
 const S = {
   abierta: true, pub: 'ok', pubMsg: 'retirar CT 121', pubCuando: 'hace 2 h', falloSubida: false,
-  datos: true, huellas: false, tSec: '', version: 'v0.9.0', minima: 'v0.8.10', repoEdit: 0, remoto: 'git@git.ejemplo.org:casa/boveda-datos.git', hora: '03:30', cerrojo: null, abiertas: [], sel: null, selSig: null, soloPend: false, vInfra: 'lista', vSSH: 'lista', fSSH: '', ofrecido: 'pve3', fInfra: '', fServ: '', fSec: '', qSec: '', tabMiembros: 0,
+  datos: true, huellas: false, tSec: '', version: 'v0.9.0', minima: 'v0.8.10', repoEdit: 0, remoto: 'git@git.ejemplo.org:casa/boveda-datos.git', hora: '03:30', cerrojo: null, abiertas: [], sel: null, selSig: null, soloPend: false, vInfra: 'lista', vSSH: 'lista', vServ: 'lista', fSSH: '', ofrecido: 'pve3', fInfra: '', fServ: '', fSec: '', qSec: '', tabMiembros: 0,
   sobrantes: [{ c: 'old_traefik_token', igual: 'traefik_cf_dns_token' }, { c: 'legacy_api_key', igual: null }],
   propuestas: [{ id: 'p-7', tipo: 'Nuevo secreto', agente: 'agente-dev', estado: 'pendiente', creada: 'hoy 08:02', datos: [['Nombre', 'litellm_redis_password'], ['Servicio', 'litellm'], ['Variable', 'REDIS_PASSWORD'], ['Modo', 'interna']], motivo: 'El compose nuevo de LiteLLM usa Redis con contraseña.' }],
   tokens: [{ n: 'agente-dev', alcance: 'leer y proponer', creado: '2026-11-02', estado: 'activo' }],
@@ -1077,12 +1077,26 @@ V.nodo = n => {
 V.servicios = () => {
   const f = S.fServ, lista = Object.keys(SERV).filter(s => !f || nvSvc(s) == f);
   return `<div class="cabeza"><div><h1>Servicios</h1><p class="suave">${Object.keys(SERV).length} servicios en ${new Set(Object.values(SERV).map(d => d.k)).size} máquinas.</p></div><button onclick="go('nuevo-servicio')">${ic('mas')}Nuevo servicio</button></div>
-  ${nota('Pestañas unificadas', 'Las mismas cuatro que Infraestructura y Secretos (Todos · Hay que actuar · Por revisar · Al día), con los colores del mapa. Antes cada vista tenía las suyas.')}
-  <div class="barra-pestanas">${pestEstado(f, 'fServ', Object.keys(SERV), nvSvc)}</div>
-  ${lista.length ? `<ul class="tarjetas-servicio">${lista.map(s => { const d = SERV[s], m = maq(d.k); return `<li><a class="caja tarjeta" href="#servicio-${s}">
+  ${nota('Pestañas unificadas y tarjetas o mapa', 'Las mismas cuatro pestañas que Infraestructura y Secretos, con los colores del mapa. «Ver como mapa»: máquina → servicio → secretos que recibe; un secreto compartido sale una vez con un cable a cada servicio. Las pestañas también filtran el mapa.')}
+  <div class="barra-pestanas">${pestEstado(f, 'fServ', Object.keys(SERV), nvSvc)}<span class="vista-como"><button type="button" class="secundario" onclick="S.vServ=S.vServ=='mapa'?'lista':'mapa';pintar()">${ic(S.vServ == 'mapa' ? 'menu' : 'mapa')}${S.vServ == 'mapa' ? 'Ver como tarjetas' : 'Ver como mapa'}</button></span></div>
+  ${S.vServ == 'mapa' ? mapaServicios(lista) : lista.length ? `<ul class="tarjetas-servicio">${lista.map(s => { const d = SERV[s], m = maq(d.k); return `<li><a class="caja tarjeta" href="#servicio-${s}">
     <span class="tarjeta-cab"><span class="glifo">${ic('rejilla')}</span><span class="crece"><strong>${s}</strong><small>${tm(m)} · <code>${d.env}</code></small></span></span>
     <span class="tarjeta-pie">${ic('llave')}<span class="crece">${d.vars.filter(v => v[1]).length} secretos</span>${et(m.est)}</span></a></li>`; }).join('')}</ul>` : '<div class="caja vacio">No hay servicios en este estado.</div>'}`;
 };
+
+function mapaServicios(lista) {
+  if (!lista.length) return '<div class="caja vacio">No hay servicios en este estado.</div>';
+  const ks = [...new Set(lista.map(s => SERV[s].k))], ss = ks.flatMap(k => lista.filter(s => SERV[s].k == k));
+  const recibe = s => [...new Set([...SERV[s].vars.filter(v => v[1]).map(v => v[1]), ...SERV[s].otros.map(o => o.s)])];
+  const xs = [...new Set(ss.flatMap(recibe))];
+  const nx = x => { const z = sec(x); return !z ? 'grave' : nvSec(z); };
+  const cols = [ks.map(k => { const m = maq(k); return { key: 'm:' + k, t: tm(m), sub: m.nombre || m.host || '', est: nvMaq(m), href: '#maquina-' + k }; }),
+    ss.map(s => ({ key: 's:' + s, t: s, sub: SERV[s].env, est: nvSvc(s), href: '#servicio-' + s })),
+    xs.map(x => { const n = ss.filter(s => recibe(s).includes(x)).length; return { key: 'x:' + x, t: x, sub: n > 1 ? `compartido por ${n}` : MODOS[(sec(x) || {}).modo || 'interna']?.split(' (')[0] || '', est: nx(x), href: '#secreto-' + idh(x) }; })];
+  const ar = [...ss.map(s => ['m:' + SERV[s].k, 's:' + s]), ...ss.flatMap(s => recibe(s).map(x => ['s:' + s, 'x:' + x]))];
+  const arbol = ss.map(s => `<li><a class="nodo-arbol est-${nvSvc(s)}" href="#servicio-${s}"><span class="punto"></span><span class="crece"><strong>${s}</strong><small>${tm(maq(SERV[s].k))}</small></span></a><ul>${recibe(s).map(x => `<li><a class="nodo-arbol est-${nx(x)}" href="#secreto-${idh(x)}"><span class="punto"></span><span class="crece"><strong>${x}</strong></span></a></li>`).join('')}</ul></li>`).join('');
+  return `<section class="caja"><div class="solo-ancho">${grafo3(cols, ar, 'Servicios y los secretos que reciben', ['Máquina', 'Servicio', 'Secretos'])}</div><ul class="arbol-lista solo-estrecho">${arbol}</ul></section>`;
+}
 
 /* Ficha del servicio */
 V.servicio = s => {
