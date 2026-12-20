@@ -397,7 +397,12 @@ Decidido al revisar el prototipo; corrige lo anterior donde choque.
   `/diagnostico` redirige.
 - **Cerrojo en la cabecera**: un candado que solo sale mientras alguien lo tiene; al pulsarlo dice quién, qué hace
   y desde cuándo. Mientras está cogido, o hay una operación a medias, «Aplicar» se desactiva y dice por qué.
-- **Configuración** queda en cinco filas.
+- **Ficheros enteros pasan a Infraestructura**, en un grupo final «Sin conexión»: cada máquina de la que solo se
+  guarda copia de sus `.env` (`vault/sops/entornos-locales.sops.yaml`), en gris, con sus ficheros y «Revelar» en
+  cada uno. No tienen acciones de entrega: la bóveda no entra en ellas. `/entornos` lleva ahí.
+- **Configuración** queda en cuatro filas: Repositorio, Versiones, Avisos y Ayuda.
+- **Por estudiar:** avisar en el Resumen cuando un fichero entero repita las variables de un servicio gestionado
+  («impórtalo en X y deja de guardar la copia»), comparando sin descifrar.
 
 ## Siguiente paso
 

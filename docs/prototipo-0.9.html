@@ -771,6 +771,7 @@ const SEC = [
   { n: 'wg_borde', seccion: 'services', modo: 'wireguard', tipo: 'wireguard', rotado: '2026-05-05', publica: 'pX3k0sEjemploPublicaWireGuard9fQ=', huella: 'pX3k0s…9fQ=' },
   { n: 'pbs_api_token', seccion: 'infrastructure', modo: 'externa', rotado: '2026-07-07', falta: true, nota: 'Token de la API de copias' },
 ];
+const COPIAS = [{ maq: 'Máquina de desarrollo', ficheros: ['/home/dev/app/.env', '/home/dev/scripts/.env'] }];
 const ACCESOS = [
   { id: 'entrada', clave: 'entrada de la bóveda', huella: 'SHA256:Bv0e…Q7k', origen: 'la bóveda', destinos: [['pve1', 'root'], ['pve2', 'root'], ['vps-web', 'root (restringida)']], est: 'ok', motivo: 'Restringida: solo puede pedir las operaciones del receptor.' },
   { id: 'deploy-web', clave: 'deploy_web', secreto: 'deploy_web', huella: 'SHA256:q8Yv…Lr2', origen: 'vps-web', destinos: [['git.ejemplo.org', 'git']], est: 'ok', motivo: 'La guarda la bóveda y se entrega en /root/.ssh/deploy_web.' },
@@ -846,7 +847,7 @@ const MENU = [
   ['actividad', 'Actividad', 'reloj', ['actividad']],
   null,
   ['miembros', 'Miembros', 'personas', ['miembros', 'mi-acceso']],
-  ['configuracion', 'Configuración', 'ajustes', ['configuracion', 'repositorio', 'versiones', 'avisos', 'entornos', 'diagnostico', 'ayuda']],
+  ['configuracion', 'Configuración', 'ajustes', ['configuracion', 'repositorio', 'versiones', 'avisos', 'diagnostico', 'ayuda']],
 ];
 function vistaActual() { const h = location.hash.slice(1) || 'resumen'; const m = h.match(/^(maquina|nodo|servicio|secreto|importar|alta|propuesta|nuevo-servicio)-(.+)$/); return m ? [m[1], m[2]] : [h, null]; }
 function pintarMenu() {
@@ -1008,13 +1009,17 @@ V.infraestructura = () => {
     <div class="barra-pestanas">${barraMapa()}${vista}</div>${S.sel ? detalle(S.sel) : ''}<section class="caja">${mapaInfra({ solo: S.soloPend })}</section>`;
   return `<div class="cabeza"><div><h1>Infraestructura</h1><p class="suave">Cada nodo, sus máquinas (CT o VM), las que van por SSH directo y sus servicios.</p></div>
     <button onclick="conectarEquipo()">${ic('mas')}Conectar equipo</button></div>
-  ${nota('Absorbe Nodos y Destinos', 'Ya no hay árbol y secciones con las mismas máquinas: una sola lista por nodo, con sus acciones en la cabecera de cada nodo. Un único «Conectar equipo». La lista de CT y VM de cada nodo se actualiza sola.')}
+  ${nota('Absorbe Nodos y Destinos', 'Ya no hay árbol y secciones con las mismas máquinas: una sola lista por nodo, con sus acciones en la cabecera de cada nodo. Al final, «Sin conexión»: las máquinas de las que solo se guarda copia de sus .env (antes Configuración › Ficheros enteros). Un único «Conectar equipo». La lista de CT y VM de cada nodo se actualiza sola.')}
   ${S.ofrecido ? `<div class="aviso">${ic('servidor')} <strong>${S.ofrecido}</strong> está listo para conectar: ya ejecutó la orden de preparación. <button onclick="conectarOfrecido()">Conectar ${S.ofrecido}</button> <button class="secundario" onclick="S.ofrecido=null;pintar()">Descartar</button></div>` : ''}
   <div class="barra-pestanas">${pestEstado(f, 'fInfra', MAQ, nvMaq)}${vista}</div>
   ${sinC ? `<p>${sinC} máquina(s) con servicios sin comprobar. <button class="secundario" onclick="simularTodas()">Simular todas</button></p>` : ''}
   ${grupo}
   <section class="caja nodo"><h2>SSH directo <span class="suave" style="font-weight:400;font-size:.9rem">sin Proxmox</span></h2>
-  ${otras.length ? `<ul class="maquinas">${otras.map(filaMaq).join('')}</ul>` : '<p class="suave">Nada con este filtro.</p>'}</section>`;
+  ${otras.length ? `<ul class="maquinas">${otras.map(filaMaq).join('')}</ul>` : '<p class="suave">Nada con este filtro.</p>'}</section>
+  ${!f || f == 'ok' ? `<section class="caja nodo" id="sin-conexion"><h2>Sin conexión <span class="suave" style="font-weight:400;font-size:.9rem">copias, la bóveda no entra</span></h2>
+  <ul class="maquinas">${COPIAS.map(c => `<li class="maquina"><div class="maquina-cab">${ic('caja')}<strong>${c.maq}</strong><span class="etiqueta">solo copia</span><span class="suave">${c.ficheros.length} ficheros .env guardados enteros</span></div>
+    <ul class="programas">${c.ficheros.map(r => `<li><code>${r}</code> <button class="secundario enlinea-b" onclick="verFichero('${r}')">Revelar</button></li>`).join('')}</ul></li>`).join('')}</ul>
+  <p class="suave">Están en <code>vault/sops/entornos-locales.sops.yaml</code>, por si se pierde la máquina. No se entregan ni se rotan: la bóveda no tiene acceso a ella.</p></section>` : ''}`;
 };
 
 /* Las mismas pestañas de estado en Infraestructura, Servicios y Secretos: los tres colores del mapa */
@@ -1281,10 +1286,10 @@ V['mi-acceso'] = () => `<h1>Mi acceso</h1>${nota('Se mantiene; en la 0.9.2, la p
 V.configuracion = () => {
   const f = (h, t, d, i) => `<li><a href="#${h}">${ic(i)}<span class="crece"><strong>${t}</strong><small>${d}</small></span>${ic('sigue')}</a></li>`;
   return `<h1>Configuración</h1><p class="suave">Dónde guarda la bóveda la copia, su versión, los avisos y el mantenimiento.</p>
-  ${nota('De 10 filas a 5', 'Nodos y Destinos pasan a Infraestructura; Importar a cada máquina; Tokens y Propuestas a Miembros y al Resumen. Diagnóstico desaparece: cada cosa está donde afecta. Avisos es nueva (0.9.0).')}
+  ${nota('De 10 filas a 4', 'Nodos, Destinos y Ficheros enteros pasan a Infraestructura; Importar a cada máquina; Tokens y Propuestas a Miembros y al Resumen. Diagnóstico desaparece: cada cosa está donde afecta. Avisos es nueva (0.9.0).')}
   <section class="caja"><h2>Copia y versiones</h2><ul class="filas">${f('repositorio', 'Repositorio', 'Dónde se sube la copia cifrada, y el estado de la última subida', 'nube')}${f('versiones', 'Versiones', 'Actualizar la bóveda o volver a la anterior, con su firma', 'capas')}</ul></section>
   <section class="caja"><h2>Avisos</h2><ul class="filas">${f('avisos', 'Avisos', 'Correo, Telegram o webhook: a dónde avisa la bóveda, y la comprobación nocturna', 'campana')}</ul></section>
-  <section class="caja"><h2>Datos y ayuda</h2><ul class="filas">${f('entornos', 'Ficheros enteros', 'Los .env de desarrollo guardados enteros', 'caja')}${f('ayuda', 'Ayuda', 'Qué es cada cosa, y el informe técnico para pedir ayuda', 'alerta')}</ul></section>`;
+  <section class="caja"><h2>Ayuda</h2><ul class="filas">${f('ayuda', 'Ayuda', 'Qué es cada cosa, y el informe técnico para pedir ayuda', 'alerta')}</ul></section>`;
 };
 V.repositorio = () => {
   const e = S.repoEdit;
@@ -1342,9 +1347,7 @@ V.avisos = () => `<nav class="migas"><ol><li><a href="#configuracion">Configurac
   <section class="caja"><h2>Comprobación nocturna</h2><p>Sin abrir la identidad: si los nodos y destinos responden, la versión de su receptor y si algún fichero entregado cambió fuera de la bóveda. No lee ningún valor.</p>
   <div class="campo-inline"><label class="casilla" for="noct"><input type="checkbox" id="noct" checked> Cada día a las</label><input id="noct-h" type="time" value="${S.hora}" style="max-width:8rem" onchange="S.hora=this.value;toast('La comprobación será a las '+this.value+'.')"></div>
   <p class="suave">Última: hoy 03:30 · 7 máquinas responden, 1 fichero cambió fuera de la bóveda (CT 126).</p></section>`;
-V.entornos = () => `<nav class="migas"><ol><li><a href="#configuracion">Configuración</a></li><li><span aria-current="page">Ficheros enteros</span></li></ol></nav>
-  <h1>Ficheros enteros</h1><p class="suave">Los .env de una máquina de desarrollo guardados enteros, como copia. No tienen destinos.</p>${nota('Se mantiene', 'Revelar abre una hoja que se vacía al cerrarse.')}
-  <div class="tabla"><table><tr><th>Fichero</th><th></th></tr>${['/home/dev/app/.env', '/home/dev/scripts/.env'].map(r => `<tr><td><code>${r}</code></td><td><button class="secundario" onclick="verFichero('${r}')">Revelar</button></td></tr>`).join('')}</table></div>`;
+V.entornos = () => { setTimeout(() => { S.vInfra = 'lista'; location.replace('#infraestructura'); setTimeout(() => $('#sin-conexion')?.scrollIntoView(), 50); }); return ''; };
 V.diagnostico = () => `<h1>Diagnóstico ya no existe</h1>${nota('Se reparte', 'Cada cosa está donde afecta: datos aceptados en Repositorio, versión y firmante en Versiones, operaciones a medias y huellas en el Resumen, el cerrojo en la cabecera, la última comprobación en cada máquina, y el informe técnico completo en Ayuda.')}<p><a href="#resumen">Ir a Pendiente</a> · <a href="#ayuda">Ayuda</a></p>`;
 V.ayuda = () => `<h1>Ayuda</h1>${nota('Recibe el informe técnico de Diagnóstico', 'Lo que no hace falta para trabajar pero sí para pedir ayuda (por ejemplo, al abrir una incidencia del proyecto): un texto para copiar, sin ningún valor ni nombre de secreto.')}
   <dl class="glosario"><dt>Hoja</dt><dd><p>Un cuadro encima de la página para una decisión corta: simular, aplicar y ver el resultado sin perder dónde estabas. En el móvil ocupa toda la pantalla y el botón «atrás» la cierra.</p></dd>
