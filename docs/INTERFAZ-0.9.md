@@ -1,6 +1,8 @@
 # La interfaz de la 0.9: menos pantallas, menos pasos
 
-Propuesta, sin aplicar. Revisa la web de la 0.8.13 vista a vista. Para cada una dice si **desaparece** (y adónde
+Aprobada (D1–D4 sí), sin aplicar aún. El prototipo navegable, con datos de ejemplo, está en
+[`prototipo-0.9.html`](prototipo-0.9.html): ábrelo en el navegador; cada vista lleva una nota de qué cambia y por qué.
+Donde este texto y el prototipo no coincidan, manda «Lo que fijó el prototipo», al final. Revisa la web de la 0.8.13 vista a vista. Para cada una dice si **desaparece** (y adónde
 va lo que tenía), si **se fusiona** con otra, si **se mantiene** o si **se amplía**. También dice qué pasos que
 hoy encadena el usuario a mano puede hacer la bóveda sola, y qué pantallas pasan a ser una **hoja**, un cuadro
 modal.
@@ -332,7 +334,7 @@ pide (A11).
 | I3 | Las automatizaciones A2, A4, A5, A6, A7, A8, A9, A11 y A12, y A3 si se decide que sí |
 | 0.9.0 | Avisos, ya en Configuración, y A10, que los usa |
 
-## Decisiones abiertas
+## Decisiones (aprobadas)
 
 1. **D1. Publicar sola.** Propuesta: sí. Cada cambio aplicado se guarda con el mensaje que escribe la bóveda y se
    sube si hay remoto. Cambia el principio de la 0.8.5, «nada se publica solo». A favor: hoy nadie revisa nada al
@@ -351,3 +353,42 @@ pide (A11).
    Actividad.
 4. **D4. Orden.** Propuesta: I1, I2 e I3 antes de la 0.9.0, para que Avisos, niveles, passkey y catálogo nazcan en
    la estructura nueva.
+
+## Lo que fijó el prototipo
+
+Decidido al revisar el prototipo; corrige lo anterior donde choque.
+
+- **Mapa de la infraestructura en el Resumen.** Nodo → máquinas (CT o VM) → servicios, y SSH directo → servicios.
+  Se ve todo, con el color de lo peor de cada rama (actuar, revisar, al día). Cada pendiente se pinta sobre el nodo,
+  la máquina o el servicio al que toca (`en: nodo:N | maq:K | svc:S`); «Por revisar» solo guarda lo que no cae en
+  ninguna caja. Pulsar una caja abre su detalle con las acciones. En móvil es un árbol en lista.
+- **Mismas pestañas de estado** en Infraestructura, Servicios, Secretos y Claves SSH: Todos, Hay que actuar, Por
+  revisar, Al día, con los colores del mapa. Secretos sigue siendo tabla, y sus categorías pasan a un desplegable
+  «Tipo».
+- **Lista o mapa.** Infraestructura y Claves SSH tienen el mismo botón «Ver como mapa / Ver como lista». La lista de
+  Claves SSH va por la máquina en la que se entra (como los nodos de Infraestructura), sin tabla debajo. El mapa
+  es: dónde está la privada → clave → dónde entra y como quién. Pulsar una clave abre su detalle (desautorizar,
+  guardarla en la bóveda, rotar).
+- **Repositorio**: un solo cuadro «Copia remota» (dirección, con qué entra, última subida, datos aceptados, copia
+  local). «Cambiar» convierte la dirección en un campo en el sitio; la clave de despliegue y la huella del servidor
+  se confirman dentro del mismo cuadro, no en una hoja, porque hay que ir al proveedor y volver.
+- **Versiones**: la instalada con su firmante; si hay nuevas, un solo «Instalar <la última>» (las intermedias van
+  incluidas); «Volver a esta» en cada versión anterior firmada, instalada antes o no, siempre que no baje de la
+  **versión mínima**. La mínima solo sube cuando una versión lo declara (firmada no es segura: una sesión robada
+  podría bajar a una versión con un fallo conocido); bajar de ella, solo desde la consola de root. Se confirma en
+  una hoja escribiendo la versión.
+- **Avisos**: la hora de la comprobación nocturna se elige (por defecto 03:30). Aviso nuevo: una operación se
+  queda a medias.
+- **Diagnóstico desaparece.** Datos aceptados → Repositorio, y si hay por aceptar → Pendiente. Versión y firmante
+  → Versiones, y una versión nueva → Pendiente como información. Operaciones a medias → Pendiente y «Por revisar»
+  del Resumen, con «Reanudar» y «Marcarla como resuelta». Huellas y coherencia → Pendiente, solo cuando fallan.
+  Última comprobación y deriva → cada máquina y el mapa. El informe técnico → Ayuda, para copiarlo al pedir ayuda.
+  `/diagnostico` redirige.
+- **Cerrojo en la cabecera**: un candado que solo sale mientras alguien lo tiene; al pulsarlo dice quién, qué hace
+  y desde cuándo. Mientras está cogido, o hay una operación a medias, «Aplicar» se desactiva y dice por qué.
+- **Configuración** queda en cinco filas.
+
+## Siguiente paso
+
+Implementar I1 en la app real (`boveda/templates/`, `boveda/static/`): el componente de hoja y `_plan.html`,
+tomando del prototipo `hoja()`, `plan()` y `pasos()`. Luego I2 (fusiones y lo de arriba), I3 y la 0.9.0.

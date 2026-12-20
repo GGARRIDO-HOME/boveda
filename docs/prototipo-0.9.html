@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bóveda 0.9 · prototipo de la interfaz</title>
+<meta name="claude:search" content="Prototipo navegable de la interfaz web de una bóveda de secretos para un homelab, con datos de ejemplo. Se recorren las vistas de infraestructura, servicios, secretos, claves SSH, pendiente y configuración, y las acciones se abren en hojas modales que en el móvil ocupan toda la pantalla. Cada vista lleva notas que dicen qué cambia respecto a la versión anterior.">
+<script>document.documentElement.className += " js";</script>
+<style>
+/* CSS propio y sobrio. Se lee en el móvil. Sin fuentes ni recursos externos. */
+:root { --fondo: #f7f7f5; --texto: #1d1d1b; --suave: #5f5f5a; --borde-campo: #767670; --linea: #d9d9d4; --ok: #1f6f3f;
+        --mal: #a12a1d; --ojo: #8a5a00; --acento: #234e7a; --caja: #ffffff; --entrada: #ffffff;
+        --boton-texto: #ffffff; --aviso-fondo: #fff6df; --aviso-linea: #e6cf8b; --grave-fondo: #fbe9e6;
+        --grave-linea: #e3a79e; --exito-fondo: #e8f4ec; --exito-linea: #9cc9ab; color-scheme: light; }
+/* Modo oscuro: el del sistema, salvo que la página pida el claro; o el oscuro a la fuerza. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --fondo: #161614; --texto: #e8e8e4; --suave: #a3a39c; --borde-campo: #8a8a83; --linea: #3a3a36;
+        --ok: #7fd09a; --mal: #ff8a7a; --ojo: #e6b65c; --acento: #8fb8e6; --caja: #1f1f1c; --entrada: #161614;
+        --boton-texto: #161614; --aviso-fondo: #3a3118; --aviso-linea: #7a6428; --grave-fondo: #3d1f1b;
+        --grave-linea: #8a4a40; --exito-fondo: #1a2d21; --exito-linea: #3f6b4e; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --fondo: #161614; --texto: #e8e8e4; --suave: #a3a39c; --borde-campo: #8a8a83; --linea: #3a3a36;
+        --ok: #7fd09a; --mal: #ff8a7a; --ojo: #e6b65c; --acento: #8fb8e6; --caja: #1f1f1c; --entrada: #161614;
+        --boton-texto: #161614; --aviso-fondo: #3a3118; --aviso-linea: #7a6428; --grave-fondo: #3d1f1b;
+        --grave-linea: #8a4a40; --exito-fondo: #1a2d21; --exito-linea: #3f6b4e; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fondo);
+       color: var(--texto); }
+.cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem 1rem;
+            background: var(--caja); border-bottom: 1px solid var(--linea); }
+.marca { font-weight: 700; color: var(--texto); text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: .2rem .8rem; flex: 1; }
+nav a { color: var(--acento); text-decoration: none; }
+.sesion { display: flex; gap: .5rem; align-items: center; }
+main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+footer { color: var(--suave); font-size: .85rem; text-align: center; padding: 1.5rem 1rem; }
+h1 { font-size: 1.4rem; margin: .3rem 0 1rem; }
+h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
+a { color: var(--acento); }
+.caja { background: var(--caja); border: 1px solid var(--linea); border-radius: 6px; padding: .8rem 1rem;
+        margin: .8rem 0; }
+.aviso { padding: .6rem 1rem; border-radius: 6px; margin: .8rem 0; background: var(--aviso-fondo); border: 1px solid var(--aviso-linea); }
+.aviso.grave { background: var(--grave-fondo); border-color: var(--grave-linea); margin: 0; border-radius: 0; }
+.aviso.exito { background: var(--exito-fondo); border-color: var(--exito-linea); }
+.etiqueta { white-space: nowrap; display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .8rem; border: 1px solid var(--linea); }
+.etiqueta.ok { color: var(--ok); border-color: var(--ok); }
+.etiqueta.mal { color: var(--mal); border-color: var(--mal); }
+.etiqueta.ojo { color: var(--ojo); border-color: var(--ojo); }
+.ok { color: var(--ok); } .mal { color: var(--mal); } .ojo { color: var(--ojo); } .suave { color: var(--suave); }
+table { width: 100%; border-collapse: collapse; background: var(--caja); }
+th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--linea); vertical-align: top; overflow-wrap: break-word; }
+th { font-size: .85rem; color: var(--suave); font-weight: 600; }
+.tabla { overflow-x: auto; }
+form { margin: 0; }
+form.enlinea { display: inline; }
+label { display: block; margin: .6rem 0 .2rem; font-weight: 600; }
+input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
+  width: 100%; max-width: 32rem; padding: .45rem .5rem; font: inherit; border: 1px solid var(--borde-campo);
+  border-radius: 4px; background: var(--entrada); color: var(--texto); }
+textarea { min-height: 6rem; font-family: ui-monospace, monospace; }
+button, .boton { display: inline-block; padding: .45rem .9rem; font: inherit; border-radius: 4px;
+                 border: 1px solid var(--acento); background: var(--acento); color: var(--boton-texto); cursor: pointer;
+                 text-decoration: none; margin: .3rem .3rem .3rem 0; }
+button.secundario, .boton.secundario { background: var(--caja); color: var(--acento); }
+button.peligro { background: var(--mal); border-color: var(--mal); color: var(--boton-texto); }
+pre { background: #1d1d1b; color: #eee; padding: .7rem; border-radius: 6px; overflow-x: auto; font-size: .85rem;
+      white-space: pre-wrap; word-break: break-word; }
+.revelado { font-family: ui-monospace, monospace; font-size: 1.1rem; background: var(--entrada); border: 2px dashed var(--mal);
+            padding: .8rem; word-break: break-all; white-space: pre-wrap; }
+.filtros { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
+.filtros label { margin: 0; font-weight: 400; font-size: .85rem; }
+.filtros input, .filtros select { max-width: 12rem; }
+.filtros button, .filtros .mas-filtros > summary { margin: 0; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0; }
+dt { color: var(--suave); } dd { margin: 0; min-width: 0; }
+code { overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  dl { grid-template-columns: 1fr; } dt { margin-top: .4rem; }
+  th, td { padding: .35rem .3rem; font-size: .9rem; }
+}
+
+/* Asistente en modo tutorial (0.4.2) */
+.migas { color: var(--suave, inherit); font-size: .85rem; margin: 0; }
+.tutorial { border-left: 4px solid var(--acento); background: var(--caja); padding: .5rem 1rem; margin: .8rem 0;
+            border-radius: 0 6px 6px 0; }
+.tutorial p { margin: .4rem 0; }
+.navegacion { margin-top: 1.2rem; }
+details.opcion { border: 1px solid var(--linea); border-radius: 6px; padding: .5rem 1rem; margin: .6rem 0;
+                 background: var(--caja); }
+details.opcion summary { cursor: pointer; font-weight: 600; }
+
+/* Asistente en cuatro etapas (0.4.5) */
+ol.etapas { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: 0 0 1rem; }
+ol.etapas li a { display: inline-block; padding: .3rem .7rem; border: 1px solid var(--linea); border-radius: 999px;
+                 text-decoration: none; color: var(--suave); font-size: .9rem; }
+ol.etapas li.hecha a { color: var(--ok); border-color: var(--ok); }
+ol.etapas li.hecha a::before { content: "✔ "; }
+ol.etapas li.actual a { color: var(--fondo); background: var(--acento); border-color: var(--acento); }
+ul.resultados, ul.por-hacer { list-style: none; padding: 0; }
+ul.resultados li { margin: .3rem 0; }
+ul.resultados li.bien { color: var(--ok); }
+ul.resultados li.mal { color: var(--mal); }
+ul.resultados li strong { color: var(--texto); }
+
+/* 0.4.14: accesibilidad, jerarquía de botones, ayudas «ⓘ» y confirmación propia */
+.saltar { position: absolute; left: -999px; top: 0; }
+.saltar:focus { left: 1rem; top: .5rem; z-index: 10; background: var(--caja); padding: .5rem 1rem; border: 2px solid var(--acento); }
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+main:focus { outline: none; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration: underline; text-underline-offset: .25em; }
+.caja > h2:first-child, .caja > h3:first-child { margin-top: 0; }
+button.peligro, .boton.peligro { background: var(--caja); border-color: var(--mal); color: var(--mal); }
+button.peligro.fuerte { background: var(--mal); color: var(--boton-texto); }
+.peligro-texto { color: var(--mal); }
+.acciones { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.acciones button, .acciones .boton { margin: 0; }
+.acciones select { width: auto; flex: 1 1 10rem; min-width: 0; }
+.acciones a.info { margin-left: 0; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+th { overflow-wrap: normal; }
+
+a.info { display: inline-flex; align-items: center; justify-content: center; width: 1.35rem; height: 1.35rem;
+         margin-left: .35rem; border: 1.5px solid var(--acento); border-radius: 50%; color: var(--acento);
+         font: italic 700 .8rem/1 Georgia, serif; text-decoration: none; vertical-align: middle; flex: none; }
+a.info:hover { background: var(--acento); color: var(--boton-texto); }
+label a.info, summary a.info, h1 a.info, h2 a.info, th a.info { font-style: italic; }
+dialog { border: 1px solid var(--linea); border-radius: 8px; background: var(--caja); color: var(--texto);
+         padding: 1rem 1.2rem; max-width: min(34rem, calc(100vw - 2rem)); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+dialog h2 { margin: 0 0 .6rem; font-size: 1.15rem; }
+dialog p { margin: .5rem 0; }
+dialog .cuidado { border-left: 3px solid var(--ojo); padding-left: .6rem; }
+dialog form { margin-top: .8rem; display: flex; justify-content: flex-end; gap: .4rem; }
+dialog form button { margin: 0; }
+
+details.mas > summary, details.avanzado > summary { cursor: pointer; display: inline-flex; align-items: center;
+         min-height: 2.5rem; padding: .35rem .9rem; border: 1px solid var(--acento); border-radius: 4px;
+         color: var(--acento); list-style: none; margin: .3rem 0; }
+details.mas > summary::-webkit-details-marker, details.avanzado > summary::-webkit-details-marker { display: none; }
+details.mas > summary::before, details.avanzado > summary::before { content: "▸"; margin-right: .5rem; }
+details.mas[open] > summary::before, details.avanzado[open] > summary::before { content: "▾"; }
+
+.glosario { display: block; }
+.glosario dt { font-weight: 700; color: var(--texto); margin-top: .8rem; }
+.glosario dd p { margin: .2rem 0; }
+.glosario :target { background: var(--aviso-fondo); }
+
+@media (pointer: coarse), (max-width: 47.5rem) {
+  nav a, button, .boton, summary { min-height: 44px; display: inline-flex; align-items: center; }
+  a.info { width: 1.9rem; height: 1.9rem; min-height: 0; font-size: .95rem; }
+  nav { gap: .1rem .6rem; }
+}
+@media (forced-colors: active) {
+  ol.etapas li.actual a { outline: 2px solid CanvasText; }
+  a.info { border-color: LinkText; }
+}
+.resumen > p:first-child { margin-top: 0; }
+
+/* 0.4.15: menú con «Más», migas de pan y el árbol de la infraestructura. */
+.menu-mas { position: relative; }
+.menu-mas > summary { cursor: pointer; color: var(--acento); list-style: none; }
+.menu-mas > summary::-webkit-details-marker { display: none; }
+.menu-mas > summary::after { content: " ▾"; }
+.menu-mas[open] > summary::after { content: " ▴"; }
+.menu-mas > summary.actual { font-weight: 700; text-decoration: underline; text-underline-offset: .25em; }
+.menu-lista { position: absolute; z-index: 10; top: calc(100% + .3rem); left: 0; display: flex; flex-direction: column;
+              gap: .1rem; min-width: 11rem; padding: .4rem .2rem; background: var(--caja); border: 1px solid var(--linea);
+              border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.menu-lista a { padding: .35rem .8rem; border-radius: 4px; }
+.menu-lista a:hover { background: color-mix(in srgb, var(--acento) 14%, var(--caja)); }
+.menu-mas > summary { font-weight: 600; }
+.etiqueta:not(.ok):not(.ojo):not(.mal) { border-style: dashed; }   /* «Sin ensayar»: se distingue sin color */
+nav.migas { display: block; flex: none; margin: 0 0 .4rem; font-size: .85rem; }
+nav.migas ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; }
+nav.migas li { display: inline-flex; align-items: center; }
+nav.migas li + li::before { content: "›"; margin: 0 .35rem 0 .15rem; color: var(--suave); }
+nav.migas [aria-current] { color: var(--suave); }
+ul.maquinas { list-style: none; margin: .4rem 0 0; padding: 0; }
+li.maquina { padding: .55rem 0; border-top: 1px solid var(--linea); }
+li.maquina:first-child { border-top: 0; }
+.maquina-cab { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+ul.programas { list-style: none; margin: .3rem 0 0 .5rem; padding: 0 0 0 .9rem; border-left: 2px solid var(--linea);
+               display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; }
+.maquina-cab a { font-size: 1.02rem; text-decoration-thickness: 1px; }
+section.nodo h2 a { text-decoration-thickness: 1px; }
+section.nodo h2 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+details.cabe { margin: .4rem 0; }
+details.cabe > summary { cursor: pointer; color: var(--acento); display: list-item; }
+
+/* 0.4.16 (fase 3): filtros plegados, Actividad por días y tablas como tarjetas en el móvil. */
+::placeholder { color: var(--suave); opacity: 1; }
+.filtros label { display: flex; flex-direction: column; gap: .2rem; }
+.filtros label.casilla { flex-direction: row; align-items: center; gap: .35rem; min-height: 2.5rem; }
+.filtros input[type=search] { max-width: 16rem; }
+.mas-filtros { display: contents; }
+.mas-filtros > summary { cursor: pointer; display: inline-flex; align-items: center; min-height: 2.5rem;
+                         padding: .35rem .9rem; border: 1px solid var(--acento); border-radius: 4px; color: var(--acento);
+                         list-style: none; margin: .3rem 0; }
+.mas-filtros > summary::-webkit-details-marker { display: none; }
+.mas-filtros > summary::before { content: "▸"; margin-right: .5rem; }
+.mas-filtros[open] > summary::before { content: "▾"; }
+.mas-filtros[open] { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; flex-basis: 100%; }
+.mas-filtros[open] > summary { flex-basis: auto; }
+fieldset.segmentos { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .2rem .9rem; align-items: center; }
+fieldset.segmentos legend { padding: 0; margin-bottom: .2rem; font-size: .85rem; color: var(--suave); }
+fieldset.segmentos label { flex-direction: row; align-items: center; gap: .3rem; min-height: 2.5rem; }
+section.dia h2 { font-size: 1rem; font-weight: 600; margin: 1.4rem 0 .2rem; padding: .3rem 0; color: var(--texto);
+                 border-bottom: 1px solid var(--linea); position: sticky; top: 0; background: var(--fondo); z-index: 1; }
+ol.linea-tiempo { list-style: none; margin: 0; padding: 0; }
+li.suceso { display: grid; grid-template-columns: 3.2rem 1fr; gap: .6rem; padding: .45rem 0; }
+li.suceso + li.suceso { border-top: 1px solid var(--linea); }
+li.suceso .hora { font-variant-numeric: tabular-nums; color: var(--suave); font-size: .9rem; padding-top: .1rem; }
+.suceso-titulo { margin: 0; }
+.suceso-titulo .origen { font-size: .75rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em;
+                         margin-right: .4rem; }
+li.suceso.menor .suceso-titulo { color: var(--suave); font-size: .92rem; }
+.quien { color: var(--suave); margin-left: .5rem; font-size: .9rem; }
+p.pares { margin: .15rem 0 0; font-size: .85rem; display: flex; flex-wrap: wrap; gap: .1rem .9rem; }
+p.pares .clave { color: var(--suave); }
+p.pares > span { min-width: 0; overflow-wrap: anywhere; }
+p.pares code { font-size: .78rem; color: var(--suave); }
+@media (max-width: 40rem) {
+  /* confirmar.js pone class="tarjetas" y data-label (el texto de su cabecera) en las tablas de 3 o más columnas. */
+  table.tarjetas, table.tarjetas tbody, table.tarjetas tr, table.tarjetas td { display: block; width: auto; }
+  table.tarjetas tr:has(> th), table.tarjetas thead { position: absolute; width: 1px; height: 1px; overflow: hidden;
+                                                      clip: rect(0 0 0 0); }
+  table.tarjetas caption { display: block; }
+  table.tarjetas tr { border: 1px solid var(--linea); border-radius: 6px; margin: .5rem 0; padding: .35rem .7rem;
+                      background: var(--caja); }
+  table.tarjetas td { border: 0; padding: .2rem 0; display: grid; grid-template-columns: minmax(7.5rem, 38%) 1fr;
+                      gap: .6rem; align-items: start; }
+  table.tarjetas td:first-child, table.tarjetas td[data-label=""], table.tarjetas td[colspan] {
+    grid-template-columns: 1fr; }
+  table.tarjetas td:first-child { font-weight: 600; font-size: 1.02rem; padding-bottom: .35rem; }
+  table.tarjetas td::before { content: attr(data-label); content: attr(data-label) / ""; color: var(--suave);
+                              font-size: .85rem; font-weight: 400; }
+  table.tarjetas td:first-child::before, table.tarjetas td[data-label=""]::before,
+  table.tarjetas td[colspan]::before { content: none; }
+  table.tarjetas td > .etiqueta { justify-self: start; }
+  table.tarjetas td code { white-space: normal; overflow-wrap: anywhere; }
+  .tabla:has(table.tarjetas) { overflow: visible; }
+  .filtros input[type=search] { max-width: none; width: 100%; }
+  .filtros > label:not(.casilla) { flex-basis: 100%; }
+  li.suceso { grid-template-columns: 2.9rem 1fr; gap: .45rem; }
+  .acciones > button { max-width: calc(100% - 2.5rem); }
+}
+
+@media (max-width: 40rem) {
+  .cabecera { padding: .4rem .7rem; gap: .2rem .7rem; }
+  /* La sesión sube al lado de «Bóveda» y el menú va entero en su propia línea, más junto. */
+  .marca { flex: 1; }
+  .sesion { order: 1; font-size: .9rem; gap: .35rem; }
+  .cabecera nav { order: 2; flex-basis: 100%; position: relative; gap: 0 .6rem; font-size: .8rem; }
+  .menu-mas { position: static; }
+  .menu-lista { left: 0; right: 0; }
+  ul.programas { margin-left: .3rem; }
+  table:not(.tarjetas) td code { overflow-wrap: normal; white-space: nowrap; }       /* que API_TOKEN no se parta: la tabla se desplaza */
+  nav.migas li:last-child { display: none; }                    /* el título ya está justo debajo */
+}
+@media (pointer: coarse), (max-width: 47.5rem) {
+  input[type=search], fieldset.segmentos label, .filtros label.casilla { min-height: 44px; }
+  li.maquina a, ul.programas a, nav.migas a { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* 0.5.1: Secretos (accesos rápidos, nota bajo el nombre, cabeceras que ordenan) y «Copiar» en Revelar. */
+.rapidos { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: .8rem 0; }
+.rapidos a { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .75rem; border: 1px solid var(--linea);
+             border-radius: 999px; background: var(--caja); text-decoration: none; font-size: .9rem; }
+.rapidos a .cuenta { color: var(--suave); margin-left: .3rem; }
+.rapidos a.aviso-rapido { border-color: var(--ojo); }
+.rapidos a[aria-current] { background: var(--acento); border-color: var(--acento); color: var(--boton-texto); }
+.rapidos a[aria-current] .cuenta { color: inherit; }
+.rapidos a.aviso-rapido[aria-current] { border-color: var(--acento); }
+.nota-fila { display: block; color: var(--suave); font-size: .85rem; margin-top: .1rem; }
+a.ordenar { color: inherit; }
+tr[hidden] { display: none !important; }
+.copiar-caja { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .6rem 0; }
+.copiar-caja[hidden] { display: none; }
+.copiar-caja p { margin: 0; flex: 1 1 16rem; font-size: .9rem; }
+.rapidos a.aviso-rapido { font-weight: 600; }                       /* el aviso no va solo por el color */
+#tabla-secretos td:first-child { overflow-wrap: anywhere; min-width: 9rem; }
+#tabla-secretos td:nth-child(3) { min-width: 9rem; }
+#tabla-secretos td:nth-child(5) { white-space: nowrap; }
+.nota-fila { max-width: 26rem; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
+             overflow: hidden; }
+table.tarjetas td:first-child .nota-fila { font-weight: 400; font-size: .85rem; }
+.campo-buscar { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .3rem; }
+.campo-buscar label { margin: 0; font-weight: 400; font-size: .85rem; }
+.campo-buscar input { flex: 1 0 100%; max-width: 16rem; }
+.campo-buscar small { flex-basis: 100%; font-size: .8rem; }
+.ordenes { display: none; margin: .4rem 0; font-size: .9rem; }
+.ordenes a[aria-current] { font-weight: 700; }
+#copiar-estado:empty, #portapapeles:empty { margin: 0; }          /* vacías pero en la página: role=status */
+.copiar-caja details { flex-basis: 100%; }
+@media (max-width: 40rem) {
+  .ordenes { display: flex; flex-wrap: wrap; gap: 0 .7rem; align-items: center; }
+  .ordenes a { min-height: 44px; display: inline-flex; align-items: center; }
+  .copiar-caja button { min-height: 44px; width: 100%; }
+  .campo-buscar input { max-width: none; }
+  table.tarjetas td:nth-child(5) { white-space: normal; }
+  #tabla-secretos td:nth-child(5) > span { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
+}
+@media (max-width: 56rem) {                                         /* tablet: que quepa «En la bóveda» */
+  #tabla-secretos td:first-child, #tabla-secretos td:nth-child(3) { min-width: 7rem; }
+  #tabla-secretos td:nth-child(5) { white-space: normal; }
+  #tabla-secretos th:nth-child(3), #tabla-secretos th:nth-child(6) { white-space: nowrap; }
+  #tabla-secretos td:nth-child(5) .etiqueta { white-space: normal; }
+}
+@media (min-width: 40.01rem) and (max-width: 56rem) {              /* el tipo ya está en los accesos rápidos */
+  #tabla-secretos th:nth-child(2), #tabla-secretos td:nth-child(2) { display: none; }
+}
+@media (pointer: coarse), (max-width: 47.5rem) {
+  .rapidos a, a.ordenar, .filtros > a { min-height: 44px; display: inline-flex; align-items: center; }
+  .mas-filtros > summary, .copiar-caja summary { min-height: 44px; display: flex; align-items: center; }
+  table.tarjetas td:first-child > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* ── 0.8: la interfaz del prototipo «Bóveda 4» ───────────────────────────────────────────────────────────────────
+   Menú lateral oscuro y fijo, cabecera con buscador, cajas redondeadas y la paleta azul. Las clases de antes siguen:
+   esta capa solo cambia su aspecto. Sin JS el menú se ve entero (en el móvil, encima del contenido). */
+:root { --fondo: #f5f7fb; --texto: #142039; --suave: #5b6b85; --borde-campo: #8391a8; --linea: #e1e6ef; --ok: #107552;
+        --mal: #b73431; --ojo: #8f4f00; --acento: #265ce5; --caja: #ffffff; --entrada: #ffffff; --boton-texto: #ffffff;
+        --aviso-fondo: #fff4dc; --aviso-linea: #f0d79a; --grave-fondo: #fff0ed; --grave-linea: #f2b8ad;
+        --exito-fondo: #e7f8f1; --exito-linea: #9bd8bf; --claro: #edf3ff; --menta: #e7f8f1; --rosa: #fff0ed;
+        --arena: #fff4dc; --violeta: #7146d4; --palido: #f2ecff; --menu: #111d36; --menu-texto: #c4cfe4;
+        --menu-linea: #ffffff1a; --punto: #dae2f1; --cable: #7d9de8; --sombra: 0 2px 3px #16254a08; --lado: 236px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --fondo: #101827; --texto: #eff4ff; --suave: #a3afc3; --borde-campo: #6f7d95;
+        --linea: #2c394f; --ok: #65dfb0; --mal: #ff9d90; --ojo: #ffca7b; --acento: #8cbaff; --caja: #182233;
+        --entrada: #101827; --boton-texto: #0c1a31; --aviso-fondo: #413522; --aviso-linea: #6b5630;
+        --grave-fondo: #41292c; --grave-linea: #7a4a48; --exito-fondo: #183a36; --exito-linea: #2f6b5f; --claro: #253a5d;
+        --menta: #183a36; --rosa: #41292c; --arena: #413522; --violeta: #c3a9ff; --palido: #352a51; --menu: #0d1525;
+        --punto: #2c394e; --cable: #6e91db; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --fondo: #101827; --texto: #eff4ff; --suave: #a3afc3; --borde-campo: #6f7d95;
+        --linea: #2c394f; --ok: #65dfb0; --mal: #ff9d90; --ojo: #ffca7b; --acento: #8cbaff; --caja: #182233;
+        --entrada: #101827; --boton-texto: #0c1a31; --aviso-fondo: #413522; --aviso-linea: #6b5630;
+        --grave-fondo: #41292c; --grave-linea: #7a4a48; --exito-fondo: #183a36; --exito-linea: #2f6b5f; --claro: #253a5d;
+        --menta: #183a36; --rosa: #41292c; --arena: #413522; --violeta: #c3a9ff; --palido: #352a51; --menu: #0d1525;
+        --punto: #2c394e; --cable: #6e91db; color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+svg.icono { width: 1.15rem; height: 1.15rem; flex-shrink: 0; vertical-align: middle; }
+h1 { font-size: clamp(1.55rem, 2.3vw, 1.95rem); letter-spacing: -.03em; line-height: 1.25; margin: 0 0 .3rem; }
+h2 { font-size: 1.15rem; letter-spacing: -.02em; }
+.caja { border-radius: 14px; box-shadow: var(--sombra); padding: 1.1rem 1.3rem; margin: 1rem 0; }
+button, .boton { border-radius: 9px; font-weight: 580; font-size: .92rem; display: inline-flex; align-items: center;
+                 gap: .45rem; padding: .55rem 1rem; }
+button:hover, .boton:hover { filter: brightness(.94); }
+button.secundario, .boton.secundario { border-color: var(--linea); color: var(--texto); }
+button.secundario:hover, .boton.secundario:hover { background: var(--claro); filter: none; }
+input[type=text], input[type=password], input[type=number], input[type=search], select, textarea { border-radius: 8px;
+  padding: .55rem .7rem; }
+.etiqueta { border-radius: 7px; padding: .1rem .55rem; font-weight: 550; font-size: .8rem; background: var(--fondo);
+            color: var(--suave); }
+.etiqueta.ok { background: var(--menta); border-color: transparent; }
+.etiqueta.mal { background: var(--rosa); border-color: transparent; }
+.etiqueta.ojo { background: var(--arena); border-color: transparent; }
+.chip { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .5rem; border-radius: 7px;
+        font-size: .8rem; font-weight: 550; background: var(--fondo); color: var(--suave); white-space: nowrap; }
+.chip.mal { background: var(--rosa); color: var(--mal); }
+.aviso { border-radius: 10px; }
+.aviso.grave { border-radius: 0; }
+table { background: transparent; }
+dialog { border-radius: 16px; padding: 1.4rem 1.5rem; }
+dialog::backdrop { background: #0b122466; backdrop-filter: blur(3px); }
+
+/* El marco: menú a la izquierda, la columna con la cabecera y el contenido a la derecha. */
+.marco.con-menu .columna { margin-left: var(--lado); min-width: 0; }
+.lateral { position: fixed; inset: 0 auto 0 0; width: var(--lado); background: var(--menu); color: var(--menu-texto);
+           padding: 0 14px 16px; display: flex; flex-direction: column; overflow: auto; z-index: 8; scrollbar-width: thin; }
+.lateral .marca { display: flex; align-items: center; gap: .65rem; min-height: 74px; padding: 0 .6rem; margin-bottom: .6rem;
+                  color: #fff; font-size: 1.35rem; font-weight: 680; letter-spacing: -.03em; text-decoration: none; }
+.lateral .logo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: #356cf9;
+                 color: #fff; }
+.lateral .logo svg { width: 24px; height: 24px; }
+.lateral .version { font-size: .72rem; font-weight: 500; letter-spacing: 0; padding: 0 .4rem; border: 1px solid #ffffff25;
+                    border-radius: 6px; color: #c3cee2; background: #ffffff0a; }
+.lateral .version:empty { display: none; }
+nav.menu { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+nav.menu .grupo { margin: 1.4rem .85rem .5rem; color: #8fa3c5; font-size: .72rem; font-weight: 650; letter-spacing: .1em;
+                  text-transform: uppercase; }
+nav.menu a.entrada { display: flex; align-items: center; gap: .8rem; padding: .62rem .85rem; border-radius: 8px;
+                     color: var(--menu-texto); text-decoration: none; font-size: .95rem; font-weight: 500; min-height: 44px; }
+nav.menu a.entrada:hover { background: #ffffff10; color: #fff; }
+nav.menu a.entrada[aria-current] { background: #2c62ed; color: #fff; font-weight: 600; text-decoration: none; }
+nav.menu .num { margin-left: auto; background: #fa725f25; color: #ffaba0; font-size: .78rem; padding: 0 .45rem;
+                border-radius: 6px; }
+nav.menu a.entrada[aria-current] .num { background: #ffffff25; color: #fff; }
+nav.menu .hueco { flex: 1; min-height: 1.2rem; }
+.lateral .cuenta { display: flex; align-items: center; gap: .6rem; border-top: 1px solid var(--menu-linea);
+                   margin-top: .8rem; padding: 1rem .5rem .2rem; color: #fff; font-size: .9rem; }
+.lateral .cuenta a { color: #fff; text-decoration: none; font-weight: 560; }
+.lateral .cuenta small { display: block; color: #a7b6d0; }
+.lateral .cuenta .quien-soy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lateral .cuenta button { padding: .35rem .6rem; font-size: .8rem; background: transparent; color: #dfe7f7;
+                          border-color: #ffffff30; }
+.avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #31456b;
+          color: #e5edff; font-size: .8rem; font-weight: 700; flex-shrink: 0; }
+.columna > .cabecera { position: sticky; top: 0; z-index: 5; min-height: 70px; padding: .6rem clamp(1rem, 3vw, 3.2rem);
+                       gap: .6rem; flex-wrap: nowrap; box-shadow: none; }
+.cabecera .hueco { flex: 1; }
+.cabecera .ico, a.ico { display: inline-flex; align-items: center; justify-content: center; position: relative;
+                        width: 42px; height: 42px; padding: 0; margin: 0; border-radius: 9px; border: 1px solid transparent;
+                        background: transparent; color: var(--suave); }
+.cabecera .ico:hover { background: var(--claro); color: var(--acento); }
+.cabecera .ico[hidden] { display: none; }
+.cabecera .pendiente { white-space: nowrap; display: inline-flex; align-items: center; gap: .4rem; }
+.publicar { position: relative; }
+.publicar > summary { list-style: none; cursor: pointer; }
+.publicar > summary::-webkit-details-marker { display: none; }
+.publicar > form { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 20; width: min(360px, 90vw);
+                   display: flex; flex-direction: column; gap: .5rem; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.avisos i { position: absolute; top: 8px; right: 9px; width: 10px; height: 10px; border-radius: 50%; background: #f06a55;
+            border: 2px solid var(--caja); }
+.buscador { display: flex; align-items: center; gap: .55rem; width: min(440px, 50%); padding: 0 .8rem;
+            border-radius: 9px; background: var(--fondo); color: var(--suave); }
+.buscador:focus-within { box-shadow: inset 0 0 0 2px var(--acento); }
+.buscador input[type=search] { border: 0; background: transparent; padding: .65rem 0; max-width: none; min-height: 42px; }
+.buscador input[type=search]:focus-visible { outline: none; }
+.buscador kbd { border: 1px solid var(--linea); border-radius: 5px; font: 500 .72rem/1.6 inherit; padding: 0 .4rem;
+                background: var(--caja); white-space: nowrap; }
+.cabecera .sesion button, .cabecera .sesion .boton { margin: 0; padding: .45rem .8rem; }
+.columna > main { max-width: 1450px; padding: 1.7rem clamp(1rem, 3vw, 3.2rem) 3rem; }
+.columna > footer { padding-inline: clamp(1rem, 3vw, 3.2rem); }
+
+/* Piezas de las pantallas nuevas */
+.cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: .8rem 1rem;
+          margin-bottom: 1.2rem; }
+.cabeza > div { min-width: 0; flex: 1 1 22rem; }
+.cabeza p { margin: .3rem 0 0; }
+.cabeza.sub { margin: 1.8rem 0 .6rem; align-items: center; }
+.cabeza.sub h2 { margin: 0; }
+.cifras { display: grid; grid-template-columns: repeat(4, 1fr); padding: 1.3rem 0; }
+.cifra { display: flex; align-items: center; gap: 1rem; padding: 0 clamp(1rem, 2vw, 2.2rem); border-right: 1px solid var(--linea);
+         color: var(--suave); text-decoration: none; font-size: .9rem; font-weight: 500; }
+.cifra:last-child { border: 0; }
+.cifra strong { display: block; color: var(--texto); font-size: 1.7rem; line-height: 1.15; letter-spacing: -.04em; }
+.cifra:hover strong { color: var(--acento); }
+.cifra-ico { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; flex-shrink: 0; }
+.cifra-ico svg { width: 23px; height: 23px; }
+.azul { background: var(--claro); color: var(--acento); } .verde { background: var(--menta); color: var(--ok); }
+.violeta { background: var(--palido); color: var(--violeta); } .naranja { background: var(--arena); color: var(--ojo); }
+.vista-general { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); gap: 1.3rem; }
+.vista-general > .caja { margin: 0; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.panel-cab { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: 1.1rem 1.3rem; }
+.panel-cab h2 { margin: 0; }
+.vacio { text-align: center; color: var(--suave); padding: 1.6rem 1rem; margin: 0; }
+.vacio.ok svg { color: var(--ok); }
+ul.revisar { list-style: none; margin: 0; padding: 0 1.2rem; flex: 1; }
+ul.revisar li + li { border-top: 1px solid var(--linea); }
+ul.revisar a { display: flex; align-items: center; gap: .8rem; padding: .9rem 0; color: var(--texto); text-decoration: none; }
+ul.revisar a:hover span { color: var(--acento); }
+.revisar-ico { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+               background: var(--rosa); }
+.pie-panel { display: block; text-align: center; border-top: 1px solid var(--linea); padding: .85rem; font-weight: 600;
+             font-size: .9rem; text-decoration: none; }
+.pie-panel:hover { background: var(--claro); }
+ul.teselas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+a.tesela { display: flex; align-items: center; gap: .8rem; margin: 0; color: var(--texto); text-decoration: none; }
+a.tesela:hover { border-color: var(--acento); }
+a.tesela small, ul.filas small { display: block; color: var(--suave); font-size: .85rem; margin-top: .1rem; }
+.crece { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.glifo { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: var(--claro);
+         color: var(--acento); flex-shrink: 0; }
+ul.filas { list-style: none; margin: 0 -1.3rem; padding: 0; }
+ul.filas > li > a, ul.filas > li > .fila { display: flex; align-items: center; gap: .9rem; padding: .85rem 1.3rem;
+                                          color: var(--texto); text-decoration: none; min-height: 44px; flex-wrap: wrap; }
+ul.filas > li + li { border-top: 1px solid var(--linea); }
+ul.filas > li > a:hover { background: var(--claro); }
+ul.filas > li > a > svg:first-child, ul.filas > li > .fila > svg:first-child { color: var(--suave); }
+.fila.apagada { color: var(--suave); }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; }
+.trio > div { padding: 1rem 1.4rem; border-right: 1px solid var(--linea); color: var(--suave); font-size: .92rem; }
+.trio > div:last-child { border: 0; }
+.trio strong { display: block; color: var(--texto); font-size: 1.3rem; margin-top: .2rem; }
+.trio strong.mal { color: var(--mal); }
+.fase h2 { display: flex; align-items: center; gap: .5rem; }
+ol.linea { margin: .4rem 0; padding-left: 1.2rem; }
+ol.linea li { margin: .5rem 0; }
+.alcance { display: flex; gap: .7rem; align-items: center; border-top: 1px solid var(--linea); margin: 0 -1.3rem -1.1rem;
+           padding: 1rem 1.3rem; }
+.alcance svg { color: var(--acento); width: 1.5rem; height: 1.5rem; }
+
+/* Infraestructura: el árbol a la izquierda y las máquinas a la derecha. */
+.explorador { display: grid; grid-template-columns: 255px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.explorador-ficha > .caja:first-child, .explorador-ficha > .resumen { margin-top: 0; }
+nav.arbol { display: block; flex: none; padding: .7rem .6rem; margin: 0; position: sticky; top: 86px;
+            max-height: calc(100dvh - 110px); overflow: auto; font-size: .9rem; }
+nav.arbol summary { display: flex; align-items: center; gap: .5rem; padding: .55rem; border-radius: 8px; cursor: pointer;
+                    font-weight: 610; list-style: none; min-height: 44px; }
+nav.arbol summary::-webkit-details-marker { display: none; }
+nav.arbol summary .chip { margin-left: auto; }
+nav.arbol summary:hover { background: var(--fondo); }
+nav.arbol ul { list-style: none; margin: 0 0 .3rem 1.1rem; padding: 0 0 0 .4rem; border-left: 1px solid var(--linea); }
+nav.arbol li a { display: flex; align-items: center; gap: .5rem; padding: .5rem; border-radius: 8px; color: var(--suave);
+                 text-decoration: none; min-height: 40px; }
+nav.arbol li a:hover { background: var(--fondo); color: var(--texto); }
+nav.arbol li a svg:last-of-type:not(:first-child) { color: var(--mal); }
+
+/* El mapa de dependencias (SVG de _mapa.html). */
+figure.mapa { margin: 0; }
+.mapa-lienzo { overflow-x: auto; border-radius: 12px; padding: 1rem;
+               background-color: color-mix(in srgb, var(--caja) 50%, var(--fondo));
+               background-image: radial-gradient(var(--punto) .9px, transparent 1px); background-size: 16px 16px; }
+figure.mapa.mini .mapa-lienzo { border-radius: 0; border-top: 1px solid var(--linea); flex: 1; }
+.panel-mapa figure.mapa { flex: 1; display: flex; flex-direction: column; }
+.mapa svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.mapa .cables path { fill: none; stroke: var(--cable); stroke-width: 1.8; }
+.mapa .caja-mapa rect { fill: var(--caja); stroke: var(--linea); stroke-width: 1.2; }
+.mapa .nodo-secreto rect { fill: var(--palido); stroke: color-mix(in srgb, var(--violeta) 40%, var(--linea)); }
+.mapa .caja-mapa .t { fill: var(--texto); font: 600 15px Inter, system-ui, sans-serif; }
+.mapa .nodo-secreto .t { fill: var(--violeta); font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+.mapa .caja-mapa .s { fill: var(--suave); font: 13px Inter, system-ui, sans-serif; }
+.mapa a:hover rect, .mapa a:focus rect { stroke: var(--acento); stroke-width: 2; }
+.mapa a:focus { outline: none; }
+.mapa-pie { display: grid; grid-template-columns: 27% 1fr 26%; text-align: center; color: var(--suave); font-size: .8rem;
+            font-weight: 560; padding: .5rem 1rem; }
+
+@media (max-width: 1160px) {
+  ul.teselas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vista-general { grid-template-columns: minmax(0, 1fr) 270px; }
+}
+@media (max-width: 1000px) {
+  :root { --lado: 0px; }
+  .lateral { position: static; width: auto; padding-bottom: .6rem; }
+  .js .lateral { position: fixed; width: 260px; display: none; }
+  .js .lateral.abierto { display: flex; box-shadow: 0 0 0 100vmax #0d183d77; }
+  .cabecera .solo-movil:not([hidden]) { display: inline-flex; }
+  .explorador { grid-template-columns: 1fr; }
+  nav.arbol { position: static; max-height: 18rem; }
+}
+@media (max-width: 815px) {
+  .vista-general { grid-template-columns: 1fr; }
+  .cifras { grid-template-columns: 1fr 1fr; row-gap: 1.1rem; }
+  .cifra:nth-child(2n) { border-right: 0; }
+  .buscador { width: auto; flex: 1; }
+  .buscador kbd { display: none; }
+}
+@media (max-width: 650px) {
+  ul.teselas { grid-template-columns: 1fr; }
+  .trio { grid-template-columns: 1fr; }
+  .trio > div { border-right: 0; border-bottom: 1px solid var(--linea); }
+  .cabecera .sesion .etiqueta { display: none; }
+  .columna > .cabecera { padding-inline: .6rem; gap: .3rem; }
+}
+@media (forced-colors: active) {
+  nav.menu a.entrada[aria-current] { outline: 2px solid CanvasText; }
+}
+/* 0.8: pestañas de filtro y tarjetas de servicio */
+.barra-pestanas { display: flex; align-items: flex-end; gap: 1rem; border-bottom: 1px solid var(--linea); margin: 0 0 1.2rem; }
+nav.pestanas { display: flex; flex-wrap: nowrap; gap: 1.4rem; flex: 1; overflow-x: auto; scrollbar-width: thin; }
+nav.pestanas a { white-space: nowrap; color: var(--suave); text-decoration: none; font-size: .92rem; font-weight: 550;
+                 padding: .75rem 0; border-bottom: 2px solid transparent; min-height: 44px; display: inline-flex;
+                 align-items: center; gap: .35rem; }
+nav.pestanas a:hover, nav.pestanas a[aria-current] { color: var(--acento); border-color: currentColor; font-weight: 600;
+                                                      text-decoration: none; }
+nav.pestanas .cuenta { font-size: .75rem; padding: 0 .4rem; border-radius: 6px; background: var(--linea); color: var(--texto); }
+.barra-pestanas .ico { margin-bottom: .2rem; }
+ul.tarjetas-servicio { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+                       gap: 1.1rem; }
+a.tarjeta { display: flex; flex-direction: column; gap: 1.1rem; height: 100%; margin: 0; color: var(--texto);
+            text-decoration: none; }
+a.tarjeta:hover { border-color: var(--acento); box-shadow: 0 4px 16px #2323470c; }
+.tarjeta-cab, .tarjeta-pie { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.tarjeta-cab strong { font-size: 1.1rem; letter-spacing: -.02em; }
+.tarjeta-cab small { display: block; color: var(--suave); font-size: .85rem; overflow-wrap: anywhere; }
+.tarjeta-pie { border-top: 1px solid var(--linea); padding-top: .8rem; font-size: .88rem; color: var(--suave); margin-top: auto; }
+@media (max-width: 1160px) { ul.tarjetas-servicio { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 650px) { ul.tarjetas-servicio { grid-template-columns: 1fr; } }
+.cabecera .ico.solo-movil { display: none; }
+@media (max-width: 1000px) { .cabecera .ico.solo-movil:not([hidden]) { display: inline-flex; } }
+.mapa.mini svg { min-width: 480px; }
+.lateral .marca { flex: none; }
+
+/* ── Prototipo 0.9: lo nuevo encima de estilo.css de la 0.8.13 ─────────────────────────────── */
+dialog.hoja { padding: 0; width: min(46rem, calc(100vw - 2rem)); max-width: none; max-height: 86vh; overflow: hidden; }
+dialog.hoja[open] { display: flex; flex-direction: column; }
+dialog.hoja form { display: block; margin: 0; }
+.hoja-cab { display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem; border-bottom: 1px solid var(--linea); background: var(--caja); }
+.hoja-cab h2 { margin: 0; font-size: 1.1rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hoja-cab button { margin: 0; }
+.hoja-cuerpo { padding: 1rem 1.3rem 1.2rem; overflow: auto; flex: 1; }
+.hoja-cuerpo > h3 { margin: 1rem 0 .4rem; font-size: 1rem; }
+.hoja-pie { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; padding: .75rem 1rem; border-top: 1px solid var(--linea); background: var(--caja); }
+.hoja-pie button, .hoja-pie .boton { margin: 0; }
+@media (max-width: 40rem) {
+  dialog.hoja { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; inset: 0; }
+  .hoja-pie { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+  .hoja-pie button, .hoja-pie .boton { flex: 1 1 auto; justify-content: center; }
+  .hoja-cuerpo { padding: 1rem; }
+}
+.nota-cambio { display: none; }
+body.notas .nota-cambio { display: flex; gap: .55rem; align-items: baseline; flex-wrap: wrap; background: var(--palido);
+  border: 1px dashed color-mix(in srgb, var(--violeta) 55%, transparent); color: var(--texto); border-radius: 10px;
+  padding: .45rem .8rem; margin: .4rem 0 .9rem; font-size: .88rem; }
+.nota-cambio b { color: var(--violeta); }
+main > .alcance { margin: .6rem 0; padding: .8rem 0; }
+#tostada { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); background: var(--texto); color: var(--fondo);
+  padding: .7rem 1.1rem; border-radius: 10px; z-index: 60; width: max-content; max-width: min(36rem, 92vw); box-shadow: 0 8px 24px #0004; }
+#tostada[hidden] { display: none; }
+.elecciones { display: grid; gap: .6rem; }
+button.eleccion { display: flex; gap: .9rem; align-items: center; width: 100%; text-align: left; background: var(--caja); color: var(--texto);
+  border: 1px solid var(--linea); padding: .9rem 1rem; margin: 0; font-weight: 500; }
+button.eleccion:hover { border-color: var(--acento); filter: none; background: var(--claro); }
+button.eleccion small { display: block; color: var(--suave); font-weight: 400; }
+.estado-pub { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: var(--suave); white-space: nowrap;
+  text-decoration: none; padding: .3rem .5rem; border-radius: 8px; }
+.estado-pub.ok svg { color: var(--ok); }
+.estado-pub:hover { background: var(--claro); }
+ul.pasos { list-style: none; padding: 0; margin: .6rem 0; }
+ul.pasos li { display: flex; gap: .6rem; align-items: baseline; padding: .35rem 0; border-top: 1px solid var(--linea); }
+ul.pasos li:first-child { border-top: 0; }
+ul.pasos li::before { content: "○"; color: var(--suave); width: 1.1rem; flex: none; }
+ul.pasos li.curso::before { content: "◌"; color: var(--acento); }
+ul.pasos li.bien::before { content: "✔"; color: var(--ok); }
+ul.pasos li.mal::before { content: "✗"; color: var(--mal); }
+ul.pasos li.ojo::before { content: "!"; color: var(--ojo); font-weight: 700; }
+ul.pasos small { color: var(--suave); }
+ol.pendiente { list-style: none; counter-reset: p; padding: 0; margin: 0; }
+ol.pendiente > li { counter-increment: p; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .2rem .7rem;
+  padding: .9rem 0; border-top: 1px solid var(--linea); }
+ol.pendiente > li:first-child { border-top: 0; }
+ol.pendiente > li::before { content: counter(p); display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%;
+  background: var(--rosa); color: var(--mal); font-weight: 700; font-size: .85rem; }
+ol.pendiente > li.leve::before { background: var(--arena); color: var(--ojo); }
+ol.pendiente > li.info::before { background: var(--claro); color: var(--acento); }
+ol.pendiente p { margin: .1rem 0 .3rem; }
+ol.pendiente .acciones { margin-top: .2rem; }
+.automatico { font-size: .78rem; color: var(--ok); background: var(--menta); border-radius: 6px; padding: 0 .4rem; margin-left: .3rem; white-space: nowrap; }
+.pestanas button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--suave); padding: .75rem 0; margin: 0; font-weight: 550; }
+.pestanas button[aria-current] { color: var(--acento); border-color: currentColor; font-weight: 600; }
+.pestanas button:hover { filter: none; color: var(--acento); }
+.puesta { background: linear-gradient(0deg, var(--claro), var(--claro)); border-color: color-mix(in srgb, var(--acento) 35%, var(--linea)); }
+.puesta h2 { margin-top: 0; }
+.menu-acciones { display: flex; flex-wrap: wrap; gap: .3rem; margin-left: auto; }
+.menu-acciones button { margin: 0; padding: .3rem .7rem; font-size: .85rem; }
+section.nodo h2 .menu-acciones { font-size: 1rem; font-weight: 400; letter-spacing: 0; }
+.prototipo { font-size: .8rem; color: var(--suave); }
+.campo-inline { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.campo-inline input { flex: 1 1 12rem; }
+.codigo-ver { letter-spacing: .3em; font-family: ui-monospace, monospace; font-size: 1.2rem; max-width: 10rem; }
+.casillas label { display: flex; gap: .5rem; align-items: center; font-weight: 400; min-height: 40px; margin: 0; }
+.casillas input { width: 1.15rem; height: 1.15rem; }
+
+.mapa-barra { display: flex; flex-wrap: wrap; gap: .4rem .5rem; align-items: center; padding: 0 1.3rem .8rem; }
+.barra-pestanas .mapa-barra { padding: 0 0 .6rem; flex: 1; }
+.mapa-barra label.casilla { display: inline-flex; align-items: center; gap: .35rem; margin: 0 0 0 auto; font-weight: 500; font-size: .9rem; min-height: 40px; }
+.chip.ojo { background: var(--arena); color: var(--ojo); } .chip.ok { background: var(--menta); color: var(--ok); }
+.vista-como { margin-left: auto; padding-bottom: .4rem; } .vista-como button { margin: 0; }
+.mapa-infra svg { min-width: 640px; }
+.mapa-infra .caja-mapa .t { font-size: 17px; } .mapa-infra .caja-mapa .s { font-size: 13.5px; }
+.mapa .caja-mapa .punto { fill: var(--ok); }
+.mapa .est-leve rect { fill: var(--arena); stroke: var(--ojo); } .mapa .est-leve .punto { fill: var(--ojo); }
+.mapa .est-grave rect { fill: var(--rosa); stroke: var(--mal); } .mapa .est-grave .punto { fill: var(--mal); }
+.mapa .sel rect { stroke: var(--acento); stroke-width: 3; }
+.mapa .insignia { fill: var(--mal); stroke: var(--caja); stroke-width: 2; } .mapa .est-leve .insignia { fill: var(--ojo); }
+.mapa .insignia-t { fill: #fff; font: 700 12px Inter, system-ui, sans-serif; }
+.columna-lado { display: flex; flex-direction: column; gap: 1.3rem; min-width: 0; }
+.columna-lado > .caja { margin: 0; }
+.columna-lado > .panel-revisar { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.lado-texto { padding: 0 1.3rem; margin: -.6rem 0 .2rem; font-size: .88rem; }
+.lado-pie { padding: .6rem 1.3rem; } .lado-pie button { margin: 0; }
+.revisar-ico.leve { background: var(--arena); color: var(--ojo); }
+.detalle { border-left: 4px solid var(--ok); } .detalle.est-leve { border-left-color: var(--ojo); } .detalle.est-grave { border-left-color: var(--mal); }
+.detalle-cab { display: flex; align-items: center; gap: .6rem; } .detalle-cab h2 { margin: 0; flex: 1; } .detalle-cab button { margin: 0; padding: .3rem .7rem; }
+.detalle .item { border-left: 3px solid var(--ojo); padding: .1rem 0 .1rem .8rem; margin: .8rem 0; } .detalle .item.grave { border-color: var(--mal); }
+.detalle .item p { margin: .15rem 0 .3rem; } .detalle h3 { font-size: .95rem; margin: 1rem 0 .3rem; }
+ul.dentro { list-style: none; padding: 0; margin: 0; } ul.dentro a { display: flex; gap: .5rem; align-items: center; padding: .4rem 0; min-height: 40px; }
+.punto { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; background: var(--ok); flex: none; }
+.p-leve, .est-leve > .punto { background: var(--ojo); } .p-grave, .est-grave > .punto { background: var(--mal); }
+ul.arbol-lista, ul.arbol-lista ul { list-style: none; margin: 0; padding: 0; }
+ul.arbol-lista ul { margin-left: .8rem; padding-left: .55rem; border-left: 2px solid var(--linea); }
+ul.arbol-lista { padding: 0 .8rem .8rem; }
+button.nodo-arbol { display: flex; width: 100%; align-items: center; gap: .55rem; background: var(--caja); color: var(--texto); border: 1px solid var(--linea);
+  margin: .25rem 0; padding: .45rem .7rem; text-align: left; font-weight: 500; min-height: 48px; }
+button.nodo-arbol:hover { filter: none; border-color: var(--acento); }
+button.nodo-arbol small { display: block; color: var(--suave); font-size: .8rem; font-weight: 400; overflow-wrap: anywhere; }
+button.nodo-arbol.est-leve { background: var(--arena); border-color: var(--ojo); } button.nodo-arbol.est-grave { background: var(--rosa); border-color: var(--mal); }
+button.nodo-arbol.sel { outline: 3px solid var(--acento); outline-offset: 1px; }
+@media (max-width: 40rem) { .solo-ancho { display: none; } .mapa-barra label.casilla { margin-left: 0; } }
+@media (min-width: 40.01rem) { .solo-estrecho { display: none; } }
+
+.cerrojo > summary { color: var(--ojo); } .cerrojo > summary i { position: absolute; top: 8px; right: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--ojo); border: 2px solid var(--caja); }
+.cerrojo > .caja { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 20; width: min(320px, 88vw); margin: 0; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.cerrojo > .caja p { margin: .3rem 0; }
+button.enlinea-b { margin: 0 0 0 .4rem; padding: .25rem .7rem; font-size: .85rem; }
+@media (max-width: 650px) { .estado-pub span { display: none; } .boton-notas span { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body class="notas">
+<a class="saltar" href="#principal">Saltar al contenido</a>
+<div class="marco con-menu">
+<aside class="lateral" id="lateral" aria-label="Menú">
+  <a class="marca" href="#resumen"><span class="logo" data-ic="boveda"></span>Bóveda<span class="version">0.9</span></a>
+  <nav aria-label="Principal" class="menu" id="menu"></nav>
+  <div class="cuenta">
+    <span class="avatar" aria-hidden="true">AD</span>
+    <span class="quien-soy"><a href="#mi-acceso">admin</a><small>Mi acceso</small></span>
+    <button type="button" class="secundario">Salir</button>
+  </div>
+</aside>
+<div class="columna">
+<header class="cabecera">
+  <button type="button" class="ico solo-movil" id="abrir-menu" aria-controls="lateral" aria-expanded="false"><span data-ic="menu"></span><span class="solo-lector">Menú</span></button>
+  <form class="buscador" role="search" id="buscador">
+    <label for="buscar-global" class="solo-lector">Buscar servicio, equipo o secreto</label>
+    <span data-ic="buscar"></span><input id="buscar-global" type="search" placeholder="Buscar servicio, equipo o secreto…" maxlength="100">
+    <kbd aria-hidden="true">Ctrl K</kbd>
+  </form>
+  <span class="hueco"></span>
+  <button type="button" class="ico boton-notas" id="boton-notas" aria-pressed="true" title="Enseñar u ocultar las notas de lo que cambia"><span data-ic="capas"></span><span class="solo-lector">Notas del cambio</span></button>
+  <button type="button" class="ico" id="cambiar-tema" title="Tema claro u oscuro"><span data-ic="luna"></span><span class="solo-lector">Cambiar entre tema claro y oscuro</span></button>
+  <span id="cerrojo"></span>
+  <span id="publicacion"></span>
+  <a class="ico avisos" href="#pendiente" id="campana"><span data-ic="campana"></span><span class="solo-lector" id="campana-texto"></span><i aria-hidden="true"></i></a>
+  <div class="sesion" id="sesion"></div>
+</header>
+<main id="principal" tabindex="-1"></main>
+<footer>Prototipo de la interfaz 0.9 con datos de ejemplo: no se conecta a ninguna máquina. Las notas moradas dicen qué cambia respecto a la 0.8.13 (botón de capas, arriba, para ocultarlas). · <a href="#" id="demo-cerrojo">Prototipo: simular que otra persona está rotando un secreto</a></footer>
+</div>
+</div>
+<dialog class="hoja" id="hoja" aria-labelledby="hoja-t"></dialog>
+<div id="tostada" role="status" hidden></div>
+<script>
+{
+const TRAZOS = {"boveda": "M4 3H20Q22 3 22 5V19Q22 21 20 21H4Q2 21 2 19V5Q2 3 4 3ZM16 12A5 5 0 1 1 6 12A5 5 0 1 1 16 12M11 7V10M7 15L9.5 13M15 15L12.5 13M19 9V15", "inicio": "M3 10 12 3l9 7v11h-6v-8H9v8H3z", "servidor": "M3 3h18v7H3zM3 14h18v7H3zM6 6.5h1M6 17.5h1", "rejilla": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", "llave": "M14 13a6 6 0 1 0-3-3L3 18v4h4v-3h3v-3zM17 7h.1", "ssh": "M4 6l6 6-6 6M13 18h7", "mapa": "M3 8h6v7H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 11.5h3M12 6v12M12 6h3M12 18h3", "actividad": "M2 12h5l3-9 4 18 3-9h5", "reloj": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2", "personas": "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 8M18 14q4 1 4 7", "ajustes": "M3 6h9M16 6h5M3 18h4M11 18h10M16 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0", "buscar": "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6", "campana": "M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0", "candado": "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2", "abierto": "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0M12 15v2", "luna": "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z", "menu": "M3 6h18M3 12h18M3 18h18", "caja": "M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10", "vm": "M3 4h18v13H3zM12 17v4M8 21h8", "alerta": "M10 4 2 18q-1 3 2 3h16q3 0 2-3L14 4q-2-3-4 0M12 9v5M12 17v.2", "bien": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 12l3 3 5-6", "sigue": "M9 6l6 6-6 6", "nube": "M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8z", "capas": "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5", "mas": "M4 12h16M12 4v16", "ojo": "M2 12q4-7 10-7t10 7q-4 7-10 7T2 12zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"};
+const ic = n => `<svg class="icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${TRAZOS[n] || ''}"/></svg>`;
+document.querySelectorAll('[data-ic]').forEach(e => e.outerHTML = ic(e.dataset.ic));
+const $ = s => document.querySelector(s);
+const main = $('#principal'), dlg = $('#hoja');
+
+/* ── Datos de ejemplo ─────────────────────────────────────────────────────────────── */
+const ESTADOS = { ok: ['Sin diferencias', 'ok'], cambios: ['Con diferencias', 'ojo'], error: ['Con error', 'mal'], sin: ['Sin comprobar', ''] };
+const MODOS = { interna: 'La genera la bóveda', externa: 'Se pega desde el proveedor', postgres: 'Contraseña de PostgreSQL', manual: 'A mano, con procedimiento', ssh: 'Clave SSH (la genera la bóveda)', wireguard: 'Clave de WireGuard' };
+const NODOS = [
+  { n: 'pve1', ip: '192.0.2.10', receptor: '0.9.0', limites: '/srv, /opt, /etc/wireguard', nivel: 'secretos' },
+  { n: 'pve2', ip: '192.0.2.11', receptor: '0.8.12', limites: '/srv, /opt', nivel: 'secretos' },
+];
+const MAQ = [
+  { k: '110', tipo: 'CT', nombre: 'automatizacion', nodo: 'pve1', est: 'ok', prog: ['n8n'], cuando: 'hoy 09:12' },
+  { k: '118', tipo: 'CT', nombre: 'ia', nodo: 'pve1', est: 'ok', prog: ['litellm'], cuando: 'hoy 09:12' },
+  { k: '126', tipo: 'CT', nombre: 'fotos', nodo: 'pve1', est: 'cambios', prog: ['immich'], cuando: 'ayer 22:40', solo: ['UPLOAD_LOCATION'] },
+  { k: '101', tipo: 'CT', nombre: 'borde', nodo: 'pve2', est: 'ok', prog: ['traefik'], cuando: 'hoy 09:13' },
+  { k: '128', tipo: 'CT', nombre: 'nube', nodo: 'pve2', est: 'sin', prog: ['nextcloud'] },
+  { k: '200', tipo: 'VM', nombre: 'escritorio', nodo: 'pve2', est: 'sin', prog: [],
+    detect: [{ ruta: '/home/dev/app/.env', vars: ['API_KEY', 'DATABASE_URL', 'PORT'], secretas: ['API_KEY', 'DATABASE_URL'] }] },
+  { k: 'vps-web', tipo: 'Destino', host: '192.0.2.20', modo: 'restringido', est: 'ok', prog: ['web'], cuando: 'hoy 09:14' },
+  { k: 'copias-nas', tipo: 'Por migrar', host: 'root@192.0.2.30', est: 'sin', prog: [], migrar: true },
+];
+const SERV = {
+  n8n: { k: '110', env: '/opt/n8n/.env', reinicio: 'compose', vars: [['DB_PASSWORD', 'n8n_db_password'], ['WEBHOOK_TOKEN', 'n8n_webhook_token'], ['SMTP_PASSWORD', 'smtp_password'], ['N8N_HOST', null]], valores: [['N8N_HOST', 'n8n.ejemplo.lan']], otros: [] },
+  litellm: { k: '118', env: '/opt/litellm/.env', reinicio: 'compose', vars: [['MASTER_KEY', 'litellm_master_key'], ['ANTHROPIC_API_KEY', 'anthropic_api_key'], ['PORT', null]], valores: [['PORT', '4000']], otros: [] },
+  immich: { k: '126', env: '/opt/immich/.env', reinicio: 'compose', vars: [['DB_PASSWORD', 'immich_db_password'], ['SMTP_PASSWORD', 'smtp_password']], valores: [], otros: [] },
+  traefik: { k: '101', env: '/opt/traefik/.env', reinicio: 'compose', vars: [['CF_DNS_API_TOKEN', 'traefik_cf_dns_token']], valores: [], otros: [{ s: 'wg_borde', formato: 'ini', fichero: '/etc/wireguard/wg0.conf', clave: 'PrivateKey' }] },
+  nextcloud: { k: '128', env: '/srv/nextcloud/.env', reinicio: 'systemd', vars: [['ADMIN_PASSWORD', 'nextcloud_admin_password'], ['SMTP_PASSWORD', 'smtp_password']], valores: [], otros: [] },
+  web: { k: 'vps-web', env: '/srv/web/.env', reinicio: 'systemd', vars: [['SESSION_KEY', 'web_session_key']], valores: [], otros: [{ s: 'deploy_web', formato: 'clave_ssh', fichero: '/root/.ssh/deploy_web', clave: '' }] },
+};
+const SEC = [
+  { n: 'smtp_password', seccion: 'services', modo: 'externa', rotado: '2026-02-11', nota: 'Buzón de envío compartido', panel: 'https://correo.ejemplo.org/ajustes' },
+  { n: 'n8n_db_password', seccion: 'services', modo: 'postgres', rotado: '2026-09-03' },
+  { n: 'n8n_webhook_token', seccion: 'services', modo: 'interna', rotado: '2026-09-03' },
+  { n: 'litellm_master_key', seccion: 'services', modo: 'interna', rotado: '2026-11-20' },
+  { n: 'anthropic_api_key', seccion: 'services', modo: 'externa', rotado: '2025-10-01', panel: 'https://console.anthropic.com/settings/keys' },
+  { n: 'immich_db_password', seccion: 'services', modo: 'postgres', rotado: '2026-06-14' },
+  { n: 'nextcloud_admin_password', seccion: 'services', modo: 'manual', rotado: '2026-04-02', procedimiento: 'occ user:resetpassword admin y pegar aquí el valor nuevo' },
+  { n: 'traefik_cf_dns_token', seccion: 'services', modo: 'externa', rotado: '2026-08-30', panel: 'https://dash.cloudflare.com/profile/api-tokens' },
+  { n: 'web_session_key', seccion: 'services', modo: 'interna', rotado: '2026-12-01' },
+  { n: 'deploy_web', seccion: 'services', modo: 'ssh', tipo: 'ssh', rotado: '2026-10-10', publica: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEjemploDeClavePublica deploy_web', huella: 'SHA256:q8Yv…Lr2' },
+  { n: 'wg_borde', seccion: 'services', modo: 'wireguard', tipo: 'wireguard', rotado: '2026-05-05', publica: 'pX3k0sEjemploPublicaWireGuard9fQ=', huella: 'pX3k0s…9fQ=' },
+  { n: 'pbs_api_token', seccion: 'infrastructure', modo: 'externa', rotado: '2026-07-07', falta: true, nota: 'Token de la API de copias' },
+];
+const ACCESOS = [
+  { id: 'entrada', clave: 'entrada de la bóveda', huella: 'SHA256:Bv0e…Q7k', origen: 'la bóveda', destinos: [['pve1', 'root'], ['pve2', 'root'], ['vps-web', 'root (restringida)']], est: 'ok', motivo: 'Restringida: solo puede pedir las operaciones del receptor.' },
+  { id: 'deploy-web', clave: 'deploy_web', secreto: 'deploy_web', huella: 'SHA256:q8Yv…Lr2', origen: 'vps-web', destinos: [['git.ejemplo.org', 'git']], est: 'ok', motivo: 'La guarda la bóveda y se entrega en /root/.ssh/deploy_web.' },
+  { id: 'ct110', clave: 'id_ed25519 de CT 110', huella: 'SHA256:Hn4c…e1Q', origen: 'CT 110', destinos: [['CT 118', 'root']], est: 'leve', motivo: 'La bóveda no la guarda: la encontró el inventario. Si se pierde CT 110 no hay copia, y si alguien la copia no se puede rotar desde aquí.' },
+  { id: 'sin-dueno', clave: 'clave sin dueño', huella: 'SHA256:0ldK…zz9', origen: 'desconocido', destinos: [['pve2', 'root']], est: 'grave', motivo: 'Da root en el nodo pve2 y ninguna máquina conocida tiene su privada. Último uso: hace 412 días.' },
+];
+const S = {
+  abierta: true, pub: 'ok', pubMsg: 'retirar CT 121', pubCuando: 'hace 2 h', falloSubida: false,
+  datos: true, huellas: false, tSec: '', version: 'v0.9.0', minima: 'v0.8.10', repoEdit: 0, remoto: 'git@git.ejemplo.org:casa/boveda-datos.git', hora: '03:30', cerrojo: null, abiertas: [], sel: null, selSig: null, soloPend: false, vInfra: 'lista', vSSH: 'lista', fSSH: '', ofrecido: 'pve3', fInfra: '', fServ: '', fSec: '', qSec: '', tabMiembros: 0,
+  sobrantes: [{ c: 'old_traefik_token', igual: 'traefik_cf_dns_token' }, { c: 'legacy_api_key', igual: null }],
+  propuestas: [{ id: 'p-7', tipo: 'Nuevo secreto', agente: 'agente-dev', estado: 'pendiente', creada: 'hoy 08:02', datos: [['Nombre', 'litellm_redis_password'], ['Servicio', 'litellm'], ['Variable', 'REDIS_PASSWORD'], ['Modo', 'interna']], motivo: 'El compose nuevo de LiteLLM usa Redis con contraseña.' }],
+  tokens: [{ n: 'agente-dev', alcance: 'leer y proponer', creado: '2026-11-02', estado: 'activo' }],
+  canales: [{ tipo: 'Correo', dest: 'avisos@ejemplo.org', ok: true }],
+  verif: { cuando: 'hoy 03:30', ok: true, n: 14 },
+  actividad: [
+    ['hoy', '09:14', 'Web', 'Comprobación nocturna: 7 máquinas responden, 1 fichero cambió fuera de la bóveda (CT 126)', 'bóveda'],
+    ['hoy', '08:02', 'Operación', 'Propuesta p-7 de agente-dev: nuevo secreto litellm_redis_password', 'agente-dev'],
+    ['ayer', '22:40', 'Operación', 'Simulación en CT 126: PARCIAL (DB_PASSWORD)', 'admin'],
+    ['ayer', '18:05', 'Operación', 'Publicado: «retirar CT 121»', 'bóveda'],
+  ],
+  tostadaT: 0,
+};
+const maq = k => MAQ.find(m => m.k == k);
+const sec = n => SEC.find(s => s.n == n);
+const idh = n => n.replace(/_/g, '-');
+const secId = h => SEC.find(s => idh(s.n) == h);
+const tm = m => m.tipo == 'CT' || m.tipo == 'VM' ? `${m.tipo} ${m.k}` : m.k;
+const et = e => `<span class="etiqueta ${ESTADOS[e][1]}">${ESTADOS[e][0]}</span>`;
+const nota = (tipo, txt) => `<p class="nota-cambio"><b>${tipo}</b><span>${txt}</span></p>`;
+function destinos(n) {
+  const r = [];
+  for (const [svc, d] of Object.entries(SERV)) {
+    d.vars.forEach(([v, s]) => s == n && r.push({ svc, k: d.k, var: v, formato: 'env', fichero: d.env }));
+    d.otros.forEach(o => o.s == n && r.push({ svc, k: d.k, var: o.clave || 'fichero entero', formato: o.formato, fichero: o.fichero }));
+  }
+  return r;
+}
+const usaSvc = n => [...new Set(destinos(n).map(d => d.svc))];
+const viejo = s => s.rotado < '2025-12-20';
+
+/* ── Lo pendiente, en orden ───────────────────────────────────────────────────────── */
+function pendientes() {
+  const l = [];
+  S.abiertas.forEach(o => l.push({ g: 'grave', t: `${o.tipo} de ${o.secreto} a medias`, d: `La empezó ${o.quien} a las ${o.desde} y se cortó: ${o.hecho}. Hasta cerrarla no se puede empezar otra operación.`, b: `<button onclick="reanudar()">Reanudar</button><button class="secundario" onclick="dosVeces(this,()=>{S.abiertas=[];toast('Marcada como resuelta a mano.');pintar()})">Marcarla como resuelta</button>` }));
+  if (S.datos) l.push({ g: 'grave', t: 'Datos nuevos por aceptar', d: 'La copia remota trae 1 commit que no escribió esta bóveda (<code>3f2a91c</code>): cambia <code>ops/vault-mapa.yaml</code>. Hasta aceptarlo, solo lectura.', b: `<button onclick="go('aceptar')">Revisar y aceptar</button>`, auto: true });
+  if (!S.huellas) l.push({ g: 'grave', t: 'Las huellas no están al día', d: 'Faltan las de 2 secretos que llegaron con esos datos.', b: `<button class="secundario" onclick="regenerar()">Regenerarlas</button>`, auto: true });
+  NODOS.filter(n => n.receptor != '0.9.0').forEach(n => l.push({ g: 'leve', t: `El receptor de ${n.n} es de la ${n.receptor}`, d: 'La bóveda es la 0.9.0: hay que enviarle la configuración firmada.', b: `<button class="secundario" onclick="enviarConf('${n.n}')">Actualizar el receptor</button>`, auto: true, en: 'nodo:' + n.n }));
+  MAQ.filter(m => m.est == 'cambios').forEach(m => m.prog.forEach(p => l.push({ g: 'grave', t: `${p} (${tm(m)}) tiene diferencias`, d: `La última simulación (${m.cuando}) ve cambios que la bóveda entregaría: cambia DB_PASSWORD.`, b: `<button onclick="simular('${m.k}')">Ver el plan y aplicar</button>`, en: 'svc:' + p })));
+  MAQ.filter(m => m.est == 'sin' && m.prog.length).forEach(m => m.prog.forEach(p => l.push({ g: 'leve', t: `${p} (${tm(m)}) sin simular nunca`, d: 'No se sabe si su fichero coincide con lo que entregaría la bóveda.', b: `<button class="secundario" onclick="simular('${m.k}')">Simular</button>`, auto: true, en: 'svc:' + p })));
+  if (!S.verif.ok) l.push({ g: 'grave', t: 'La última comprobación de los destinos encontró diferencias', d: 'Cada máquina afectada sale en el mapa con su detalle.', b: `<button class="secundario" onclick="comprobarDestinos()">Comprobar otra vez</button>` });
+  const dup = S.sobrantes.filter(s => s.igual), solo = S.sobrantes.filter(s => !s.igual);
+  if (S.sobrantes.length) l.push({ g: 'leve', t: `${S.sobrantes.length} valor(es) del vault sin secreto en el mapa`, d: (dup.length ? `${dup.map(s => `<code>${s.c}</code> vale lo mismo que <code>${s.igual}</code>`).join(', ')}: quitarlo no pierde nada. ` : '') + solo.map(s => `<code>${s.c}</code> no se parece a ningún secreto.`).join(' '),
+    b: (dup.length ? `<button class="secundario" onclick="quitarDuplicados()">Quitar los duplicados (${dup.length})</button>` : '') + solo.map(s => `<button class="secundario" onclick="sobrante('${s.c}')">Revisar ${s.c}</button>`).join('') });
+  MAQ.filter(m => (m.detect && m.detect.length) || (m.solo && m.solo.length)).forEach(m => l.push({ g: 'info', t: `${tm(m)}: ${(m.detect ? m.detect.reduce((a, f) => a + f.secretas.length, 0) : 0) + (m.solo ? m.solo.length : 0)} variable(s) que la bóveda aún no guarda`, d: 'Las vio Explorar o el último ensayo.', b: `<button class="secundario" onclick="go('importar-${m.k}')">Importar</button>`, en: 'maq:' + m.k }));
+  MAQ.filter(m => m.migrar).forEach(m => l.push({ g: 'info', t: `${m.k} va por el SSH del sistema`, d: 'Esa vía se retira: dala de alta como destino con el mismo nombre (el mapa no cambia).', b: `<button class="secundario" onclick="go('alta-destino')">Darla de alta</button>`, en: 'maq:' + m.k }));
+  if (ACCESOS.find(a => a.id == 'sin-dueno')) l.push({ g: 'grave', t: 'Una clave sin dueño da root en pve2', d: 'Ninguna máquina conocida tiene su privada y no se usa desde hace 412 días.', b: `<button onclick="desautorizar('sin-dueno')">Desautorizarla</button><button class="secundario" onclick="go('claves')">Ver en Claves SSH</button>`, en: 'nodo:pve2' });
+  if (ACCESOS.find(a => a.id == 'ct110')) l.push({ g: 'leve', t: 'CT 110 tiene una clave que la bóveda no guarda', d: 'Con ella CT 110 entra como root en CT 118.', b: `<button class="secundario" onclick="importarClave('ct110')">Guardarla en la bóveda</button><button class="secundario" onclick="go('claves')">Ver en Claves SSH</button>`, en: 'maq:110' });
+  SEC.filter(s => s.falta).forEach(s => l.push({ g: 'grave', t: `${s.n} falta en la bóveda`, d: 'Está en el mapa pero no tiene valor en el vault.', b: `<button onclick="cambiarValor('${s.n}')">Darle valor</button>` }));
+  if (VERSIONES[0].v != S.version && !S.datos) l.push({ g: 'info', t: `Hay una versión nueva firmada: ${VERSIONES[0].v}`, d: `Tienes la ${S.version}.`, b: `<button class="secundario" onclick="go('versiones')">Verla</button>` });
+  S.propuestas.filter(p => p.estado == 'pendiente').forEach(p => l.push({ g: 'info', t: `Propuesta ${p.id} de ${p.agente}`, d: `${p.tipo}: <code>${p.datos[0][1]}</code>.`, b: `<button class="secundario" onclick="go('propuesta-${p.id}')">Revisarla</button>` }));
+  return l;
+}
+
+/* ── Menú, cabecera y vistas ─────────────────────────────────────────────────────── */
+const MENU = [
+  ['resumen', 'Resumen', 'inicio', ['resumen']],
+  'Gestión',
+  ['infraestructura', 'Infraestructura', 'servidor', ['infraestructura', 'maquina', 'nodo', 'importar', 'alta']],
+  ['servicios', 'Servicios', 'rejilla', ['servicios', 'servicio', 'nuevo-servicio']],
+  ['secretos', 'Secretos', 'llave', ['secretos', 'secreto']],
+  ['claves', 'Claves SSH', 'ssh', ['claves']],
+  'Supervisión',
+  ['pendiente', 'Pendiente', 'actividad', ['pendiente', 'aceptar', 'propuesta']],
+  ['actividad', 'Actividad', 'reloj', ['actividad']],
+  null,
+  ['miembros', 'Miembros', 'personas', ['miembros', 'mi-acceso']],
+  ['configuracion', 'Configuración', 'ajustes', ['configuracion', 'repositorio', 'versiones', 'avisos', 'entornos', 'diagnostico', 'ayuda']],
+];
+function vistaActual() { const h = location.hash.slice(1) || 'resumen'; const m = h.match(/^(maquina|nodo|servicio|secreto|importar|alta|propuesta|nuevo-servicio)-(.+)$/); return m ? [m[1], m[2]] : [h, null]; }
+function pintarMenu() {
+  const [v] = vistaActual(), n = pendientes().length;
+  $('#menu').innerHTML = MENU.map(x => x === null ? '<span class="hueco"></span>' : typeof x == 'string' ? `<p class="grupo" aria-hidden="true">${x}</p>` :
+    `<a class="entrada" href="#${x[0]}"${x[3].includes(v) ? ' aria-current="page"' : ''}>${ic(x[2])}<span>${x[1]}</span>${x[0] == 'pendiente' && n ? `<span class="num" aria-label="${n} por revisar">${n}</span>` : ''}</a>`).join('');
+  $('#campana-texto').textContent = `Pendiente: ${n}`;
+  $('#campana i').hidden = !n;
+  $('#sesion').innerHTML = S.abierta ? `<span class="etiqueta ok" title="Se bloquea tras 15 min sin usarla">abierta</span><button type="button" class="secundario" onclick="bloquear()">${ic('abierto')}Bloquear</button>`
+    : `<button type="button" onclick="desbloquear()">${ic('candado')}Desbloquear</button>`;
+  const abierto = $('#cerrojo details')?.open;
+  $('#cerrojo').innerHTML = S.cerrojo ? `<details class="publicar cerrojo"${abierto ? ' open' : ''}><summary class="ico" title="Hay una operación en curso">${ic('candado')}<span class="solo-lector">Operación en curso</span><i aria-hidden="true"></i></summary>
+    <div class="caja"><strong>Operación en curso</strong><p>${S.cerrojo.quien} está ${S.cerrojo.que} desde las ${S.cerrojo.desde}.</p><p class="suave">Mientras dure, nadie más puede empezar otra operación. Puedes mirar y simular, pero no aplicar.</p></div></details>` : '';
+  const p = $('#publicacion');
+  if (S.falloSubida) p.innerHTML = `<button type="button" class="pendiente" onclick="reintentar()">${ic('nube')}Publicar (1)</button>`;
+  else p.innerHTML = `<a class="estado-pub ${S.pub == 'ok' ? 'ok' : ''}" href="#repositorio" title="Último: «${S.pubMsg}», ${S.pubCuando}">${ic(S.pub == 'ok' ? 'bien' : 'nube')}<span>${S.pub == 'ok' ? 'Publicado' : 'Subiendo…'}</span></a>`;
+}
+const V = {};
+function pintar() {
+  const [v, a] = vistaActual();
+  main.innerHTML = (V[v] || V.resumen)(a);
+  pintarMenu(); tarjetas(main);
+  document.title = (main.querySelector('h1')?.textContent.trim() || 'Bóveda') + ' · Bóveda 0.9 (prototipo)';
+}
+function tarjetas(r) {   // lo que hace confirmar.js: en el móvil, las tablas de 3 o más columnas se ven como tarjetas
+  r.querySelectorAll('table').forEach(t => {
+    const cab = [...(t.rows[0]?.cells || [])].map(c => c.textContent.trim());
+    if (cab.length < 3) return;
+    t.classList.add('tarjetas');
+    [...t.rows].slice(1).forEach(f => [...f.cells].forEach((c, i) => c.dataset.label = cab[i] || ''));
+  });
+}
+window.go = h => { if (dlg.open) { navPendiente = h; dlg.close(); } else if (location.hash.slice(1) == h) pintar(); else location.hash = h; };
+addEventListener('hashchange', () => { S.sel = S.selSig || null; S.selSig = null; pintar(); main.focus({ preventScroll: true }); scrollTo(0, 0); });
+
+/* Resumen */
+V.resumen = () => {
+  const gen = pendientes().filter(x => !x.en), auto = pendientes().filter(x => x.auto);
+  return `<div class="cabeza"><h1>Resumen</h1></div>
+  ${nota('El mapa de la infraestructura, con lo pendiente encima', 'Nodo → máquina → servicio (o SSH directo → máquina → servicio), todo, y cada caja con el color de lo peor que tiene debajo. Pulsa una caja: sale lo suyo con sus botones. «Por revisar» queda solo para lo que no es de ninguna caja. Desaparece «Servicios con algo pendiente»: ya se ve en el mapa.')}
+  <section class="cifras caja" aria-label="Cifras">
+    <a class="cifra" href="#infraestructura"><span class="cifra-ico azul">${ic('servidor')}</span><span>Equipos<strong>${MAQ.length}</strong></span></a>
+    <a class="cifra" href="#servicios"><span class="cifra-ico verde">${ic('rejilla')}</span><span>Servicios<strong>${Object.keys(SERV).length}</strong></span></a>
+    <a class="cifra" href="#secretos"><span class="cifra-ico violeta">${ic('llave')}</span><span>Secretos<strong>${SEC.length}</strong></span></a>
+    <a class="cifra" href="#claves"><span class="cifra-ico naranja">${ic('ssh')}</span><span>Claves SSH<strong>${SEC.filter(s => s.tipo).length}</strong></span></a>
+  </section>
+  <div class="vista-general">
+    <section class="caja panel-mapa"><div class="panel-cab"><h2>Infraestructura</h2><a href="#infraestructura">Ver como lista</a></div>${barraMapa()}${mapaInfra({ solo: S.soloPend })}</section>
+    <div class="columna-lado">${S.sel ? detalle(S.sel) : ''}
+    <section class="caja panel-revisar" role="status"><div class="panel-cab"><h2>Por revisar</h2><span class="chip${gen.length ? ' mal' : ''}">${gen.length}</span></div>
+    <p class="suave lado-texto">Lo que no es de ningún nodo, máquina o servicio.</p>
+    ${gen.length ? `<ul class="revisar">${gen.map(x => `<li><a href="#pendiente"><span class="revisar-ico ${x.g == 'grave' ? 'mal' : 'leve'}">${ic('alerta')}</span><span>${x.t}</span>${ic('sigue')}</a></li>`).join('')}</ul>` : `<p class="vacio ok">${ic('bien')} Nada fuera del mapa.</p>`}
+    ${auto.length > 1 ? `<div class="lado-pie"><button onclick="ponerAlDia()">Poner al día (${auto.length})</button></div>` : ''}
+    <a class="pie-panel" href="#pendiente">Todo lo pendiente (${pendientes().length})</a></section></div>
+  </div>`;
+};
+
+/* El mapa de la infraestructura: nodo → máquina → servicio, coloreado por lo pendiente */
+const GRAV = { grave: 3, leve: 2, info: 2 };
+const NIVEL = ['ok', 'ok', 'leve', 'grave'];
+function porElemento() { const m = {}; pendientes().forEach(x => x.en && (m[x.en] = m[x.en] || []).push(x)); return m; }
+function arbolDatos(soloNodo) {
+  const g = NODOS.map(n => ({ key: 'nodo:' + n.n, t: n.n, sub: 'Proxmox · receptor ' + n.receptor, url: '#nodo-' + n.n, ic: 'servidor', ms: MAQ.filter(m => m.nodo == n.n) }));
+  g.push({ key: 'ssh', t: 'SSH directo', sub: 'sin Proxmox', url: '#infraestructura', ic: 'ssh', ms: MAQ.filter(m => !m.nodo) });
+  return g.filter(x => !soloNodo || x.t == soloNodo).map(x => ({ ...x, hijos: x.ms.map(m => ({ key: 'maq:' + m.k, t: tm(m), sub: m.nombre || m.host || '', url: '#maquina-' + m.k, ic: m.tipo == 'VM' ? 'vm' : m.tipo == 'CT' ? 'caja' : 'ssh',
+    hijos: m.prog.map(p => ({ key: 'svc:' + p, t: p, sub: SERV[p].env, url: '#servicio-' + p, ic: 'rejilla', hijos: [] })) })) }));
+}
+const nivel = (n, pe) => Math.max(0, ...(pe[n.key] || []).map(x => GRAV[x.g] || 0), ...n.hijos.map(h => nivel(h, pe)));
+const cuenta = (n, pe) => (pe[n.key] || []).length + n.hijos.reduce((a, h) => a + cuenta(h, pe), 0);
+function buscarEl(key, l = arbolDatos()) { for (const n of l) { if (n.key == key) return n; const h = buscarEl(key, n.hijos); if (h) return h; } return null; }
+function arbolFiltrado(o) {
+  const pe = porElemento(), poda = n => ({ ...n, hijos: n.hijos.map(poda).filter(h => nivel(h, pe) > 1) });
+  let g = arbolDatos(o.nodo); if (o.solo) g = g.map(poda).filter(x => nivel(x, pe) > 1);
+  return [g, pe];
+}
+function barraMapa() {
+  const pe = porElemento(), todos = arbolDatos().flatMap(g => g.hijos.flatMap(m => [m, ...m.hijos]));
+  const n = v => todos.filter(x => NIVEL[nivel(x, pe)] == v).length;
+  return `<div class="mapa-barra"><span class="chip mal">● ${n('grave')} hay que actuar</span><span class="chip ojo">● ${n('leve')} por revisar</span><span class="chip ok">● ${n('ok')} al día</span>
+    <label class="casilla"><input type="checkbox" id="solo-pend" ${S.soloPend ? 'checked' : ''} onchange="S.soloPend=this.checked;pintar()"> Solo lo pendiente</label></div>`;
+}
+function mapaInfra(o = {}) {
+  const [g, pe] = arbolFiltrado(o);
+  if (!g.length) return `<p class="vacio ok">${ic('bien')} Todo al día.</p>`;
+  const RH = 62, BH = 48, W = 232, X = [12, 322, 632]; let fila = 0, cajas = '', cables = '';
+  const caja = (n, d, y) => { const c = NIVEL[nivel(n, pe)], k = cuenta(n, pe), x = X[d];
+    cajas += `<a href="#" data-sel="${n.key}" aria-label="${n.t}: ${k ? k + ' cosa(s) pendiente(s)' : 'al día'}"><g class="caja-mapa est-${c}${S.sel == n.key ? ' sel' : ''}"><rect x="${x}" y="${y - BH / 2}" width="${W}" height="${BH}" rx="10"/>
+      <circle class="punto" cx="${x + 15}" cy="${y}" r="5"/><text x="${x + 28}" y="${y - 3}" class="t">${n.t.length > 19 ? n.t.slice(0, 18) + '…' : n.t}</text><text x="${x + 28}" y="${y + 14}" class="s">${n.sub.length > 26 ? n.sub.slice(0, 25) + '…' : n.sub}</text>
+      ${k ? `<circle class="insignia" cx="${x + W - 4}" cy="${y - BH / 2 + 4}" r="11"/><text class="insignia-t" x="${x + W - 4}" y="${y - BH / 2 + 8}" text-anchor="middle">${k}</text>` : ''}</g></a>`; };
+  const colocar = (n, d) => {
+    let y;
+    if (!n.hijos.length || d == 2) { y = 14 + fila * RH + BH / 2; fila++; }
+    else { const ys = n.hijos.map(h => colocar(h, d + 1)); y = (ys[0] + ys[ys.length - 1]) / 2;
+      ys.forEach(cy => cables += `<path d="M${X[d] + W} ${y} C ${X[d] + W + 40} ${y} ${X[d + 1] - 40} ${cy} ${X[d + 1]} ${cy}"/>`); }
+    caja(n, d, y); return y;
+  };
+  g.forEach(n => colocar(n, 0));
+  const svg = `<figure class="mapa mapa-infra"><div class="mapa-lienzo"><svg viewBox="0 0 880 ${fila * RH + 22}" role="img" aria-label="Mapa de la infraestructura">
+    <g class="cables">${cables}</g>${cajas}</svg></div><figcaption class="mapa-pie"><span>Nodo</span><span>Máquinas</span><span>Servicios</span></figcaption></figure>`;
+  const li = n => { const c = NIVEL[nivel(n, pe)], k = cuenta(n, pe);
+    return `<li><button type="button" class="nodo-arbol est-${c}${S.sel == n.key ? ' sel' : ''}" data-sel="${n.key}"><span class="punto"></span>${ic(n.ic)}<span class="crece"><strong>${n.t}</strong><small>${n.sub}</small></span>${k ? `<span class="chip ${c == 'grave' ? 'mal' : 'ojo'}">${k}</span>` : ''}</button>
+      ${n.hijos.length ? `<ul>${n.hijos.map(li).join('')}</ul>` : ''}</li>`; };
+  return `<div class="solo-ancho">${svg}</div><ul class="arbol-lista solo-estrecho">${g.map(li).join('')}</ul>`;
+}
+function detalle(key) {
+  const n = buscarEl(key); if (!n) return '';
+  const pe = porElemento(), propio = pe[key] || [], dentro = [];
+  const rec = h => { if ((pe[h.key] || []).length || h.hijos.some(x => cuenta(x, pe))) dentro.push(h); h.hijos.forEach(rec); };
+  n.hijos.forEach(rec);
+  const c = NIVEL[nivel(n, pe)];
+  return `<section class="caja detalle est-${c}" id="detalle" aria-live="polite"><div class="detalle-cab">${ic(n.ic)}<h2>${n.t}</h2><button type="button" class="secundario" onclick="S.sel=null;pintar()" aria-label="Cerrar el detalle">✕</button></div>
+    <p class="suave">${n.sub}</p>
+    ${propio.map(x => `<div class="item ${x.g}"><strong>${x.t}</strong><p class="suave">${x.d}</p><div class="acciones">${x.b}</div></div>`).join('')}
+    ${dentro.length ? `<h3>Dentro</h3><ul class="dentro">${dentro.filter(h => (pe[h.key] || []).length).map(h => `<li><a href="#" data-sel="${h.key}"><span class="punto p-${NIVEL[nivel(h, pe)]}"></span>${h.t}: ${(pe[h.key] || []).map(x => x.t.replace(h.t, '').replace(/^ *\([^)]*\) */, '')).join('; ')}</a></li>`).join('')}</ul>` : ''}
+    ${!propio.length && !dentro.length ? `<p class="ok">${ic('bien')} Al día.</p>` : ''}
+    <p><a class="boton secundario" href="${n.url}">Abrir la ficha</a></p></section>`;
+}
+document.addEventListener('click', e => {
+  const s = e.target.closest('[data-sel]'); if (!s) return;
+  e.preventDefault(); S.sel = S.sel == s.dataset.sel ? null : s.dataset.sel; pintar();
+  const d = $('#detalle'); if (d && matchMedia('(max-width: 815px)').matches) d.scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
+
+/* Mapa secreto → servicios → máquinas (como _mapa.html) */
+function mapa(n, mini) {
+  const ds = destinos(n), svcs = [...new Set(ds.map(d => d.svc))], ks = [...new Set(ds.map(d => d.k))];
+  if (!ds.length) return '<p class="vacio">Este secreto aún no va a ningún sitio.</p>';
+  const filas = Math.max(svcs.length, ks.length), H = filas * 74 + 16, y = (i, c) => 8 + i * 74 + (filas - c) * 37;
+  const caja = (x, yy, t, s, url, cl = '') => `<a href="${url}"><g class="caja-mapa ${cl}"><rect x="${x}" y="${yy}" width="230" height="58" rx="10"/><text x="${x + 16}" y="${yy + 25}" class="t">${t}</text><text x="${x + 16}" y="${yy + 44}" class="s">${s}</text></g></a>`;
+  const sy = H / 2 - 29, cable = (x1, y1, x2, y2) => `<path d="M${x1} ${y1} C ${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}"/>`;
+  const lineas = svcs.map((s, i) => cable(240, sy + 29, 335, y(i, svcs.length) + 29)).join('') +
+    ds.map(d => cable(565, y(svcs.indexOf(d.svc), svcs.length) + 29, 660, y(ks.indexOf(d.k), ks.length) + 29)).join('');
+  return `<figure class="mapa${mini ? ' mini' : ''}"><div class="mapa-lienzo"><svg viewBox="0 0 900 ${H}" role="img" aria-label="A dónde va ${n}">
+    <g class="cables">${lineas}</g>${caja(10, sy, n.length > 22 ? n.slice(0, 21) + '…' : n, MODOS[sec(n).modo].split(' (')[0].slice(0, 26), '#secreto-' + idh(n), 'nodo-secreto')}
+    ${svcs.map((s, i) => caja(335, y(i, svcs.length), s, ds.filter(d => d.svc == s).map(d => d.var).join(', ').slice(0, 28), '#servicio-' + s)).join('')}
+    ${ks.map((k, i) => { const m = maq(k); return caja(660, y(i, ks.length), tm(m), m.nombre || m.host || '', '#maquina-' + k); }).join('')}
+  </svg></div><figcaption class="mapa-pie"><span>Secreto</span><span>Servicios</span><span>Máquinas</span></figcaption></figure>`;
+}
+
+/* Infraestructura: absorbe Nodos y Destinos */
+function filaMaq(m) {
+  return `<li class="maquina"><div class="maquina-cab">${ic(m.tipo == 'VM' ? 'vm' : m.tipo == 'CT' ? 'caja' : 'ssh')}<a href="#maquina-${m.k}">${tm(m)}${m.nombre ? ' · ' + m.nombre : ''}</a>
+    ${m.migrar ? '<span class="etiqueta ojo">por migrar</span>' : et(m.est)}${m.tipo == 'Destino' ? `<span class="suave">${m.host} · ${m.modo}</span>` : ''}</div>
+    ${m.prog.length ? `<ul class="programas">${m.prog.map(p => `<li><a href="#servicio-${p}">${p}</a></li>`).join('')}</ul>` : ''}</li>`;
+}
+V.infraestructura = () => {
+  const f = S.fInfra, ok = m => !f || nvMaq(m) == f;
+  const sinC = MAQ.filter(m => m.est == 'sin' && m.prog.length).length;
+  const grupo = NODOS.map(n => { const ms = MAQ.filter(m => m.nodo == n.n && ok(m)); return `<section class="caja nodo">
+    <h2><a href="#nodo-${n.n}">${n.n}</a> <span class="etiqueta ok">conectado</span>${n.receptor != '0.9.0' ? `<span class="etiqueta ojo">receptor ${n.receptor}</span>` : ''}
+    <span class="menu-acciones"><button class="secundario" onclick="comprobarNodo('${n.n}')">Comprobar</button><button class="secundario" onclick="enviarConf('${n.n}')">Enviar configuración</button></span></h2>
+    ${ms.length ? `<ul class="maquinas">${ms.map(filaMaq).join('')}</ul>` : '<p class="suave">Nada con este filtro.</p>'}</section>`; }).join('');
+  const otras = MAQ.filter(m => !m.nodo && ok(m));
+  const vista = `<span class="vista-como"><button type="button" class="secundario" onclick="S.vInfra=S.vInfra=='mapa'?'lista':'mapa';pintar()">${ic(S.vInfra == 'mapa' ? 'menu' : 'mapa')}${S.vInfra == 'mapa' ? 'Ver como lista' : 'Ver como mapa'}</button></span>`;
+  if (S.vInfra == 'mapa') return `<div class="cabeza"><div><h1>Infraestructura</h1><p class="suave">El mismo mapa que el Resumen.</p></div><button onclick="conectarEquipo()">${ic('mas')}Conectar equipo</button></div>
+    ${nota('Lista o mapa', 'Como en Servicios (tarjetas o lista): el mapa es el del Resumen, con el detalle al pulsar una caja.')}
+    <div class="barra-pestanas">${barraMapa()}${vista}</div>${S.sel ? detalle(S.sel) : ''}<section class="caja">${mapaInfra({ solo: S.soloPend })}</section>`;
+  return `<div class="cabeza"><div><h1>Infraestructura</h1><p class="suave">Cada nodo, sus máquinas (CT o VM), las que van por SSH directo y sus servicios.</p></div>
+    <button onclick="conectarEquipo()">${ic('mas')}Conectar equipo</button></div>
+  ${nota('Absorbe Nodos y Destinos', 'Ya no hay árbol y secciones con las mismas máquinas: una sola lista por nodo, con sus acciones en la cabecera de cada nodo. Un único «Conectar equipo». La lista de CT y VM de cada nodo se actualiza sola.')}
+  ${S.ofrecido ? `<div class="aviso">${ic('servidor')} <strong>${S.ofrecido}</strong> está listo para conectar: ya ejecutó la orden de preparación. <button onclick="conectarOfrecido()">Conectar ${S.ofrecido}</button> <button class="secundario" onclick="S.ofrecido=null;pintar()">Descartar</button></div>` : ''}
+  <div class="barra-pestanas">${pestEstado(f, 'fInfra', MAQ, nvMaq)}${vista}</div>
+  ${sinC ? `<p>${sinC} máquina(s) con servicios sin comprobar. <button class="secundario" onclick="simularTodas()">Simular todas</button></p>` : ''}
+  ${grupo}
+  <section class="caja nodo"><h2>SSH directo <span class="suave" style="font-weight:400;font-size:.9rem">sin Proxmox</span></h2>
+  ${otras.length ? `<ul class="maquinas">${otras.map(filaMaq).join('')}</ul>` : '<p class="suave">Nada con este filtro.</p>'}</section>`;
+};
+
+/* Las mismas pestañas de estado en Infraestructura, Servicios y Secretos: los tres colores del mapa */
+function pestEstado(cur, campo, lista, nv) {
+  const n = v => lista.filter(x => !v || nv(x) == v).length;
+  return `<nav class="pestanas" aria-label="Filtrar por estado">${[['', 'Todos'], ['grave', 'Hay que actuar'], ['leve', 'Por revisar'], ['ok', 'Al día']].map(([v, tx]) =>
+    `<button type="button" onclick="S.${campo}='${v}';pintar()"${cur == v ? ' aria-current="true"' : ''}>${v ? `<span class="punto p-${v}"></span>` : ''}${tx} <span class="cuenta">${n(v)}</span></button>`).join('')}</nav>`;
+}
+const nvMaq = m => { const pe = porElemento(), e = buscarEl('maq:' + m.k); return e ? NIVEL[nivel(e, pe)] : 'ok'; };
+const nvSvc = s => { const pe = porElemento(), e = buscarEl('svc:' + s); return e ? NIVEL[nivel(e, pe)] : 'ok'; };
+const nvSec = s => s.falta ? 'grave' : viejo(s) || !destinos(s.n).length ? 'leve' : 'ok';
+
+/* Máquina */
+V.maquina = k => {
+  const m = maq(k); if (!m) return '<h1>No existe</h1>';
+  const det = m.detect || [], solo = m.solo || [];
+  const donde = m.tipo == 'Destino' ? `Máquina por SSH (${m.host}) · ${m.modo}` : m.migrar ? `Entra por el SSH del sistema (${m.host}): por migrar` : `${m.tipo == 'CT' ? 'Contenedor' : 'Máquina virtual'} de Proxmox «${m.nombre}» en el nodo <a href="#nodo-${m.nodo}">${m.nodo}</a>`;
+  return `<nav class="migas" aria-label="Estás en"><ol><li><a href="#infraestructura">Infraestructura</a></li><li><span aria-current="page">${tm(m)}</span></li></ol></nav>
+  <h1>${tm(m)} ${m.migrar ? '<span class="etiqueta ojo">por migrar</span>' : et(m.est)}</h1><p class="suave">${donde}.</p>
+  ${nota('Se amplía', 'Lleva sus propias acciones (las de la antigua lista de Destinos), un solo «Importar» que junta Explorar y lo que vio el ensayo, y en la 0.9.1 sus claves SSH.')}
+  <div class="caja acciones">
+    ${m.prog.length ? `<button onclick="simular('${k}')">Simular cambios</button>` : ''}
+    <button class="${m.prog.length ? 'secundario' : ''}" onclick="go('nuevo-servicio-${k}')">Añadir servicio aquí</button>
+    ${m.migrar ? `<button onclick="go('alta-destino')">Darla de alta como destino</button>` : `<button class="secundario" onclick="explorar('${k}')">Explorar</button>`}
+    ${m.tipo == 'Destino' ? `<button class="secundario" onclick="toast('Comprobado: ${k} responde y su receptor es el de la 0.9.0.')">Comprobar</button><button class="secundario" onclick="toast('Configuración firmada enviada a ${k}.')">Enviar configuración</button>` : ''}
+    <details class="mas"><summary>Más</summary><p class="acciones">
+      ${m.tipo == 'CT' ? `<button class="secundario" onclick="accesoDirecto('${k}')">Darle acceso directo</button>` : ''}
+      ${m.tipo == 'Destino' ? `<button class="peligro" onclick="dosVeces(this,()=>toast('${k} quitado (prototipo: no se quita de verdad).'))">Quitar ${k}</button>` : ''}
+      <span class="suave">${m.tipo == 'CT' ? 'Para un CT que vas a sacar del nodo.' : ''}</span></p></details>
+  </div>
+  ${det.length || solo.length ? `<h2>Lo que la bóveda aún no guarda</h2><div class="tabla"><table><tr><th>Dónde</th><th>Variables</th><th>De dónde sale</th></tr>
+    ${det.map(f => `<tr><td><code>${f.ruta}</code></td><td>${f.secretas.map(s => `<code>${s}</code>`).join(', ')} <span class="suave">(+${f.vars.length - f.secretas.length} de configuración)</span></td><td>Explorar, hoy 09:20</td></tr>`).join('')}
+    ${solo.map(v => `<tr><td><code>${SERV[m.prog[0]].env}</code></td><td><code>${v}</code></td><td>Solo en la máquina (ensayo ${m.cuando})</td></tr>`).join('')}
+  </table></div><p><button onclick="go('importar-${k}')">Importar</button></p>` : ''}
+  <h2>Servicios</h2>${m.prog.length ? `<div class="tabla"><table><tr><th>Servicio</th><th>Fichero</th><th>Secretos</th><th>Última simulación</th></tr>
+    ${m.prog.map(p => `<tr><td><a href="#servicio-${p}">${p}</a></td><td><code>${SERV[p].env}</code></td><td>${SERV[p].vars.filter(v => v[1]).map(v => `<a href="#secreto-${idh(v[1])}">${v[1]}</a>`).join(', ')}</td><td>${et(m.est)}</td></tr>`).join('')}</table></div>
+    ${m.cuando ? `<p class="suave">Última simulación: ${m.cuando}.</p>` : ''}` : '<p class="suave">Ninguno todavía. Añade uno, o importa uno de los ficheros de arriba.</p>'}
+  ${m.tipo != 'Por migrar' ? `<h2>Claves SSH de esta máquina</h2>${nota('Nuevo, 0.9.1', 'El inventario de claves de cada máquina: las que tiene, quién puede entrar y con qué. Desde aquí se genera una clave (la privada no sale de la máquina) o se autoriza la pública de otra.')}
+  <div class="tabla"><table><tr><th>Usuario</th><th>Clave</th><th>Quién entra con ella</th></tr>
+    <tr><td>root</td><td><code>id_ed25519</code> <span class="suave">SHA256:Hn4c…e1Q</span></td><td>—</td></tr>
+    <tr><td>root</td><td><span class="suave">authorized_keys</span></td><td>la bóveda (entrada${m.nodo ? ', por el nodo' : ''})${m.k == 'vps-web' ? ', <a href="#secreto-deploy-web">deploy_web</a>' : ''}</td></tr>
+  </table></div><p class="acciones"><button class="secundario" onclick="generarClave('${k}')">Generar una clave aquí</button><button class="secundario" onclick="autorizar('${k}')">Autorizar una clave</button></p>` : ''}`;
+};
+
+/* Nodo */
+V.nodo = n => {
+  const d = NODOS.find(x => x.n == n); if (!d) return '<h1>No existe</h1>';
+  return `<nav class="migas"><ol><li><a href="#infraestructura">Infraestructura</a></li><li><span aria-current="page">${n}</span></li></ol></nav>
+  <h1>${n} <span class="etiqueta ok">conectado</span></h1><p class="suave">Nodo de Proxmox. La bóveda entra por su orden forzada.</p>
+  ${nota('Su rama del mapa, en vez de la lista repetida', 'Debajo, solo su parte del mapa. «Actualizar la lista de CT y VM» desaparece: se hace al comprobar y cada día.')}
+  <div class="caja"><dl><dt>Dirección</dt><dd><code>${d.ip}</code></dd><dt>Receptor</dt><dd>${d.receptor}${d.receptor != '0.9.0' ? ' <span class="etiqueta ojo">viejo</span>' : ''}</dd>
+  <dt>Carpetas permitidas</dt><dd><code>${d.limites}</code></dd><dt>Nivel por defecto</dt><dd><span class="etiqueta">${d.nivel}</span> <span class="suave">(0.9.1: lectura, secretos o root; se cambia desde la consola del nodo)</span></dd>
+  <dt>Lista de CT y VM</dt><dd>actualizada hoy 09:12 <span class="automatico">automático</span></dd></dl></div>
+  <p class="acciones"><button onclick="comprobarNodo('${n}')">Comprobar</button><button class="secundario" onclick="enviarConf('${n}')">Enviar configuración</button>
+  <button class="peligro" onclick="dosVeces(this,()=>toast('${n} quitado (prototipo).'))">Quitar ${n}</button></p>
+  <h2>Sus máquinas</h2>${S.sel ? detalle(S.sel) : ''}<section class="caja">${mapaInfra({ nodo: n })}</section>`;
+};
+
+/* Servicios */
+V.servicios = () => {
+  const f = S.fServ, lista = Object.keys(SERV).filter(s => !f || nvSvc(s) == f);
+  return `<div class="cabeza"><div><h1>Servicios</h1><p class="suave">${Object.keys(SERV).length} servicios en ${new Set(Object.values(SERV).map(d => d.k)).size} máquinas.</p></div><button onclick="go('nuevo-servicio')">${ic('mas')}Nuevo servicio</button></div>
+  ${nota('Pestañas unificadas', 'Las mismas cuatro que Infraestructura y Secretos (Todos · Hay que actuar · Por revisar · Al día), con los colores del mapa. Antes cada vista tenía las suyas.')}
+  <div class="barra-pestanas">${pestEstado(f, 'fServ', Object.keys(SERV), nvSvc)}</div>
+  ${lista.length ? `<ul class="tarjetas-servicio">${lista.map(s => { const d = SERV[s], m = maq(d.k); return `<li><a class="caja tarjeta" href="#servicio-${s}">
+    <span class="tarjeta-cab"><span class="glifo">${ic('rejilla')}</span><span class="crece"><strong>${s}</strong><small>${tm(m)} · <code>${d.env}</code></small></span></span>
+    <span class="tarjeta-pie">${ic('llave')}<span class="crece">${d.vars.filter(v => v[1]).length} secretos</span>${et(m.est)}</span></a></li>`; }).join('')}</ul>` : '<div class="caja vacio">No hay servicios en este estado.</div>'}`;
+};
+
+/* Ficha del servicio */
+V.servicio = s => {
+  const d = SERV[s]; if (!d) return '<h1>No existe</h1>';
+  const m = maq(d.k), opciones = SEC.map(x => `<option>${x.n}</option>`).join('');
+  return `<nav class="migas"><ol><li><a href="#servicios">Servicios</a></li><li><span aria-current="page">${s}</span></li></ol></nav>
+  <h1>${s}</h1><p class="suave">En <a href="#maquina-${d.k}">${tm(m)}</a> · última simulación: ${et(m.est)}</p>
+  ${nota('Se simplifica', '«Cómo se entrega» y «Datos del servicio» eran lo mismo dos veces: ahora un bloque y «Editar». Las tablas quedan a la vista; añadir, mover y retirar abren su hoja.')}
+  <p><button onclick="simular('${d.k}')">Simular cambios en ${tm(m)}</button></p>
+  <section class="caja"><div class="cabeza" style="margin:0"><h2 style="margin:0">Cómo se entrega</h2><button class="secundario" onclick="editarServicio('${s}')">Editar</button></div>
+    <dl><dt>Fichero</dt><dd><code>${d.env}</code></dd><dt>Reinicio</dt><dd>${d.reinicio == 'compose' ? 'docker compose de la carpeta del .env' : 'un servicio de systemd'}</dd><dt>Prueba funcional</dt><dd class="suave">ninguna</dd><dt>Mundo</dt><dd>producción</dd></dl></section>
+  <h2>Variables</h2><div class="tabla"><table><tr><th>Variable</th><th>Asignada a</th><th>Cambiar</th></tr>
+  ${d.vars.map(([v, x]) => `<tr><td><code>${v}</code></td><td>${x ? `<a href="#secreto-${idh(x)}">${x}</a>` : '<span class="suave">configuración</span>'}</td>
+    <td><span class="acciones"><select aria-label="secreto para ${v}"><option ${x ? '' : 'selected'} disabled>— elige un secreto —</option>${x ? opciones.replace(`<option>${x}</option>`, `<option selected>${x}</option>`) : opciones}</select><button class="secundario" onclick="planSimple('Asignar a ${v}',['La variable <code>${v}</code> de ${s} pasa a recibir el secreto elegido.','Se entrega en ${tm(m)} y se recrea ${s}.'],'asignar un secreto a ${v} de ${s}')">Asignar</button></span></td></tr>`).join('')}
+  </table></div><p><button class="secundario" onclick="nuevaVariable('${s}')">Añadir una variable con un secreto nuevo</button></p>
+  <h2>Valores de configuración</h2><div class="tabla"><table><tr><th>Variable</th><th>Valor</th></tr>${d.valores.map(([v, x]) => `<tr><td><code>${v}</code></td><td><code>${x}</code></td></tr>`).join('') || '<tr><td colspan="2" class="suave">Ninguno.</td></tr>'}</table></div>
+  <p><button class="secundario" onclick="nuevoValor('${s}')">Añadir un valor</button></p>
+  <h2>Destinos de otro formato</h2><div class="tabla"><table><tr><th>Secreto</th><th>Formato</th><th>Fichero</th><th>Clave</th></tr>
+  ${d.otros.map(o => `<tr><td><a href="#secreto-${idh(o.s)}">${o.s}</a></td><td>${o.formato}</td><td><code>${o.fichero}</code></td><td>${o.clave ? `<code>${o.clave}</code>` : '<span class="suave">fichero entero</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="suave">Ninguno.</td></tr>'}</table></div>
+  <p><button class="secundario" onclick="destinoFormato('${s}')">Añadir un destino de otro formato</button></p>
+  <details class="mas"><summary>Más: mover o retirar</summary><p class="acciones"><button class="secundario" onclick="moverServicio('${s}')">Mover a otra máquina</button><button class="peligro" onclick="retirarServicio('${s}')">Retirar el servicio</button></p></details>`;
+};
+
+V['nuevo-servicio'] = k => `<nav class="migas"><ol><li><a href="#servicios">Servicios</a></li><li><span aria-current="page">Nuevo servicio</span></li></ol></nav>
+  <h1>Nuevo servicio</h1>${nota('Se mantiene como página', 'Es un formulario largo con tabla. Llega relleno si vienes de una máquina o de un fichero de Explorar.')}
+  <form class="caja" onsubmit="event.preventDefault();planSimple('Nuevo servicio',['Se da de alta el servicio y sus secretos en el mapa.','Se crea la plantilla <code>services/…/.env.template</code>.','Se simula la entrega (no se escribe nada en la máquina hasta «Aplicar»).'],'nuevo servicio')">
+  <h2>1. Dónde</h2><label for="ns-n">Nombre</label><input id="ns-n" type="text" placeholder="mi-app" required>
+  <label for="ns-ct">Máquina</label><input id="ns-ct" type="text" value="${k || ''}" placeholder="CT, VM o destino">
+  <label for="ns-r">Fichero .env</label><input id="ns-r" type="text" placeholder="/opt/mi-app/.env">
+  <h2>2. Después de escribir el .env</h2><label for="ns-re">Qué reiniciar</label><select id="ns-re"><option>docker compose de la carpeta del .env</option><option>un servicio de systemd</option><option>Nada</option></select>
+  <h2>3. Variables secretas</h2><div class="tabla"><table><tr><th>Variable</th><th>Valor</th><th>Si eliges «Pegar»</th></tr>
+  ${[0, 1].map(i => `<tr><td><input type="text" aria-label="variable ${i + 1}" placeholder="${i ? '' : 'API_TOKEN'}"></td><td><select aria-label="valor ${i + 1}"><option>Generar uno nuevo</option><option>Pegar el que tengo</option></select></td><td><input type="password" aria-label="valor pegado ${i + 1}"></td></tr>`).join('')}</table></div>
+  <button type="submit">Crear y simular cambios</button></form>`;
+
+/* Secretos */
+V.secretos = () => {
+  const f = S.fSec, q = S.qSec.toLowerCase(), tipo = S.tSec || '';
+  const TIPOS = { '': ['Todos los tipos', () => true], compartido: ['Compartidos (más de un servicio)', s => usaSvc(s.n).length > 1], externa: ['Externos (se pegan del proveedor)', s => s.modo == 'externa'],
+    ssh: ['Claves SSH y WireGuard', s => s.tipo], infra: ['De infraestructura', s => s.seccion == 'infrastructure'] };
+  const base = SEC.filter(TIPOS[tipo][1]).filter(s => !q || (s.n + ' ' + usaSvc(s.n).join(' ') + ' ' + (s.nota || '')).toLowerCase().includes(q));
+  const lista = base.filter(s => !f || nvSec(s) == f);
+  const ESTX = s => s.falta ? '<span class="etiqueta mal">falta en la bóveda</span>' : viejo(s) ? '<span class="etiqueta ojo">hace más de un año</span>' : !destinos(s.n).length ? '<span class="etiqueta ojo">sin destinos</span>' : '<span class="etiqueta ok">al día</span>';
+  return `<div class="cabeza"><div><h1>Secretos <span class="suave">(${lista.length} de ${SEC.length})</span></h1></div><button onclick="nuevoSecreto('')">${ic('mas')}Nuevo secreto</button></div>
+  ${nota('Pestañas como Infraestructura y Servicios; sigue siendo tabla', 'Las pestañas son de estado, con los colores del mapa. Las categorías de antes (compartidos, externos, SSH…) se solapan entre sí, así que pasan a un desplegable «Tipo» junto al buscador. La tabla se queda: con decenas de secretos hay que comparar columnas, y las tarjetas no sirven para eso.')}
+  <div class="barra-pestanas">${pestEstado(f, 'fSec', base, nvSec)}</div>
+  <div class="filtros caja"><div class="campo-buscar"><label for="q">Buscar</label><input id="q" type="search" value="${S.qSec}" oninput="S.qSec=this.value;const p=this.selectionStart;pintar();const n=document.getElementById('q');n.focus();n.setSelectionRange(p,p)" autocomplete="off"><small class="suave">Nombre, servicio o nota.</small></div>
+    <label>Tipo<select id="tipo-sec" onchange="S.tSec=this.value;pintar()">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}" ${k == tipo ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
+  <div class="tabla"><table id="tabla-secretos"><tr><th>Nombre</th><th>Cómo se cambia</th><th>Servicios</th><th>Último cambio</th><th>Estado</th></tr>
+  ${lista.map(s => `<tr><td><span class="punto p-${nvSec(s)}"></span> <a href="#secreto-${idh(s.n)}">${s.n}</a>${s.nota ? `<span class="nota-fila">${s.nota}</span>` : ''}</td><td>${MODOS[s.modo]}</td><td>${usaSvc(s.n).join(', ') || '—'}</td><td>${s.rotado}</td><td>${ESTX(s)}</td></tr>`).join('') || '<tr><td colspan="5" class="suave">Nada con esos filtros.</td></tr>'}
+  </table></div>`;
+};
+
+/* Ficha del secreto: absorbe Dependencias */
+V.secreto = h => {
+  const s = secId(h); if (!s) return '<h1>Ya no existe</h1><p><a href="#secretos">Volver a Secretos</a></p>';
+  const ds = destinos(s.n);
+  return `<nav class="migas"><ol><li><a href="#secretos">Secretos</a></li><li><span aria-current="page">${s.n}</span></li></ol></nav>
+  <h1>${s.n}</h1><p class="suave">${MODOS[s.modo]} · último cambio ${s.rotado}${s.nota ? ' · ' + s.nota : ''}</p>
+  ${nota('Absorbe Dependencias', 'El mapa está aquí, encima de su tabla. Rotar, Cambiar valor, Ver el valor y Retirar se abren en una hoja: simular, aplicar y el resultado sin salir de la ficha.')}
+  <p class="acciones"><button onclick="rotar('${s.n}')">Rotar</button><button class="secundario" onclick="cambiarValor('${s.n}')">Cambiar valor</button><button class="secundario" onclick="verValor('${s.n}')">${ic('ojo')}Ver el valor</button></p>
+  ${s.publica ? `<details class="cabe"><summary>Parte pública (no es secreta)</summary><pre>${s.publica}</pre><p class="suave">Huella ${s.huella}</p></details>` : ''}
+  <h2>Dónde se usa</h2>${mapa(s.n)}
+  <div class="tabla"><table><tr><th>Servicio</th><th>Máquina</th><th>Variable o clave</th><th>Formato</th></tr>
+  ${ds.map(d => `<tr><td><a href="#servicio-${d.svc}">${d.svc}</a></td><td><a href="#maquina-${d.k}">${tm(maq(d.k))}</a></td><td><code>${d.var}</code></td><td>${d.formato}</td></tr>`).join('') || '<tr><td colspan="4" class="suave">Sin destinos.</td></tr>'}</table></div>
+  <p class="alcance">${ic('capas')} <span><strong>Alcance de un cambio:</strong> ${usaSvc(s.n).length} servicio(s) en ${new Set(ds.map(d => d.k)).size} máquina(s).</span></p>
+  <details class="mas"><summary>Más: retirar</summary><p><button class="peligro" onclick="retirar('${s.n}')">Retirar ${s.n}</button></p></details>
+  <h2>Historia</h2><ul class="suave"><li>${s.rotado}: ${s.modo == 'externa' ? 'valor pegado' : 'rotado'} por admin</li></ul>`;
+};
+
+/* Claves SSH */
+function grafo3(cols, aristas, titulo, pies) {
+  const RH = 62, BH = 48, W = 232, X = [12, 322, 632], filas = Math.max(...cols.map(c => c.length)), pos = {};
+  cols.forEach((c, i) => c.forEach((n, j) => pos[n.key] = [X[i], 14 + (j + (filas - c.length) / 2) * RH + BH / 2]));
+  const cables = aristas.map(([a, b]) => { const [x1, y1] = pos[a], [x2, y2] = pos[b]; return `<path d="M${x1 + W} ${y1} C ${x1 + W + 40} ${y1} ${x2 - 40} ${y2} ${x2} ${y2}"/>`; }).join('');
+  const cajas = cols.flat().map(n => { const [x, y] = pos[n.key]; return `<a href="#" data-sel="${n.key}" aria-label="${n.t}"><g class="caja-mapa est-${n.est}${S.sel == n.key ? ' sel' : ''}"><rect x="${x}" y="${y - BH / 2}" width="${W}" height="${BH}" rx="10"/>
+    <circle class="punto" cx="${x + 15}" cy="${y}" r="5"/><text x="${x + 28}" y="${y - 3}" class="t">${n.t.length > 19 ? n.t.slice(0, 18) + '…' : n.t}</text><text x="${x + 28}" y="${y + 14}" class="s">${n.sub.length > 26 ? n.sub.slice(0, 25) + '…' : n.sub}</text></g></a>`; }).join('');
+  const svg = `<figure class="mapa mapa-infra"><div class="mapa-lienzo"><svg viewBox="0 0 880 ${filas * RH + 22}" role="img" aria-label="${titulo}"><g class="cables">${cables}</g>${cajas}</svg></div>
+    <figcaption class="mapa-pie">${pies.map(p => `<span>${p}</span>`).join('')}</figcaption></figure>`;
+  return svg;
+}
+const PEOR = l => l.includes('grave') ? 'grave' : l.includes('leve') ? 'leve' : 'ok';
+function mapaSSH() {
+  const or = [...new Set(ACCESOS.map(a => a.origen))], de = [...new Set(ACCESOS.flatMap(a => a.destinos.map(d => d[0])))];
+  const cols = [or.map(o => ({ key: 'o:' + o, t: o, sub: 'tiene la privada', est: PEOR(ACCESOS.filter(a => a.origen == o).map(a => a.est)) })),
+    ACCESOS.map(a => ({ key: 'k:' + a.id, t: a.clave, sub: a.huella, est: a.est })),
+    de.map(d => { const en = ACCESOS.filter(a => a.destinos.some(x => x[0] == d)); return { key: 'd:' + d, t: d, sub: 'entra como ' + [...new Set(en.flatMap(a => a.destinos.filter(x => x[0] == d).map(x => x[1].split(' ')[0])))].join(', '), est: PEOR(en.map(a => a.est)) }; })];
+  const ar = ACCESOS.flatMap(a => [['o:' + a.origen, 'k:' + a.id], ...a.destinos.map(d => ['k:' + a.id, 'd:' + d[0]])]);
+  const li = (n, hijos) => `<li><button type="button" class="nodo-arbol est-${n.est}${S.sel == n.key ? ' sel' : ''}" data-sel="${n.key}"><span class="punto"></span><span class="crece"><strong>${n.t}</strong><small>${n.sub}</small></span></button>${hijos ? `<ul>${hijos}</ul>` : ''}</li>`;
+  const arbol = ACCESOS.map(a => li({ key: 'k:' + a.id, t: a.clave, sub: 'privada en ' + a.origen, est: a.est }, a.destinos.map(d => li({ key: 'd:' + d[0], t: d[0], sub: 'como ' + d[1], est: a.est })).join(''))).join('');
+  return `<div class="solo-ancho">${grafo3(cols, ar, 'Quién entra en qué máquina', ['Dónde está la privada', 'Clave', 'Dónde entra'])}</div><ul class="arbol-lista solo-estrecho">${arbol}</ul>`;
+}
+function detalleSSH(key) {
+  const [tp, id] = [key.slice(0, 1), key.slice(2)];
+  const ls = tp == 'k' ? ACCESOS.filter(a => a.id == id) : tp == 'o' ? ACCESOS.filter(a => a.origen == id) : ACCESOS.filter(a => a.destinos.some(d => d[0] == id));
+  if (!ls.length) return '';
+  const tit = tp == 'k' ? ls[0].clave : tp == 'o' ? `Lo que guarda ${id}` : `Quién entra en ${id}`;
+  const acc = a => a.id == 'sin-dueno' ? `<button onclick="desautorizar('${a.id}')">Desautorizarla</button>` : a.id == 'ct110' ? `<button class="secundario" onclick="importarClave('${a.id}')">Guardarla en la bóveda</button>`
+    : a.id == 'entrada' ? `<button class="secundario" onclick="rotarEntrada()">Rotar la clave de entrada</button>` : `<button class="secundario" onclick="rotar('${a.secreto}')">Rotar</button><a class="boton secundario" href="#secreto-${idh(a.secreto)}">Abrir el secreto</a>`;
+  return `<section class="caja detalle est-${PEOR(ls.map(a => a.est))}" id="detalle"><div class="detalle-cab">${ic('ssh')}<h2>${tit}</h2><button type="button" class="secundario" onclick="S.sel=null;pintar()" aria-label="Cerrar el detalle">✕</button></div>
+    ${ls.map(a => `<div class="item ${a.est}"><strong>${a.clave}</strong> <code>${a.huella}</code><p class="suave">Privada en ${a.origen} · entra en ${a.destinos.map(d => `${d[0]} como ${d[1]}`).join(', ')}.</p><p>${a.motivo}</p><div class="acciones">${acc(a)}</div></div>`).join('')}</section>`;
+}
+window.desautorizar = id => pide(() => { const a = ACCESOS.find(x => x.id == id);
+  plan({ titulo: `Desautorizar ${a.clave}`, peligro: true, boton: 'Firmar con la passkey y quitarla', intro: `${nota('Operación de root (0.9.3)', 'Pide la passkey de root y un canal de avisos comprobado. El receptor del nodo comprueba la firma antes de tocar nada.')}<p>Se quita <code>${a.huella}</code> del <code>authorized_keys</code> de ${a.destinos.map(d => `${d[1].split(' ')[0]} en ${d[0]}`).join(', ')}. La bóveda sigue entrando con su propia clave.</p>`,
+    hecho: [['Pedir la passkey de root', 'firmado'], ...a.destinos.map(d => [`Quitarla en ${d[0]}`]), ['Comprobar que la bóveda sigue entrando', 'OK'], ['Avisar por los canales']], msg: `desautorizar ${a.clave}`, despues: () => { ACCESOS.splice(ACCESOS.indexOf(a), 1); S.sel = null; } }); });
+window.importarClave = id => pide(() => { const a = ACCESOS.find(x => x.id == id);
+  plan({ titulo: `Guardar ${a.clave} en la bóveda`, boton: 'Firmar con la passkey y guardarla', intro: '<p>La bóveda la copia cifrada y la apunta en el mapa con su destino. A partir de ahí se puede rotar sin quedarse fuera de CT 118.</p>',
+    hecho: [['Pedir la passkey de root', 'firmado'], ['Leer la privada de CT 110 sin enseñarla'], ['Guardarla en el vault'], ['Apuntar a dónde entra']], msg: 'guardar la clave de CT 110', despues: () => { a.est = 'ok'; a.clave = 'ct110_ssh'; a.motivo = 'La guarda la bóveda.'; a.id = 'ct110-ok'; a.secreto = 'ct110_ssh'; SEC.push({ n: 'ct110_ssh', seccion: 'services', modo: 'ssh', tipo: 'ssh', rotado: '2026-12-20', publica: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEjemploCT110 ct110', huella: a.huella }); S.sel = null; } }); });
+
+V.claves = () => {
+  const f = S.fSSH, ok = a => !f || a.est == f, nvA = a => a.est;
+  const ETQ = a => `<span class="etiqueta ${a.est == 'ok' ? 'ok' : a.est == 'grave' ? 'mal' : 'ojo'}">${a.est == 'ok' ? 'la guarda la bóveda' : a.est == 'grave' ? 'sin dueño' : 'no la guarda la bóveda'}</span>`;
+  const vista = `<span class="vista-como"><button type="button" class="secundario" onclick="S.vSSH=S.vSSH=='mapa'?'lista':'mapa';pintar()">${ic(S.vSSH == 'mapa' ? 'menu' : 'mapa')}${S.vSSH == 'mapa' ? 'Ver como lista' : 'Ver como mapa'}</button></span>`;
+  const cab = `<div class="cabeza"><div><h1>Claves SSH</h1><p class="suave">Quién puede entrar en qué máquina, con qué clave y dónde está su privada.</p></div><button onclick="nuevoSecreto('ssh')">${ic('mas')}Nueva clave</button></div>
+  ${nota('Como Infraestructura: lista o mapa', 'Las mismas pestañas de estado y el mismo botón «Ver como mapa». La lista va por máquina en la que se entra (como los nodos de Infraestructura); ya no hay tabla debajo. Pulsa una clave para ver qué hacer con ella.')}
+  <div class="barra-pestanas">${pestEstado(f, 'fSSH', ACCESOS, nvA)}${vista}</div>
+  ${S.sel && /^[kod]:/.test(S.sel) ? detalleSSH(S.sel) : ''}`;
+  if (S.vSSH == 'mapa') return cab + `<section class="caja">${mapaSSH()}</section>`;
+  const de = [...new Set(ACCESOS.flatMap(a => a.destinos.map(d => d[0])))];
+  const grupos = de.map(d => { const ls = ACCESOS.filter(a => ok(a) && a.destinos.some(x => x[0] == d)); if (!ls.length) return '';
+    return `<section class="caja nodo"><h2><span class="punto p-${PEOR(ls.map(a => a.est))}"></span> ${d} <span class="suave" style="font-weight:400;font-size:.9rem">quién entra</span></h2><ul class="maquinas">
+    ${ls.map(a => `<li class="maquina"><div class="maquina-cab">${ic('ssh')}<a href="#" data-sel="k:${a.id}">${a.clave}</a>${ETQ(a)}<span class="suave">como ${a.destinos.find(x => x[0] == d)[1]} · privada en ${a.origen} · <code>${a.huella}</code></span></div></li>`).join('')}</ul></section>`; }).join('');
+  return cab + (grupos || '<section class="caja"><p class="suave">Nada con este filtro.</p></section>') + `<p class="acciones"><button class="secundario" onclick="rotarEntrada()">Rotar la clave de entrada</button></p>`;
+};
+
+/* Pendiente (antes Operaciones) */
+V.pendiente = () => {
+  const p = pendientes(), auto = p.filter(x => x.auto);
+  return `<div class="cabeza"><div><h1>Pendiente</h1><p class="suave">Todo lo que hay que hacer, en el orden en que conviene hacerlo. El historial está en <a href="#actividad">Actividad</a>.</p></div></div>
+  ${nota('Antes «Operaciones»; absorbe lo que hacía Diagnóstico', 'Una sola lista con su botón en cada cosa: operaciones a medias, datos y versiones por aceptar, huellas, simular, sobrantes, importar, por migrar y propuestas. Lo que está bien no sale. «Poner al día» hace de una vez lo que la bóveda puede hacer sola.')}
+  ${auto.length > 1 ? `<section class="caja puesta"><h2>${ic('capas')} Poner al día</h2><p>La bóveda puede hacer sola ${auto.length} de estas cosas: ${auto.map(x => x.t.toLowerCase()).join('; ')}. No escribe en ninguna máquina: lo que cambiaría algo te lo deja para que lo revises.</p>
+    <button onclick="ponerAlDia()">Poner al día</button></section>` : ''}
+  <section class="caja">${p.length ? `<ol class="pendiente">${p.map(x => `<li class="${x.g}"><div><strong>${x.t}</strong>${x.auto ? '<span class="automatico">lo hace «Poner al día»</span>' : ''}<p class="suave">${x.d}</p><div class="acciones">${x.b}${x.en ? `<a href="#resumen" onclick="S.selSig='${x.en}'">Ver en el mapa</a>` : ''}</div></div></li>`).join('')}</ol>` : `<p class="vacio ok">${ic('bien')} Nada pendiente.</p>`}</section>
+  <section class="caja"><h2>Comprobación de los destinos</h2><p class="${S.verif.ok ? 'ok' : 'mal'}">La última (${S.verif.cuando}, nocturna) ${S.verif.ok ? `cuadró: ${S.verif.n} de ${S.verif.n}` : 'encontró diferencias'}.</p>
+  <button class="secundario" onclick="comprobarDestinos()">Comprobar ahora</button></section>`;
+};
+
+V.aceptar = () => `<nav class="migas"><ol><li><a href="#pendiente">Pendiente</a></li><li><span aria-current="page">Aceptar datos</span></li></ol></nav>
+  <h1>Aceptar los datos nuevos</h1>${nota('Página propia (salía de Diagnóstico)', 'Es la pantalla que más hay que leer antes de decidir: por eso no va en una hoja. Al aceptar, sigue sola con «Poner al día».')}
+  ${S.datos ? `<p>La copia remota trae un commit que no escribió esta bóveda. Su código se ejecutará con tu identidad abierta: léelo.</p>
+  <div class="caja"><dl><dt>Datos aceptados</dt><dd><code>f4b6d22</code></dd><dt>Datos ahora</dt><dd><code>3f2a91c</code></dd><dt>Autor</dt><dd>admin, desde otra máquina</dd></dl></div>
+  <h2>Qué cambió en la configuración</h2><pre> ops/vault-mapa.yaml | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)</pre>
+  <details class="avanzado"><summary>El parche completo</summary><pre>@@ -212,6 +212,10 @@ secretos:
+   litellm_master_key:
+     destinos: [{ct: 118, servicio: litellm, var: MASTER_KEY}]
++  litellm_ui_password:
++    modo: interna
++    destinos: [{ct: 118, servicio: litellm, var: UI_PASSWORD}]</pre></details>
+  <form class="caja" onsubmit="event.preventDefault();ponerAlDia(true)"><label for="frase-ac">Tu frase otra vez</label><input id="frase-ac" type="password" required autocomplete="current-password">
+  <button type="submit" class="peligro fuerte">Aceptar y poner al día</button><p class="suave">Después: huellas, coherencia, simular las pendientes, comprobar los destinos y el receptor de los nodos. Se publica solo.</p></form>`
+  : `<p class="ok">${ic('bien')} No hay nada por aceptar.</p><p><a href="#pendiente">Volver a Pendiente</a></p>`}`;
+
+V.propuesta = id => {
+  const p = S.propuestas.find(x => x.id == id); if (!p) return '<h1>No existe</h1>';
+  return `<nav class="migas"><ol><li><a href="#pendiente">Pendiente</a></li><li><span aria-current="page">${p.id}</span></li></ol></nav>
+  <h1>${p.tipo}: ${p.id}</h1><p><span class="etiqueta ${p.estado == 'pendiente' ? 'ojo' : p.estado == 'rechazada' ? 'mal' : 'ok'}">${p.estado}</span> propuesta por <code>${p.agente}</code> ${p.creada}</p>
+  ${nota('Se mantiene', 'Las pendientes salen en Pendiente; el historial, en Miembros › Agentes.')}
+  <h2>Lo que propone</h2><dl>${p.datos.map(([a, b]) => `<dt>${a}</dt><dd><code>${b}</code></dd>`).join('')}</dl><h2>Motivo del agente</h2><div class="caja">${p.motivo}</div>
+  ${p.estado == 'pendiente' ? `<p class="acciones"><button onclick="aprobar('${p.id}')">Aprobar y simular</button><button class="peligro" onclick="dosVeces(this,()=>{S.propuestas[0].estado='rechazada';toast('Propuesta rechazada.');pintar()})">Rechazar</button></p>` : ''}`;
+};
+
+/* Actividad */
+V.actividad = () => {
+  const dias = [...new Set(S.actividad.map(a => a[0]))];
+  return `<h1>Actividad</h1>${nota('Se mantiene', 'Ahora también apunta lo que hace sola la bóveda: publicar, la comprobación nocturna y «Poner al día».')}
+  ${dias.map((d, i) => `<section class="dia"><h2>${d}</h2><ol class="linea-tiempo">${S.actividad.filter(a => a[0] == d).map(a => `<li class="suceso"><span class="hora">${a[1]}</span><div class="suceso-cuerpo"><p class="suceso-titulo"><span class="origen">${a[2]}</span>${a[3]}<span class="quien">por ${a[4]}</span></p></div></li>`).join('')}</ol></section>`).join('')}`;
+};
+
+/* Miembros: personas y agentes */
+V.miembros = () => {
+  const t = S.tabMiembros;
+  return `<h1>Miembros</h1><p class="suave">Quién puede entrar en la web y qué agentes pueden proponer cambios.</p>
+  ${nota('Absorbe Tokens de agente y Propuestas', 'Dos pestañas. Crear un token es una hoja que enseña el valor una sola vez.')}
+  <div class="barra-pestanas"><nav class="pestanas"><button type="button" onclick="S.tabMiembros=0;pintar()"${t == 0 ? ' aria-current="true"' : ''}>Personas <span class="cuenta">2</span></button><button type="button" onclick="S.tabMiembros=1;pintar()"${t == 1 ? ' aria-current="true"' : ''}>Agentes <span class="cuenta">${S.tokens.filter(x => x.estado == 'activo').length}</span></button></nav></div>
+  ${t == 0 ? `<section class="caja"><ul class="filas">
+    <li><span class="fila">${ic('personas')}<span class="crece"><strong>admin</strong> <span class="suave">(tú)</span><small>contraseña · 2 passkeys (1 de root) · 1 sesión abierta</small></span><a class="boton secundario" href="#mi-acceso">Mi acceso</a></span></li>
+    <li><span class="fila">${ic('personas')}<span class="crece"><strong>ayudante</strong><small>contraseña · 1 passkey · 0 sesiones</small></span></span></li></ul>
+    <p class="suave">Para añadir a alguien: <code>boveda-ayudante acceso enlace NOMBRE</code> en la consola de la bóveda.</p></section>`
+  : `<div class="tabla"><table><tr><th>Nombre</th><th>Alcance</th><th>Creado</th><th>Estado</th></tr>${S.tokens.map(x => `<tr><td><code>${x.n}</code></td><td>${x.alcance}</td><td>${x.creado}</td><td><span class="etiqueta ${x.estado == 'activo' ? 'ok' : 'mal'}">${x.estado}</span></td></tr>`).join('')}</table></div>
+    <p><button onclick="crearToken()">${ic('mas')}Crear un token</button></p>
+    <h2>Propuestas</h2><div class="tabla"><table><tr><th>Propuesta</th><th>Tipo</th><th>Agente</th><th>Estado</th></tr>${S.propuestas.map(p => `<tr><td><a href="#propuesta-${p.id}"><code>${p.id}</code></a></td><td>${p.tipo}</td><td><code>${p.agente}</code></td><td>${p.estado}</td></tr>`).join('')}
+    <tr><td><code>p-6</code></td><td>Rotación</td><td><code>agente-dev</code></td><td>aprobada</td></tr></table></div>`}`;
+};
+V['mi-acceso'] = () => `<h1>Mi acceso</h1>${nota('Se mantiene; en la 0.9.2, la passkey de root', 'Cada operación de root se firma con una passkey registrada aquí y dada de alta desde la consola del nodo.')}
+  <section class="caja"><h2>Passkeys</h2><ul class="filas"><li><span class="fila">${ic('candado')}<span class="crece"><strong>Portátil</strong><small>para entrar · creada 2026-09-01</small></span></span></li>
+  <li><span class="fila">${ic('candado')}<span class="crece"><strong>Llave USB</strong> <span class="etiqueta ojo">root</span><small>firma las operaciones de root · creada 2026-12-20</small></span></span></li></ul>
+  <button class="secundario" onclick="toast('El navegador pediría crear la passkey (prototipo).')">Añadir una passkey</button></section>`;
+
+/* Configuración y sus páginas */
+V.configuracion = () => {
+  const f = (h, t, d, i) => `<li><a href="#${h}">${ic(i)}<span class="crece"><strong>${t}</strong><small>${d}</small></span>${ic('sigue')}</a></li>`;
+  return `<h1>Configuración</h1><p class="suave">Dónde guarda la bóveda la copia, su versión, los avisos y el mantenimiento.</p>
+  ${nota('De 10 filas a 5', 'Nodos y Destinos pasan a Infraestructura; Importar a cada máquina; Tokens y Propuestas a Miembros y Pendiente. Diagnóstico desaparece: cada cosa está donde afecta. Avisos es nueva (0.9.0).')}
+  <section class="caja"><h2>Copia y versiones</h2><ul class="filas">${f('repositorio', 'Repositorio', 'Dónde se sube la copia cifrada, y el estado de la última subida', 'nube')}${f('versiones', 'Versiones', 'Actualizar la bóveda o volver a la anterior, con su firma', 'capas')}</ul></section>
+  <section class="caja"><h2>Avisos</h2><ul class="filas">${f('avisos', 'Avisos', 'Correo, Telegram o webhook: a dónde avisa la bóveda, y la comprobación nocturna', 'campana')}</ul></section>
+  <section class="caja"><h2>Datos y ayuda</h2><ul class="filas">${f('entornos', 'Ficheros enteros', 'Los .env de desarrollo guardados enteros', 'caja')}${f('ayuda', 'Ayuda', 'Qué es cada cosa, y el informe técnico para pedir ayuda', 'alerta')}</ul></section>`;
+};
+V.repositorio = () => {
+  const e = S.repoEdit;
+  return `<nav class="migas"><ol><li><a href="#configuracion">Configuración</a></li><li><span aria-current="page">Repositorio</span></li></ol></nav>
+  <h1>Copia remota</h1>${nota('Un solo cuadro', 'Antes eran tres («En este servidor», «Copia remota» y «Cambiar la copia remota»). Ahora la dirección se cambia ahí mismo con «Cambiar», y los pasos de confirmar salen en el mismo cuadro. Recibe Publicar (se publica solo) y los datos aceptados que estaban en Diagnóstico.')}
+  <section class="caja">
+  ${e == 0 ? `<dl><dt>Dirección</dt><dd><code>${S.remoto}</code> <button class="secundario enlinea-b" onclick="S.repoEdit=1;pintar();document.getElementById('url').focus()">Cambiar</button></dd>
+    <dt>Entra con</dt><dd>la clave de la bóveda · huella del servidor fijada <code>SHA256:gT1q…4Ns</code></dd>
+    <dt>Última subida</dt><dd class="${S.falloSubida ? 'mal' : 'ok'}">${S.falloSubida ? '✗ falló: el remoto no responde. Lo guardado sigue aquí.' : `✔ «${S.pubMsg}», ${S.pubCuando}`}</dd>
+    <dt>Datos aceptados</dt><dd>${S.datos ? '<code>f4b6d22</code> · <span class="mal">hay uno nuevo por aceptar</span> <a href="#aceptar">Revisarlo</a>' : '<code>3f2a91c</code> <span class="suave">(el último)</span>'}</dd>
+    <dt>Copia local</dt><dd><code>/srv/boveda/datos</code>, rama <code>main</code></dd></dl>
+    <div class="acciones"><button class="secundario" onclick="toast('El remoto responde y la clave entra.')">Probar la conexión</button><button class="secundario" onclick="toast('Nada nuevo en la copia remota.')">Traer</button>
+    ${S.falloSubida ? '<button onclick="reintentar()">Publicar ahora</button>' : '<button class="secundario" onclick="S.falloSubida=true;pintar();toast(\'Prototipo: así se ve cuando una subida falla.\')">Probar cómo se ve un fallo de subida</button>'}</div>`
+  : e == 1 ? `<form onsubmit="event.preventDefault();S.repoNueva=document.getElementById('url').value;S.repoEdit=2;pintar()"><label for="url">Dirección nueva del repo (privado y vacío)</label>
+    <div class="campo-inline"><input id="url" type="text" required placeholder="git@servidor:cuenta/boveda-datos.git" spellcheck="false"><button type="submit">Siguiente</button><button type="button" class="secundario" onclick="S.repoEdit=0;pintar()">Cancelar</button></div>
+    <p class="suave">GitHub, GitLab, Codeberg, tu Gitea o Forgejo, un servidor tuyo por SSH, o una carpeta de otro disco. Ahora se sigue subiendo a <code>${S.remoto}</code>.</p></form>`
+  : `<p>Pasar de <code>${S.remoto}</code> a <code>${S.repoNueva}</code>:</p>
+    <h3>1. Registra la clave de la bóveda en ese repo, con permiso de escritura</h3><p class="suave">Settings → Deploy keys → Add deploy key (GitHub, Gitea, Forgejo, Codeberg), o Settings → Repository → Deploy keys (GitLab).</p>
+    <pre class="revelado">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEjemploClaveDeLaBoveda boveda</pre><button class="secundario" onclick="navigator.clipboard&&navigator.clipboard.writeText('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEjemploClaveDeLaBoveda boveda').then(()=>toast('Copiada.'),()=>toast('El navegador no deja copiar aquí.'))">Copiar</button>
+    <h3>2. Elige la huella del servidor que publica tu proveedor</h3>
+    <label class="casilla"><input type="radio" name="hu" checked> ED25519 <code>SHA256:+DiY3…OqU</code> <span class="ok">✔ coincide con la publicada</span></label>
+    <label class="casilla"><input type="radio" name="hu"> RSA <code>SHA256:uNiV…Jy8</code></label>
+    <div class="acciones"><button onclick="S.remoto=S.repoNueva;S.repoEdit=0;publicar('cambiar la copia remota');pintar()">Conectar</button><button class="secundario" onclick="S.repoEdit=0;pintar()">Cancelar</button></div>`}
+  </section>`;
+};
+const VERSIONES = [{ v: 'v0.9.2', f: 'válida' }, { v: 'v0.9.1', f: 'válida' }, { v: 'v0.9.0', f: 'válida' }, { v: 'v0.8.13', f: 'válida' }, { v: 'v0.8.12', f: 'válida' }, { v: 'v0.8.11', f: 'válida' }, { v: 'v0.8.10', f: 'válida' }, { v: 'v0.8.9', f: 'válida' }];
+const cmpV = (a, b) => { const x = a.slice(1).split('.').map(Number), y = b.slice(1).split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] != y[i]) return x[i] - y[i]; return 0; };
+V.versiones = () => {
+  const act = S.version, ult = VERSIONES[0].v, mas = VERSIONES.filter(x => cmpV(x.v, act) > 0), menos = VERSIONES.filter(x => cmpV(x.v, act) < 0);
+  return `<nav class="migas"><ol><li><a href="#configuracion">Configuración</a></li><li><span aria-current="page">Versiones</span></li></ol></nav>
+  <h1>Versiones</h1>${nota('Un botón por fila', 'Más nuevas: solo se instala la última (las intermedias van incluidas). Anteriores: «Volver a esta» en todas las que estén firmadas y no bajen de la mínima, instaladas antes o no. Confirmar se hace en una hoja escribiendo la versión.')}
+  <section class="caja"><dl><dt>Instalada</dt><dd><code>${act}</code> · programa firmado <code>8c1d0e2a4b7f</code></dd><dt>Firmante fijado</dt><dd><code>ED25519 SHA256:Fm2r…a0P</code></dd>
+    <dt>Versión mínima</dt><dd><code>${S.minima}</code> <span class="suave">(sube cuando una versión corrige un fallo de seguridad; no se baja desde la web)</span></dd></dl></section>
+  ${mas.length ? `<section class="caja puesta"><h2>Hay una versión nueva: ${ult}</h2><p>${mas.length > 1 ? `Incluye lo de ${mas.slice(1).map(x => x.v).join(', ')}.` : ''} Firma válida.</p><button onclick="cambiarVersion('${ult}')">Instalar ${ult}</button></section>` : `<p class="ok">${ic('bien')} Tienes la última versión.</p>`}
+  <h2>Anteriores</h2><div class="tabla"><table><tr><th>Versión</th><th>Firma</th><th>Acción</th></tr>
+  ${menos.map(x => `<tr><td><code>${x.v}</code></td><td><span class="etiqueta ok">${x.f}</span></td><td>${cmpV(x.v, S.minima) >= 0 ? `<button class="secundario" onclick="cambiarVersion('${x.v}')">Volver a esta</button>` : '<span class="suave">Por debajo de la mínima: solo desde la consola de root</span>'}</td></tr>`).join('')}</table></div>
+  <details class="cabe"><summary>¿Por qué hay una mínima, si todas están firmadas?</summary><p class="suave">Firmada no quiere decir segura: una versión vieja puede tener un fallo ya corregido. Sin la mínima, quien robe una sesión podría bajar la bóveda a esa versión y aprovecharlo. Por eso la mínima solo sube cuando una versión nueva lo pide, y para bajar de ella hay que estar en la consola de la máquina.</p></details>`;
+};
+window.cambiarVersion = v => pide(() => { const sube = cmpV(v, S.version) > 0;
+  hoja(`${sube ? 'Instalar' : 'Volver a'} ${v}`, `<p>${sube ? `Se descarga ${v}, se comprueba su firma con el firmante fijado y` : `Se vuelve a ${v} (se descarga si no estaba) y`} se reinicia la bóveda: la web se corta unos segundos.</p>
+    ${sube ? '<p>Al volver, «Poner al día» se ofrece solo.</p>' : '<div class="aviso">Al volver a una versión anterior, lo que trajo la más nueva deja de estar. Los datos no cambian.</div>'}
+    <label for="cv">Escribe <code>${v}</code> para confirmar</label><input id="cv" type="text" autocomplete="off" spellcheck="false"><ul class="pasos" id="pasos" hidden></ul>`,
+    `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button id="cvb">${sube ? 'Instalar' : 'Volver a esta'}</button>`);
+  $('#cvb').onclick = () => { if ($('#cv').value.trim() != v) { toast(`Escribe ${v} exactamente.`); return; }
+    $('#cvb').disabled = true; $('#pasos').hidden = false;
+    pasos($('#pasos'), [['Comprobar la firma', 'válida'], [`Activar ${v}`], ['Reiniciar la bóveda', 'vuelve a responder']], () => { S.version = v; apuntar(`${sube ? 'Instalar' : 'Volver a'} ${v}`); dlg.querySelector('.hoja-pie').innerHTML = '<button onclick="cerrarHoja()">Listo</button>'; toast(`Ya estás en ${v}.`); }); };
+});
+V.avisos = () => `<nav class="migas"><ol><li><a href="#configuracion">Configuración</a></li><li><span aria-current="page">Avisos</span></li></ol></nav>
+  <h1>Avisos</h1><p class="suave">A dónde avisa la bóveda. Cada instalación da de alta los suyos: no hay ningún canal de serie. Las credenciales de cada canal se guardan como secretos.</p>
+  ${nota('Nuevo, 0.9.0', 'Correo, Telegram (con tu propio bot) o un webhook (ntfy, Gotify, Discord, Slack…), cada uno comprobado con un código. Para operar como root hace falta al menos un canal comprobado. La hora de la comprobación nocturna la eliges tú.')}
+  <section class="caja"><h2>Canales</h2><div class="tabla"><table><tr><th>Canal</th><th>A dónde</th><th>Estado</th></tr>
+  ${S.canales.map(c => `<tr><td>${c.tipo}</td><td><code>${c.dest}</code></td><td><span class="etiqueta ${c.ok ? 'ok' : 'ojo'}">${c.ok ? 'comprobado' : 'sin comprobar'}</span></td></tr>`).join('')}</table></div>
+  <button onclick="nuevoCanal()">${ic('mas')}Añadir un canal</button></section>
+  <section class="caja"><h2>Qué avisa</h2><div class="casillas">${[['Algo no cuadra en la comprobación nocturna', 1], ['Se pide o se hace una operación de root', 1], ['Una operación se queda a medias', 1], ['Una subida a la copia remota falla', 1], ['Hay una versión nueva firmada', 0], ['Un agente propone un cambio', 0]].map(([tx, c], i) => `<label><input type="checkbox" id="av${i}" ${c ? 'checked' : ''}> ${tx}</label>`).join('')}</div></section>
+  <section class="caja"><h2>Comprobación nocturna</h2><p>Sin abrir la identidad: si los nodos y destinos responden, la versión de su receptor y si algún fichero entregado cambió fuera de la bóveda. No lee ningún valor.</p>
+  <div class="campo-inline"><label class="casilla" for="noct"><input type="checkbox" id="noct" checked> Cada día a las</label><input id="noct-h" type="time" value="${S.hora}" style="max-width:8rem" onchange="S.hora=this.value;toast('La comprobación será a las '+this.value+'.')"></div>
+  <p class="suave">Última: hoy 03:30 · 7 máquinas responden, 1 fichero cambió fuera de la bóveda (CT 126).</p></section>`;
+V.entornos = () => `<nav class="migas"><ol><li><a href="#configuracion">Configuración</a></li><li><span aria-current="page">Ficheros enteros</span></li></ol></nav>
+  <h1>Ficheros enteros</h1><p class="suave">Los .env de una máquina de desarrollo guardados enteros, como copia. No tienen destinos.</p>${nota('Se mantiene', 'Revelar abre una hoja que se vacía al cerrarse.')}
+  <div class="tabla"><table><tr><th>Fichero</th><th></th></tr>${['/home/dev/app/.env', '/home/dev/scripts/.env'].map(r => `<tr><td><code>${r}</code></td><td><button class="secundario" onclick="verFichero('${r}')">Revelar</button></td></tr>`).join('')}</table></div>`;
+V.diagnostico = () => `<h1>Diagnóstico ya no existe</h1>${nota('Se reparte', 'Cada cosa está donde afecta: datos aceptados en Repositorio, versión y firmante en Versiones, operaciones a medias y huellas en Pendiente, el cerrojo en la cabecera, la última comprobación en cada máquina, y el informe técnico completo en Ayuda.')}<p><a href="#pendiente">Ir a Pendiente</a> · <a href="#ayuda">Ayuda</a></p>`;
+V.ayuda = () => `<h1>Ayuda</h1>${nota('Recibe el informe técnico de Diagnóstico', 'Lo que no hace falta para trabajar pero sí para pedir ayuda (por ejemplo, al abrir una incidencia del proyecto): un texto para copiar, sin ningún valor ni nombre de secreto.')}
+  <dl class="glosario"><dt>Hoja</dt><dd><p>Un cuadro encima de la página para una decisión corta: simular, aplicar y ver el resultado sin perder dónde estabas. En el móvil ocupa toda la pantalla y el botón «atrás» la cierra.</p></dd>
+  <dt>Poner al día</dt><dd><p>Lo que la bóveda puede hacer sola tras traer datos o instalar una versión. Nunca escribe en una máquina sin que lo veas.</p></dd>
+  <dt>Publicar</dt><dd><p>Guardar el cambio en el historial y subirlo a la copia remota. Desde la 0.9 lo hace sola tras cada cambio.</p></dd>
+  <dt>Cerrojo</dt><dd><p>Mientras alguien hace una operación (rotar, entregar…), nadie más puede empezar otra. Cuando está ocupado, la cabecera lo dice y quién lo tiene.</p></dd></dl>
+  <section class="caja"><h2>Informe técnico</h2><pre id="informe">bóveda ${S.version} (programa 8c1d0e2a4b7f, firmante SHA256:Fm2r…a0P, mínima ${S.minima})
+datos aceptados ${S.datos ? 'f4b6d22 (hay 3f2a91c por aceptar)' : '3f2a91c'}
+cerrojo ${S.cerrojo ? 'ocupado' : 'libre'} · operaciones abiertas ${S.abiertas.length}
+huellas ${S.huellas ? 'al día' : 'no al día'} · coherencia: cuadra
+nodos ${NODOS.map(n => n.n + ' ' + n.receptor).join(', ')} · máquinas ${MAQ.length} · servicios ${Object.keys(SERV).length} · secretos ${SEC.length}
+última comprobación ${S.verif.cuando}: ${S.verif.ok ? 'cuadra' : 'diferencias'}</pre>
+  <button class="secundario" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('informe').textContent).then(()=>toast('Copiado.'),()=>toast('El navegador no deja copiar aquí.'))">Copiar el informe</button></section>`;
+V.importar = k => {
+  const m = maq(k), det = m.detect || [], solo = m.solo || [];
+  const filas = [...det.flatMap(f => f.vars.map(v => [v, f.ruta, f.secretas.includes(v)])), ...solo.map(v => [v, SERV[m.prog[0]].env, false])];
+  return `<nav class="migas"><ol><li><a href="#maquina-${k}">${tm(m)}</a></li><li><span aria-current="page">Importar</span></li></ol></nav>
+  <h1>Importar de ${tm(m)}</h1>${nota('Se fusionan «Importar» (de Explorar) e «Importar secretos detectados» (del ensayo)', 'Eran dos formularios casi iguales. Ahora uno solo con todo lo que la bóveda vio en esta máquina. Es una tabla grande: por eso es una página.')}
+  <p>Lo que marques como <strong>secreto</strong> se guarda cifrado sin que nadie lo vea; lo demás es configuración y se queda en claro en la plantilla. No se escribe nada en la máquina: al terminar verás el plan.</p>
+  ${filas.length ? `<div class="tabla"><table><tr><th>Variable</th><th>Fichero</th><th>Qué es</th><th>Nombre del secreto</th></tr>
+  ${filas.map(([v, r, s]) => `<tr><td><code>${v}</code></td><td><code>${r}</code></td><td><select aria-label="qué es ${v}"><option ${s ? 'selected' : ''}>secreto</option><option ${s ? '' : 'selected'}>configuración</option><option>dejar</option></select></td><td><input type="text" value="${(m.nombre || k).replace(/-/g, '_')}_${v.toLowerCase()}" aria-label="nombre de ${v}"></td></tr>`).join('')}</table></div>
+  <button onclick="importarYa('${k}')">Importar</button>` : '<p class="suave">Nada por importar.</p>'}`;
+};
+V.alta = t => `<nav class="migas"><ol><li><a href="#infraestructura">Infraestructura</a></li><li><span aria-current="page">Conectar</span></li></ol></nav>
+  <h1>${t == 'nodo' ? 'Conectar un nodo de Proxmox' : 'Conectar una máquina por SSH'}</h1>${nota('Se mantiene como página', 'Hay que pegar una orden en otra consola y esperar: en una hoja se perdería al recargar. Junta «Prepara un nodo» (antes en Nodos) y «Añadir un destino» (antes en Destinos).')}
+  ${t == 'destino' ? `<form class="caja" onsubmit="event.preventDefault();document.getElementById('paso2').hidden=false"><label for="d-n">Nombre</label><input id="d-n" type="text" placeholder="vps-web" required><label for="d-h">Dirección</label><input id="d-h" type="text" placeholder="192.0.2.20" required>
+  <fieldset><legend>Modo</legend><label><input type="radio" name="modo" checked> Restringido (recomendado)</label><label><input type="radio" name="modo"> Libre: la clave abre una shell</label></fieldset><label for="d-r">Carpetas de los servicios</label><input id="d-r" type="text" placeholder="/srv, /opt/app"><button type="submit">Preparar el alta</button></form>` : ''}
+  <div id="paso2" ${t == 'destino' ? 'hidden' : ''}><p>1. Abre una consola en ${t == 'nodo' ? 'el nodo' : 'la máquina'} como <strong>root</strong>, pega esto y pulsa Intro. Caduca en 15 minutos y sirve una vez:</p>
+  <pre class="orden">curl -fsS https://boveda.ejemplo.lan/alta/7Qx2…k9 | sh -s -- --huella 3b9f1c…</pre>
+  <p>2. Cuando termine:</p><button onclick="toast('Comprobado: responde, su huella es la esperada. Ya sale en Infraestructura.');go('infraestructura')">Ya lo pegué: comprobar</button></div>`;
+V.buscar = () => { const q = ($('#buscar-global').value || '').toLowerCase();
+  const sv = Object.keys(SERV).filter(s => s.includes(q)), ms = MAQ.filter(m => (tm(m) + ' ' + (m.nombre || '')).toLowerCase().includes(q)), ss = SEC.filter(s => s.n.includes(q));
+  return `<h1>Buscar «${q}»</h1>${nota('Se mantiene', '')}<p role="status"><strong>${sv.length + ms.length + ss.length}</strong> resultados.</p>
+  ${sv.length ? `<section class="caja"><h2>Servicios</h2><ul class="filas">${sv.map(s => `<li><a href="#servicio-${s}">${ic('rejilla')}<span class="crece"><strong>${s}</strong></span></a></li>`).join('')}</ul></section>` : ''}
+  ${ms.length ? `<section class="caja"><h2>Equipos</h2><ul class="filas">${ms.map(m => `<li><a href="#maquina-${m.k}">${ic('caja')}<span class="crece"><strong>${tm(m)}</strong><small>${m.nombre || m.host || ''}</small></span></a></li>`).join('')}</ul></section>` : ''}
+  ${ss.length ? `<section class="caja"><h2>Secretos</h2><ul class="filas">${ss.map(s => `<li><a href="#secreto-${idh(s.n)}">${ic('llave')}<span class="crece"><code>${s.n}</code></span></a></li>`).join('')}</ul></section>` : ''}`; };
+
+/* ── Hojas ───────────────────────────────────────────────────────────────────────── */
+let navPendiente = null, porAtras = false, alCerrar = null;
+function hoja(titulo, cuerpo, pie = '') {
+  dlg.innerHTML = `<header class="hoja-cab"><button type="button" class="secundario" onclick="cerrarHoja()">← <span>Cerrar</span></button><h2 id="hoja-t">${titulo}</h2></header>
+    <div class="hoja-cuerpo">${cuerpo}</div>${pie ? `<footer class="hoja-pie">${pie}</footer>` : ''}`;
+  tarjetas(dlg);
+  if (!dlg.open) { dlg.showModal(); try { history.pushState({ hoja: 1 }, ''); } catch (e) { } }
+  const f = dlg.querySelector('.hoja-cuerpo input, .hoja-cuerpo textarea'); if (f) f.focus();
+}
+window.cerrarHoja = () => dlg.close();
+let esperando = false;
+function trasCerrar() {
+  if (navPendiente) { const h = navPendiente; navPendiente = null; if (location.hash.slice(1) == h) pintar(); else location.hash = h; }
+  const v = alCerrar; alCerrar = null; if (v) v();
+}
+dlg.addEventListener('close', () => {
+  dlg.replaceChildren();               // lo revelado no se queda en la página
+  const atras = porAtras; porAtras = false; pintar();
+  if (!atras && history.state && history.state.hoja) { esperando = true; try { history.back(); } catch (e) { esperando = false; trasCerrar(); } }
+  else trasCerrar();
+});
+addEventListener('popstate', () => {
+  if (dlg.open) { porAtras = true; dlg.close(); return; }
+  if (esperando) { esperando = false; trasCerrar(); }
+});
+window.dosVeces = (b, f) => {
+  if (b.dataset.listo) { f(); return; }
+  b.dataset.listo = 1; b.dataset.texto = b.innerHTML; b.innerHTML = 'Pulsa otra vez para confirmar'; b.classList.add('fuerte');
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.listo; b.innerHTML = b.dataset.texto; b.classList.remove('fuerte'); } }, 5000);
+};
+window.toast = t => { const e = $('#tostada'); e.textContent = t; e.hidden = false; clearTimeout(S.tostadaT); S.tostadaT = setTimeout(() => e.hidden = true, 4200); };
+function apuntar(txt, quien = 'admin') { const d = new Date(), h = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); S.actividad.unshift(['hoy', h, 'Operación', txt, quien]); }
+function publicar(msg) {   // A3: se guarda y se sube solo
+  S.pub = 'subiendo'; S.pubMsg = msg; pintarMenu(); apuntar(`Publicado: «${msg}»`, 'bóveda');
+  setTimeout(() => { S.pub = 'ok'; S.pubCuando = 'hace un momento'; pintarMenu(); toast(`Guardado y subido: «${msg}»`); }, 1100);
+}
+window.reintentar = () => { S.falloSubida = false; publicar(S.pubMsg); pintar(); };
+function pasos(ul, lista, fin) {   // marca cada paso como hecho, uno tras otro
+  let i = 0; const lis = lista.map(p => { const li = document.createElement('li'); li.innerHTML = p[0]; ul.appendChild(li); return li; });
+  const sig = () => {
+    if (i > 0) { const [, r, cl] = lista[i - 1]; lis[i - 1].className = cl || 'bien'; if (r) lis[i - 1].innerHTML += ` <small>${r}</small>`; }
+    if (i == lista.length) { fin && fin(); return; }
+    lis[i].className = 'curso'; i++; setTimeout(sig, 520);
+  };
+  sig();
+}
+window.pide = (f) => S.abierta ? f() : desbloquear(f);   // A11: desbloquear sin perder el sitio
+window.desbloquear = (luego) => {
+  hoja('Desbloquear', `${nota('Hoja (A11)', 'Si una acción necesita la sesión abierta, el desbloqueo sale aquí y después sigue con lo que ibas a hacer.')}
+    <label for="frase-d">Frase de la bóveda</label><input id="frase-d" type="password" autocomplete="current-password"><p class="suave">Prototipo: vale cualquier cosa.</p>`,
+    `<button onclick="S.abierta=true;${luego ? 'cerrarYSeguir()' : 'cerrarHoja()'}">Desbloquear</button>`);
+  alSeguir = luego;
+};
+let alSeguir = null;
+window.cerrarYSeguir = () => { const f = alSeguir; alSeguir = null; alCerrar = f; cerrarHoja(); };
+window.bloquear = () => { S.abierta = false; pintar(); toast('Sesión bloqueada. Prueba cualquier acción: el desbloqueo sale en una hoja y luego sigue.'); };
+
+/* El plan de cambio (A1): una hoja para todo lo que se simula */
+function plan({ titulo, intro = '', filas = [], bloques = [], avisos = [], boton = 'Aplicar', peligro = false, hecho = [], msg, despues }) {
+  hoja(titulo, `${nota('La hoja «plan de cambio» (A1)', 'Simular, revisar, aplicar y ver el resultado en la misma hoja. Sustituye a las páginas de ensayo, confirmar y resultado. El «¿Seguro?» extra solo queda en lo irreversible.')}
+    ${intro}${filas.length ? `<h3>Dónde se escribe</h3><div class="tabla"><table><tr><th>Máquina</th><th>Servicio o fichero</th><th>Variable</th><th>Formato</th></tr>${filas.map(f => `<tr><td>${f[0]}</td><td>${f[1]}</td><td><code>${f[2]}</code></td><td>${f[3] || 'env'}</td></tr>`).join('')}</table></div>` : ''}
+    ${bloques.map(b => `<div class="caja"><strong>${b[0]}</strong> · ${b[1]}${b[2] ? `<p class="suave" style="margin:.3rem 0 0">${b[2]}</p>` : ''}</div>`).join('')}
+    ${avisos.map(a => `<div class="aviso">${a}</div>`).join('')}<ul class="pasos" id="pasos" hidden></ul><div id="fin"></div>`,
+    `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button id="aplicar" class="${peligro ? 'peligro fuerte' : ''}">${boton}</button>`);
+  const b = $('#aplicar');
+  if (S.cerrojo || S.abiertas.length) { b.disabled = true; b.insertAdjacentHTML('beforebegin', `<span class="mal">${S.cerrojo ? `${S.cerrojo.quien} tiene el cerrojo` : 'Hay una operación a medias'}: espera o ciérrala en Pendiente.</span>`); }
+  const hacer = () => pide(() => {
+    b.disabled = true; const ul = $('#pasos'); ul.hidden = false;
+    pasos(ul, hecho, () => {
+      despues && despues(); if (msg) publicar(msg); apuntar(titulo);
+      $('#fin').innerHTML = `<div class="aviso exito" role="status">${ic('bien')} Hecho.${msg ? ' Se guarda y se sube solo.' : ''}</div>`;
+      b.outerHTML = `<button onclick="cerrarHoja()">Listo</button>`; const c = dlg.querySelector('.hoja-pie .secundario'); if (c) c.remove();
+    });
+  });
+  b.onclick = peligro ? () => dosVeces(b, hacer) : hacer;
+}
+window.planSimple = (titulo, lineas, msg) => plan({ titulo, intro: `<h3>Qué cambia</h3><ul>${lineas.map(l => `<li>${l}</li>`).join('')}</ul>`, hecho: [['Cambiar el mapa y la plantilla'], ['Entregar y volver a simular', 'IDÉNTICO'], ['Comprobar los destinos', 'OK']], msg });
+
+window.simular = k => pide(() => {
+  const m = maq(k), cambios = m.est == 'cambios';
+  plan({ titulo: `Simulación en ${tm(m)}`, intro: '<p class="suave">Qué cambiaría en la máquina, solo con nombres de variables.</p>',
+    bloques: m.prog.map(p => [p + ` <code>${SERV[p].env}</code>`, cambios ? 'PARCIAL: cambian algunas variables' : 'Sin cambios: ya tiene exactamente esto', cambios ? `Cambian: DB_PASSWORD${m.solo ? ` · solo en la máquina (se perderían): ${m.solo.join(', ')} · <a href="#importar-${k}" onclick="go('importar-${k}');return false">importarlas</a>` : ''}` : '']),
+    boton: cambios ? 'Aplicar cambios' : 'Entregar igualmente',
+    hecho: [[`Escribir ${SERV[m.prog[0]].env}`], [m.prog.map(p => `Recrear ${p}`).join(', ')], ['Volver a simular <span class="automatico">A2</span>', 'IDÉNTICO'], ['Comprobar los destinos tocados <span class="automatico">A2</span>', '2 de 2 OK']],
+    msg: `entregar en ${tm(m)}`, despues: () => { m.est = 'ok'; m.cuando = 'ahora'; m.solo = null; } });
+});
+window.simularTodas = () => pide(() => {
+  const l = MAQ.filter(m => m.prog.length && m.est == 'sin');
+  hoja('Simular las pendientes', `<p>Simula ${l.length} máquina(s). Solo lee: no escribe nada.</p><ul class="pasos" id="pasos"></ul><div id="fin"></div>`, '<button onclick="cerrarHoja()">Cerrar</button>');
+  pasos($('#pasos'), l.map(m => [`${tm(m)} · ${m.prog.join(', ')}`, 'IDÉNTICO']), () => { l.forEach(m => { m.est = 'ok'; m.cuando = 'ahora'; }); $('#fin').innerHTML = `<div class="aviso exito">${ic('bien')} Todas coinciden con lo que entregaría la bóveda.</div>`; });
+});
+window.cambiarValor = n => pide(() => {
+  const s = sec(n), ds = destinos(n);
+  hoja(`Cambiar el valor de ${n}`, `${nota('Se fusionan Cambiar valor y su confirmación', 'Antes: dos páginas y un «¿Cambiar el valor?». Ahora: el valor, el plan y Aplicar en esta hoja.')}
+    <label for="nv">Valor nuevo (no se vuelve a enseñar)</label><textarea id="nv" spellcheck="false" autocomplete="off"></textarea>
+    <p><a href="#" onclick="verValor('${n}');return false">Ver el valor actual</a></p><h3>Dónde se escribirá</h3><ul>${ds.map(d => `<li>${tm(maq(d.k))} · ${d.svc} · <code>${d.var}</code></li>`).join('')}</ul>`,
+    `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button onclick="if(!document.getElementById('nv').value){document.getElementById('nv').focus();return}planValor('${n}')">Simular</button>`);
+});
+window.planValor = n => { const ds = destinos(n);
+  plan({ titulo: `Valor nuevo de ${n}`, filas: ds.map(d => [tm(maq(d.k)), d.svc, d.var, d.formato]), bloques: [...new Set(ds.map(d => d.k))].map(k => [tm(maq(k)), 'PARCIAL: cambia ' + n]),
+    hecho: [['Guardar el valor en el vault, cifrado'], ...[...new Set(ds.map(d => d.k))].map(k => [`Entregar en ${tm(maq(k))} y recrear`, 'IDÉNTICO']), ['Comprobar contra cada destino', `${ds.length} de ${ds.length} OK`]],
+    msg: `cambiar el valor de ${n} en ${ds.length} destino(s)`, despues: () => { sec(n).rotado = '2026-12-20'; sec(n).falta = false; } }); };
+window.verValor = n => pide(() => {
+  hoja(`Ver el valor de ${n}`, `${nota('Se fusionan Revelar y Revelado', 'Al cerrar la hoja, el valor se borra de la página (no queda en el historial del navegador).')}
+    <div id="rv"><label for="frase-r">Tu frase otra vez</label><input id="frase-r" type="password" autocomplete="current-password"><p class="suave">Queda apuntado en Actividad.</p></div>`,
+    `<button class="secundario" onclick="cerrarHoja()">Cerrar</button><button id="rvb" onclick="revelar('${n}')">Ver el valor</button>`);
+});
+window.revelar = n => { const v = 'ejemplo-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  $('#rv').innerHTML = `<pre class="revelado">${v}</pre><p class="suave">Valor de ejemplo. Se borra al cerrar esta hoja.</p>`;
+  $('#rvb').outerHTML = `<button onclick="navigator.clipboard&&navigator.clipboard.writeText('${v}').then(()=>toast('Copiado.'),()=>toast('El navegador no deja copiar aquí.'))">Copiar</button>`; apuntar(`Ver el valor de ${n}`); };
+window.verFichero = r => pide(() => hoja(`Revelar ${r}`, `<div id="rv"><label for="frase-r">Tu frase otra vez</label><input id="frase-r" type="password"></div>`, `<button class="secundario" onclick="cerrarHoja()">Cerrar</button><button id="rvb" onclick="document.getElementById('rv').innerHTML='<pre class=revelado>API_KEY=ejemplo-1b2c3d\\nDATABASE_URL=postgres://app:ejemplo@db/app\\nPORT=8080</pre><p class=suave>Se borra al cerrar.</p>';this.remove()">Revelar</button>`));
+window.rotar = n => pide(() => {
+  const s = sec(n), ds = destinos(n);
+  if (s.modo == 'manual') { hoja(`Rotar ${n}`, `<div class="aviso">No se rota desde la web: es a mano.</div><h3>Procedimiento declarado</h3><pre>${s.procedimiento}</pre><p>Cuando tengas el valor nuevo, usa «Cambiar valor».</p>`, `<button class="secundario" onclick="cerrarHoja()">Cerrar</button><button onclick="cambiarValor('${n}')">Cambiar valor</button>`); return; }
+  hoja(`Rotar ${n}`, `${nota('Se fusionan Rotar y su confirmación; las copias se buscan solas (A5)', 'Antes había que pulsar «Buscar copias no declaradas» y esperar para poder rotar.')}
+    <ul class="pasos" id="copias"></ul>
+    ${s.modo == 'externa' ? `<ol><li>Genera el valor nuevo en el panel: <a href="${s.panel || '#'}" target="_blank" rel="noopener noreferrer">${s.panel || 'panel del proveedor'}</a></li><li>Pégalo aquí.</li><li>Después, revoca el viejo en el panel.</li></ol><label for="rv-v">Valor nuevo</label><textarea id="rv-v" spellcheck="false"></textarea>`
+      : `<p>${s.modo == 'postgres' ? 'Cambia la contraseña del rol en PostgreSQL, entrega el .env y comprueba la conexión. Si algo falla, se revierte todo.' : 'La bóveda genera el valor nuevo, lo escribe en cada destino, recrea los servicios y comprueba contra el proceso vivo.'}</p>`}
+    <h3>Plan</h3><div class="tabla"><table><tr><th>Máquina</th><th>Servicio</th><th>Variable</th><th>Formato</th></tr>${ds.map(d => `<tr><td>${tm(maq(d.k))}</td><td>${d.svc}</td><td><code>${d.var}</code></td><td>${d.formato}</td></tr>`).join('')}</table></div>
+    <ul class="pasos" id="pasos" hidden></ul><div id="fin"></div>`,
+    `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button id="rot" class="peligro fuerte" disabled>Rotar de verdad</button>`);
+  pasos($('#copias'), [['Buscando copias no declaradas…', 'ninguna fuera del mapa']], () => { const b = $('#rot'); if (!b) return; b.disabled = false;
+    b.onclick = () => dosVeces(b, () => { if (s.modo == 'externa' && !$('#rv-v').value) { toast('Pega el valor nuevo.'); return; }
+      b.disabled = true; const ul = $('#pasos'); ul.hidden = false;
+      pasos(ul, [[s.modo == 'externa' ? 'Guardar el valor pegado' : s.modo == 'postgres' ? 'Cambiar la contraseña en PostgreSQL' : 'Generar el valor nuevo'], ...[...new Set(ds.map(d => d.k))].map(k => [`Entregar en ${tm(maq(k))}`, 'IDÉNTICO']), ['Comprobar contra el proceso vivo', 'OK']], () => {
+        s.rotado = '2026-12-20'; publicar(`rotar ${n} en ${ds.length} destino(s)`); apuntar(`Rotar ${n}`);
+        $('#fin').innerHTML = `<div class="aviso exito">${ic('bien')} Rotado.</div>${s.modo == 'externa' ? '<div class="aviso">Rotar no revoca: borra el valor viejo en el panel del proveedor.</div>' : ''}`;
+        b.outerHTML = '<button onclick="cerrarHoja()">Listo</button>'; }); }); });
+});
+window.retirar = n => pide(() => {
+  const ds = destinos(n);
+  plan({ titulo: `Retirar ${n}`, peligro: true, boton: 'Retirar de verdad',
+    intro: `${nota('Se automatiza (A6)', 'Antes había que quitar cada destino a mano y volver. Ahora un solo plan lo hace todo.')}<h3>Qué hará</h3><ul>${ds.map(d => `<li>Quitar <code>${d.var}</code> de la plantilla de ${d.svc} y su destino del mapa</li>`).join('')}
+      ${[...new Set(ds.map(d => d.k))].map(k => `<li>Entregar en ${tm(maq(k))} (se recrea ${ds.filter(d => d.k == k).map(d => d.svc).join(', ')})</li>`).join('')}<li>Quitarlo del vault y regenerar las huellas</li></ul>`,
+    avisos: ['Borrar no revoca. Si el valor sigue vivo en el proveedor, revócalo allí.'],
+    hecho: [...ds.map(d => [`Quitar ${d.var} de ${d.svc}`]), ...[...new Set(ds.map(d => d.k))].map(k => [`Entregar en ${tm(maq(k))}`, 'IDÉNTICO']), ['Quitar del vault'], ['Regenerar las huellas']],
+    msg: `retirar ${n}`, despues: () => { Object.values(SERV).forEach(d => { d.vars = d.vars.filter(v => v[1] != n); d.otros = d.otros.filter(o => o.s != n); }); SEC.splice(SEC.indexOf(sec(n)), 1); navPendiente = 'secretos'; } });
+});
+window.nuevoSecreto = tipo => pide(() => hoja(tipo == 'ssh' ? 'Nueva clave SSH' : 'Nuevo secreto', `${nota('Hoja; el tipo llega elegido (A12)', '«Nueva clave» de Claves SSH abre esto con «Clave SSH» ya puesto.')}
+  <label for="ns">Nombre</label><input id="ns" type="text" pattern="[a-z0-9_]+">
+  <label for="nt">Qué es</label><select id="nt"><option ${tipo ? '' : 'selected'}>Una contraseña, un token o un texto</option><option ${tipo == 'ssh' ? 'selected' : ''}>Una clave SSH</option><option>Una clave de WireGuard</option></select>
+  <label for="nm">Cómo se cambia en el futuro</label><select id="nm">${Object.entries(MODOS).map(([k, v]) => `<option ${tipo == 'ssh' && k == 'ssh' ? 'selected' : ''}>${v}</option>`).join('')}</select>
+  <label for="no">Valor</label><select id="no"><option>Generarlo</option><option>Pegarlo</option></select>`,
+  `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button onclick="guardarSecreto('${tipo}')">Guardar en el vault</button>`));
+window.guardarSecreto = tipo => { const v = $('#ns').value || 'nuevo_secreto';
+  SEC.push({ n: v, seccion: 'services', modo: tipo == 'ssh' ? 'ssh' : 'interna', tipo, rotado: '2026-12-20', publica: tipo == 'ssh' ? 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEjemploNuevo ' + v : '', huella: 'SHA256:nUe7…x1c' });
+  publicar('nuevo secreto ' + v); navPendiente = 'secreto-' + idh(v); cerrarHoja(); };
+window.conectarEquipo = () => pide(() => hoja('Conectar equipo', `${nota('Un solo «Conectar equipo»', 'Antes salía en Resumen, Infraestructura (dos veces), Nodos y Destinos.')}
+  <div class="elecciones"><button class="eleccion" onclick="go('alta-nodo')">${ic('servidor')}<span>Un nodo de Proxmox<small>La bóveda entra por su orden forzada y ve todos sus CT y VM.</small></span></button>
+  <button class="eleccion" onclick="go('alta-destino')">${ic('ssh')}<span>Una máquina por SSH<small>Un VPS, un servidor o una VM con sshd, sin Proxmox.</small></span></button>
+  <button class="eleccion" onclick="go('infraestructura');toast('Abre el CT y usa «Más › Darle acceso directo».')">${ic('caja')}<span>Un CT que vas a sacar del nodo<small>Se hace desde la ficha del CT: el nodo le instala el receptor.</small></span></button></div>`));
+window.conectarOfrecido = () => pide(() => { NODOS.push({ n: S.ofrecido, ip: '192.0.2.12', receptor: '0.9.0', limites: '/srv, /opt', nivel: 'secretos' }); toast(`${S.ofrecido} conectado. Su lista de CT y VM se ha leído sola.`); publicar(`conectar el nodo ${S.ofrecido}`); S.ofrecido = null; pintar(); });
+window.comprobarNodo = n => toast(`${n} responde · receptor ${NODOS.find(x => x.n == n).receptor} · lista de CT y VM actualizada (automático).`);
+window.enviarConf = n => pide(() => plan({ titulo: `Enviar la configuración a ${n}`, intro: '<p>Se firma la configuración (carpetas permitidas y receptor de la 0.9.0) y se envía. El nodo comprueba la firma y que no se sale de los límites que pusiste en su consola.</p>',
+  hecho: [['Firmar la configuración'], [`Enviarla a ${n}`], ['Comprobar el receptor', '0.9.0']], despues: () => { NODOS.find(x => x.n == n).receptor = '0.9.0'; } }));
+window.explorar = k => { const m = maq(k); toast(`Explorado ${tm(m)}: ${m.detect ? m.detect.length + ' fichero(s) con secretos' : 'nada nuevo'}. El resultado se guarda con fecha (A8).`); };
+window.accesoDirecto = k => pide(() => plan({ titulo: `Acceso directo a CT ${k}`, intro: `<label for="ad-n">Nombre del destino</label><input id="ad-n" type="text" value="ct${k}"><label for="ad-h">Dirección del CT vista desde la bóveda</label><input id="ad-h" type="text" placeholder="192.0.2.40">`,
+  boton: 'Darle acceso directo', hecho: [['El nodo instala el receptor en el CT'], ['La bóveda comprueba que entra por SSH']], msg: `acceso directo a CT ${k}` }));
+window.generarClave = k => pide(() => plan({ titulo: `Generar una clave en ${tm(maq(k))}`, intro: `${nota('Nuevo, 0.9.3', 'Operación de root: pide la passkey y la máquina debe tener nivel «root». La privada se crea allí y no sale; la bóveda guarda la pública.')}
+  <label for="gc-u">Usuario</label><input id="gc-u" type="text" value="root"><label for="gc-a">Autorizar su pública en</label><select id="gc-a">${MAQ.filter(m => m.k != k && !m.migrar).map(m => `<option>${tm(m)}</option>`).join('')}</select>`,
+  boton: 'Firmar con la passkey y generar', hecho: [['Pedir la passkey de root', 'firmado'], [`Generar ed25519 en ${tm(maq(k))}`, 'SHA256:Zk2…P0a'], ['Autorizar la pública en la otra máquina'], ['Avisar por los canales']], msg: `generar una clave en ${tm(maq(k))}` }));
+window.autorizar = k => pide(() => plan({ titulo: `Autorizar una clave en ${tm(maq(k))}`, intro: `<label for="au-c">Clave</label><select id="au-c">${SEC.filter(s => s.tipo == 'ssh').map(s => `<option>${s.n}</option>`).join('')}</select><label for="au-u">Usuario</label><input id="au-u" type="text" value="git">`,
+  hecho: [['Añadirla al authorized_keys'], ['Comprobar que entra']], msg: `autorizar una clave en ${tm(maq(k))}` }));
+window.rotarEntrada = () => pide(() => plan({ titulo: 'Rotar la clave de entrada', intro: '<p>Se crea una clave nueva y, mientras dura, la bóveda ofrece las dos: no te quedas fuera de ninguna máquina.</p>', peligro: true, boton: 'Rotar de verdad',
+  hecho: [['Crear la clave nueva'], ...NODOS.map(n => [`Añadirla en ${n.n}`]), ['Añadirla en vps-web'], ['Comprobar que entra con la nueva en todas', 'OK'], ['Retirar la vieja']], msg: 'rotar la clave de entrada' }));
+window.editarServicio = s => pide(() => { const d = SERV[s]; plan({ titulo: `Editar ${s}`, intro: `<label for="es-r">Fichero .env</label><input id="es-r" type="text" value="${d.env}"><label for="es-re">Qué reiniciar</label><select id="es-re"><option>docker compose de la carpeta del .env</option><option ${d.reinicio == 'systemd' ? 'selected' : ''}>un servicio de systemd</option></select><label for="es-p">Prueba funcional (vacío = ninguna)</label><input id="es-p" type="text" placeholder="127.0.0.1:8080/salud">`,
+  boton: 'Simular y aplicar', hecho: [['Cambiar el mapa'], [`Simular en ${tm(maq(d.k))}`, 'IDÉNTICO']], msg: `cambiar los datos de ${s}` }); });
+window.nuevaVariable = s => pide(() => plan({ titulo: `Variable nueva en ${s}`, intro: `<label for="nvv">Variable</label><input id="nvv" type="text" placeholder="API_TOKEN"><label for="nvs">Nombre del secreto (vacío: ${s}_ y la variable)</label><input id="nvs" type="text"><label for="nvo">Valor</label><select id="nvo"><option>Generarlo</option><option>Pegarlo</option></select>`,
+  boton: 'Dar de alta y entregar', hecho: [['Guardar el secreto en el vault'], ['Añadir la variable a la plantilla'], [`Entregar en ${tm(maq(SERV[s].k))}`, 'IDÉNTICO']], msg: `variable nueva en ${s}` }));
+window.nuevoValor = s => pide(() => plan({ titulo: `Valor de configuración en ${s}`, intro: '<label for="vv">Variable</label><input id="vv" type="text"><label for="vx">Valor (en claro: no puede parecerse a un secreto)</label><input id="vx" type="text">',
+  hecho: [['Comprobar que no es un secreto', 'no lo es'], ['Añadirlo a la plantilla'], [`Entregar en ${tm(maq(SERV[s].k))}`, 'IDÉNTICO']], msg: `valor de configuración en ${s}` }));
+window.destinoFormato = s => pide(() => plan({ titulo: `Destino de otro formato en ${s}`, intro: `<label for="df-s">Secreto</label><select id="df-s">${SEC.map(x => `<option>${x.n}</option>`).join('')}</select><label for="df-f">Formato</label><select id="df-f"><option>ini</option><option>json</option><option>yaml</option><option>fichero entero</option><option>clave_ssh</option></select><label for="df-r">Fichero en la máquina</label><input id="df-r" type="text">`,
+  bloques: [['Ensayo', 'lee el fichero real y dice dónde escribiría, con el valor tapado']], hecho: [['Leer el fichero', 'línea 12'], ['Guardar el destino en el mapa'], ['Entregar', 'IDÉNTICO']], msg: `destino nuevo en ${s}` }));
+window.moverServicio = s => pide(() => plan({ titulo: `Mover ${s}`, intro: `<label for="mv">Máquina nueva</label><select id="mv">${MAQ.filter(m => !m.migrar && m.k != SERV[s].k).map(m => `<option>${tm(m)}</option>`).join('')}</select>`,
+  avisos: ['Cambia qué programa vive dónde. El .env de la máquina vieja no se toca.'], boton: 'Mover', hecho: [['Mover el servicio y sus destinos en el mapa'], ['Simular en la máquina nueva', 'NUEVO']], msg: `mover ${s}` }));
+window.retirarServicio = s => pide(() => plan({ titulo: `Retirar ${s}`, peligro: true, boton: 'Retirar de verdad', intro: `<p>Se quita el servicio del mapa y sus destinos. Los secretos que solo usaba él quedan sin destinos (luego puedes retirarlos).</p>`,
+  avisos: ['El .env de la máquina no se toca.'], hecho: [['Quitar sus destinos del mapa'], ['Quitar la plantilla'], ['Regenerar las huellas']], msg: `retirar el servicio ${s}`,
+  despues: () => { const k = SERV[s].k; delete SERV[s]; const m = maq(k); m.prog = m.prog.filter(p => p != s); navPendiente = 'servicios'; } }));
+window.importarYa = k => pide(() => plan({ titulo: `Importar de ${tm(maq(k))}`, intro: '<p>Se captura cada valor de la máquina sin enseñarlo, se guarda cifrado y la plantilla queda con su referencia.</p>',
+  hecho: [['Capturar los valores sin enseñarlos'], ['Guardarlos en el vault'], ['Escribir la plantilla'], ['Simular', 'IDÉNTICO']], msg: `importar de ${tm(maq(k))}`, despues: () => { const m = maq(k); m.detect = null; m.solo = null; navPendiente = 'maquina-' + k; } }));
+window.regenerar = () => pide(() => { S.huellas = true; publicar('regenerar las huellas'); pintar(); });
+window.quitarDuplicados = () => pide(() => { const d = S.sobrantes.filter(s => s.igual);
+  plan({ titulo: `Quitar ${d.length} duplicado(s) del vault`, intro: `${nota('Se automatiza (A9)', 'Los que valen lo mismo que un secreto del mapa se quitan de una vez: no se pierde nada.')}<ul>${d.map(s => `<li><code>${s.c}</code>: vale lo mismo que <code>${s.igual}</code></li>`).join('')}</ul>`,
+    hecho: [...d.map(s => [`Quitar ${s.c}`]), ['Regenerar las huellas']], msg: `quitar ${d.length} duplicado(s) del vault`, despues: () => { S.sobrantes = S.sobrantes.filter(s => !s.igual); } }); });
+window.sobrante = c => pide(() => plan({ titulo: `Quitar ${c} del vault`, peligro: true, boton: 'Quitar del vault', avisos: ['Ningún secreto del mapa tiene este valor: al quitarlo, la bóveda deja de tenerlo. Si se usa en algún sitio, dalo de alta en el mapa en vez de quitarlo. Borrar no revoca.'],
+  hecho: [[`Quitar ${c}`], ['Regenerar las huellas']], msg: `quitar ${c} del vault`, despues: () => { S.sobrantes = S.sobrantes.filter(s => s.c != c); } }));
+window.comprobarDestinos = () => { hoja('Comprobar los destinos', '<ul class="pasos" id="pasos"></ul>', '<button onclick="cerrarHoja()">Cerrar</button>'); pasos($('#pasos'), MAQ.filter(m => m.prog.length).map(m => [tm(m), 'OK']), () => { S.verif = { cuando: 'ahora', ok: true, n: 14 }; }); };
+window.crearToken = () => hoja('Crear un token de agente', `<label for="tk">Nombre</label><input id="tk" type="text" placeholder="agente-motor"><label for="ta">Alcance</label><select id="ta"><option>solo leer</option><option>leer y proponer</option></select><div id="tkv"></div>`,
+  `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button id="tkb" onclick="S.tokens.push({n:document.getElementById('tk').value||'agente-nuevo',alcance:document.getElementById('ta').value,creado:'2026-12-20',estado:'activo'});document.getElementById('tkv').innerHTML='<p>Cópialo ahora: no se vuelve a enseñar.</p><pre class=revelado>bvd_ejemplo_'+Math.random().toString(36).slice(2,14)+'</pre>';this.outerHTML='<button onclick=cerrarHoja()>Ya lo he copiado</button>'">Crear token</button>`);
+window.aprobar = id => pide(() => plan({ titulo: `Aprobar ${id}`, intro: '<p>Aprobar fija la huella de lo que ves. El valor del secreto nuevo lo pones tú, no el agente.</p><label for="ap-v">Valor</label><select id="ap-v"><option>Generarlo</option><option>Pegarlo</option></select>',
+  hecho: [['Dar de alta litellm_redis_password'], ['Añadir REDIS_PASSWORD a la plantilla de litellm'], ['Entregar en CT 118', 'IDÉNTICO']], msg: `propuesta ${id}: litellm_redis_password`, despues: () => { S.propuestas[0].estado = 'aplicada'; } }));
+window.nuevoCanal = () => hoja('Añadir un canal', `<fieldset class="segmentos"><legend>Tipo</legend>${['Correo', 'Telegram', 'Webhook'].map((t, i) => `<label><input type="radio" name="tc" value="${t}" ${i ? '' : 'checked'} onchange="canalCampos(this.value)"> ${t}</label>`).join('')}</fieldset><div id="cc"></div><div id="cv"></div>`,
+  `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button id="ccb" onclick="enviarCodigo()">Enviar un código de prueba</button>`) || canalCampos('Correo');
+window.canalCampos = t => { $('#cc').innerHTML = t == 'Correo' ? '<label for="c1">Servidor SMTP</label><input id="c1" type="text" placeholder="smtp.ejemplo.org:587"><label for="c2">Usuario</label><input id="c2" type="text"><label for="c3">Contraseña (se guarda como secreto)</label><input id="c3" type="password"><label for="c4">Enviar a</label><input id="c4" type="text" placeholder="tu@ejemplo.org">'
+  : t == 'Telegram' ? '<ol class="suave"><li>En Telegram, habla con @BotFather y crea un bot con /newbot.</li><li>Pega aquí el token que te da.</li><li>Escribe cualquier cosa a tu bot: la bóveda encuentra tu chat.</li></ol><label for="c1">Token del bot (se guarda como secreto)</label><input id="c1" type="password">'
+  : '<label for="c1">URL del webhook (ntfy, Gotify, Discord, Slack…; se guarda como secreto)</label><input id="c1" type="text" placeholder="https://ntfy.ejemplo.org/boveda">'; };
+window.enviarCodigo = () => { $('#cv').innerHTML = '<p class="ok">Enviado. Escribe el código que te ha llegado (prototipo: 123456).</p><label for="cod">Código</label><input id="cod" class="codigo-ver" type="text" inputmode="numeric" maxlength="6">';
+  $('#ccb').outerHTML = `<button onclick="guardarCanal()">Comprobar y guardar</button>`; };
+window.guardarCanal = () => { const tipo = document.querySelector('[name=tc]:checked').value, d = $('#c4');
+  S.canales.push({ tipo, dest: d && d.value ? d.value : tipo == 'Telegram' ? 'chat de tu bot' : 'webhook', ok: true }); publicar(`canal de avisos (${tipo.toLowerCase()})`); cerrarHoja(); };
+
+/* «Poner al día» (A4) */
+window.ponerAlDia = (yaAceptado) => {
+  const lista = [];
+  if (S.datos) lista.push([yaAceptado ? 'Aceptar los datos 3f2a91c' : 'Aceptar los datos 3f2a91c (con tu frase)', 'aceptados']);
+  if (!S.huellas || S.datos) lista.push(['Regenerar las huellas', `${SEC.length} al día`]);
+  lista.push(['Comprobar la coherencia', 'cuadra']);
+  MAQ.filter(m => m.prog.length && m.est == 'sin').forEach(m => lista.push([`Simular ${tm(m)} · ${m.prog.join(', ')}`, 'IDÉNTICO']));
+  MAQ.filter(m => m.est == 'cambios').forEach(m => lista.push([`Simular ${tm(m)} · ${m.prog.join(', ')}`, 'PARCIAL: tiene cambios que aplicar', 'ojo']));
+  NODOS.filter(n => n.receptor != '0.9.0').forEach(n => lista.push([`Actualizar el receptor de ${n.n}`, '0.9.0']));
+  lista.push(['Actualizar la lista de CT y VM de los nodos', 'sin cambios'], ['Comprobar los destinos', '14 de 14 OK']);
+  const correr = () => {
+    hoja('Poner al día', `${nota('Se automatiza (A4)', 'Antes: Aceptar › Regenerar huellas › Simular los pendientes › Publicar › Comprobar, en tres pantallas. Nada de esto escribe en una máquina.')}<ul class="pasos" id="pasos"></ul><div id="fin"></div>`, '<button class="secundario" onclick="cerrarHoja()">Seguir en segundo plano</button>');
+    pasos($('#pasos'), lista, () => {
+      S.datos = false; S.huellas = true; NODOS.forEach(n => n.receptor = '0.9.0'); MAQ.forEach(m => { if (m.prog.length && m.est == 'sin') { m.est = 'ok'; m.cuando = 'ahora'; } });
+      S.verif = { cuando: 'ahora', ok: true, n: 14 }; publicar('aceptar 3f2a91c y poner al día'); apuntar('Poner al día');
+      const queda = MAQ.filter(m => m.est == 'cambios');
+      $('#fin').innerHTML = `<div class="aviso exito">${ic('bien')} Al día.</div>${queda.length ? `<div class="aviso">${queda.map(m => tm(m)).join(', ')} tiene cambios reales que la bóveda entregaría: revísalos antes de aplicar. <button onclick="simular('${queda[0].k}')">Ver el plan</button></div>` : ''}`;
+      dlg.querySelector('.hoja-pie').innerHTML = '<button onclick="cerrarHoja()">Listo</button>';
+    });
+  };
+  pide(() => {
+    if (S.datos && !yaAceptado) hoja('Poner al día', `<p>Primero hay que aceptar los datos nuevos <code>3f2a91c</code>. <a href="#aceptar" onclick="go('aceptar');return false">Léelos antes</a> si no lo has hecho.</p><label for="frase-p">Tu frase otra vez</label><input id="frase-p" type="password" autocomplete="current-password"><h3>Después, sola:</h3><ul>${lista.slice(1).map(l => `<li>${l[0]}</li>`).join('')}</ul>`,
+      `<button class="secundario" onclick="cerrarHoja()">Cancelar</button><button class="peligro fuerte" id="pad">Aceptar y poner al día</button>`) || ($('#pad').onclick = correr);
+    else correr();
+  });
+};
+
+/* Cabecera */
+$('#demo-cerrojo').onclick = e => { e.preventDefault(); const d = new Date(), h = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  S.cerrojo = { quien: 'ayudante', que: 'rotando smtp_password', desde: h }; pintar(); toast('El candado de la cabecera dice quién tiene el cerrojo. En 12 s la operación «se corta».');
+  setTimeout(() => { S.cerrojo = null; S.abiertas = [{ tipo: 'Rotación', secreto: 'smtp_password', quien: 'ayudante', desde: h, hecho: 'vault y CT 110 hechos, faltan CT 126 y CT 128' }]; pintar(); toast('La operación se cortó: ahora sale en Pendiente y en el Resumen.'); }, 12000); };
+window.reanudar = () => pide(() => plan({ titulo: 'Reanudar la rotación de smtp_password', intro: '<p>Se completa con un valor <strong>nuevo</strong> en todos sus destinos (también los que ya estaban hechos), para que ninguno se quede con un valor a medias.</p>',
+  hecho: [['Generar otro valor'], ['Entregar en CT 110', 'IDÉNTICO'], ['Entregar en CT 126', 'IDÉNTICO'], ['Entregar en CT 128', 'IDÉNTICO'], ['Cerrar la operación']], msg: 'reanudar la rotación de smtp_password', despues: () => { S.abiertas = []; } }));
+$('#boton-notas').onclick = e => { const on = document.body.classList.toggle('notas'); e.currentTarget.setAttribute('aria-pressed', on); };
+$('#cambiar-tema').onclick = () => { const r = document.documentElement, osc = r.dataset.theme ? r.dataset.theme == 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; r.dataset.theme = osc ? 'light' : 'dark'; };
+$('#buscador').onsubmit = e => { e.preventDefault(); go('buscar'); };
+const lat = $('#lateral'), bm = $('#abrir-menu');
+bm.onclick = e => { e.stopPropagation(); const a = lat.classList.toggle('abierto'); bm.setAttribute('aria-expanded', a); };
+document.addEventListener('click', e => { if (lat.classList.contains('abierto') && (!lat.contains(e.target) || e.target.closest('a'))) { lat.classList.remove('abierto'); bm.setAttribute('aria-expanded', false); } });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() == 'k') { e.preventDefault(); $('#buscar-global').focus(); } });
+window.S = S; window.pintar = pintar; window.SEC = SEC;
+pintar();
+}
+</script>
+</body>
+</html>
