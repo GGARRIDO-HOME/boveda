@@ -369,6 +369,11 @@ Decidido al revisar el prototipo; corrige lo anterior donde choque.
   Claves SSH va por la máquina en la que se entra (como los nodos de Infraestructura), sin tabla debajo. El mapa
   es: dónde está la privada → clave → dónde entra y como quién. Pulsar una clave abre su detalle (desautorizar,
   guardarla en la bóveda, rotar).
+- **Mapas en las fichas, no en las listas de Servicios y Secretos.** La ficha del servicio lleva el mapa inverso
+  al del secreto: máquina → servicio → secretos que recibe, con el color de cada uno; cada caja abre su ficha. Las
+  listas de Servicios (tarjetas) y Secretos (tabla) no tienen mapa global: el de servicios ya es el del Resumen, y
+  uno de secretos × servicios sería una maraña de cruces (los secretos compartidos, como `smtp_password`, unen
+  medio mapa).
 - **Repositorio**: un solo cuadro «Copia remota» (dirección, con qué entra, última subida, datos aceptados, copia
   local). «Cambiar» convierte la dirección en un campo en el sitio; la clave de despliegue y la huella del servidor
   se confirman dentro del mismo cuadro, no en una hoja, porque hay que ir al proveedor y volver.

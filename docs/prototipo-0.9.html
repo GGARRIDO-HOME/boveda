@@ -1089,10 +1089,14 @@ V.servicio = s => {
   const m = maq(d.k), opciones = SEC.map(x => `<option>${x.n}</option>`).join('');
   return `<nav class="migas"><ol><li><a href="#servicios">Servicios</a></li><li><span aria-current="page">${s}</span></li></ol></nav>
   <h1>${s}</h1><p class="suave">En <a href="#maquina-${d.k}">${tm(m)}</a> · última simulación: ${et(m.est)}</p>
-  ${nota('Se simplifica', '«Cómo se entrega» y «Datos del servicio» eran lo mismo dos veces: ahora un bloque y «Editar». Las tablas quedan a la vista; añadir, mover y retirar abren su hoja.')}
+  ${nota('Se simplifica', '«Cómo se entrega» y «Datos del servicio» eran lo mismo dos veces: ahora un bloque y «Editar». Lleva el mapa inverso al del secreto: máquina → servicio → secretos, con su color; pulsa uno para abrirlo. Las tablas quedan a la vista; añadir, mover y retirar abren su hoja.')}
   <p><button onclick="simular('${d.k}')">Simular cambios en ${tm(m)}</button></p>
   <section class="caja"><div class="cabeza" style="margin:0"><h2 style="margin:0">Cómo se entrega</h2><button class="secundario" onclick="editarServicio('${s}')">Editar</button></div>
     <dl><dt>Fichero</dt><dd><code>${d.env}</code></dd><dt>Reinicio</dt><dd>${d.reinicio == 'compose' ? 'docker compose de la carpeta del .env' : 'un servicio de systemd'}</dd><dt>Prueba funcional</dt><dd class="suave">ninguna</dd><dt>Mundo</dt><dd>producción</dd></dl></section>
+  <h2>Qué secretos recibe</h2>${(() => { const xs = [...new Set([...d.vars.filter(v => v[1]).map(v => v[1]), ...d.otros.map(o => o.s)])];
+    const cols = [[{ key: 'm', t: tm(m), sub: m.nombre || m.host || '', est: nvMaq(m), href: '#maquina-' + d.k }], [{ key: 's', t: s, sub: d.env, est: nvSvc(s), href: '#servicio-' + s }],
+      xs.map(x => { const z = sec(x) || { n: x, falta: 1 }; return { key: 'x:' + x, t: x, sub: d.vars.filter(v => v[1] == x).map(v => v[0]).join(', ') || 'otro formato', est: z.falta ? 'grave' : nvSec(z), href: '#secreto-' + idh(x) }; })];
+    return xs.length ? `<section class="caja">${grafo3(cols, [['m', 's'], ...xs.map(x => ['s', 'x:' + x])], 'Qué secretos recibe ' + s, ['Máquina', 'Servicio', 'Secretos'])}</section>` : '<p class="suave">No recibe secretos.</p>'; })()}
   <h2>Variables</h2><div class="tabla"><table><tr><th>Variable</th><th>Asignada a</th><th>Cambiar</th></tr>
   ${d.vars.map(([v, x]) => `<tr><td><code>${v}</code></td><td>${x ? `<a href="#secreto-${idh(x)}">${x}</a>` : '<span class="suave">configuración</span>'}</td>
     <td><span class="acciones"><select aria-label="secreto para ${v}"><option ${x ? '' : 'selected'} disabled>— elige un secreto —</option>${x ? opciones.replace(`<option>${x}</option>`, `<option selected>${x}</option>`) : opciones}</select><button class="secundario" onclick="planSimple('Asignar a ${v}',['La variable <code>${v}</code> de ${s} pasa a recibir el secreto elegido.','Se entrega en ${tm(m)} y se recrea ${s}.'],'asignar un secreto a ${v} de ${s}')">Asignar</button></span></td></tr>`).join('')}
@@ -1156,7 +1160,7 @@ function grafo3(cols, aristas, titulo, pies) {
   const RH = 62, BH = 48, W = 232, X = [12, 322, 632], filas = Math.max(...cols.map(c => c.length)), pos = {};
   cols.forEach((c, i) => c.forEach((n, j) => pos[n.key] = [X[i], 14 + (j + (filas - c.length) / 2) * RH + BH / 2]));
   const cables = aristas.map(([a, b]) => { const [x1, y1] = pos[a], [x2, y2] = pos[b]; return `<path d="M${x1 + W} ${y1} C ${x1 + W + 40} ${y1} ${x2 - 40} ${y2} ${x2} ${y2}"/>`; }).join('');
-  const cajas = cols.flat().map(n => { const [x, y] = pos[n.key]; return `<a href="#" data-sel="${n.key}" aria-label="${n.t}"><g class="caja-mapa est-${n.est}${S.sel == n.key ? ' sel' : ''}"><rect x="${x}" y="${y - BH / 2}" width="${W}" height="${BH}" rx="10"/>
+  const cajas = cols.flat().map(n => { const [x, y] = pos[n.key]; return `<a href="${n.href || '#'}"${n.href ? '' : ` data-sel="${n.key}"`} aria-label="${n.t}"><g class="caja-mapa est-${n.est}${S.sel == n.key ? ' sel' : ''}"><rect x="${x}" y="${y - BH / 2}" width="${W}" height="${BH}" rx="10"/>
     <circle class="punto" cx="${x + 15}" cy="${y}" r="5"/><text x="${x + 28}" y="${y - 3}" class="t">${n.t.length > 19 ? n.t.slice(0, 18) + '…' : n.t}</text><text x="${x + 28}" y="${y + 14}" class="s">${n.sub.length > 26 ? n.sub.slice(0, 25) + '…' : n.sub}</text></g></a>`; }).join('');
   const svg = `<figure class="mapa mapa-infra"><div class="mapa-lienzo"><svg viewBox="0 0 880 ${filas * RH + 22}" role="img" aria-label="${titulo}"><g class="cables">${cables}</g>${cajas}</svg></div>
     <figcaption class="mapa-pie">${pies.map(p => `<span>${p}</span>`).join('')}</figcaption></figure>`;
