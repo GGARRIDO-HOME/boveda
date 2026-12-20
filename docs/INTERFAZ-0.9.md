@@ -397,9 +397,15 @@ Decidido al revisar el prototipo; corrige lo anterior donde choque.
   `/diagnostico` redirige.
 - **Cerrojo en la cabecera**: un candado que solo sale mientras alguien lo tiene; al pulsarlo dice quién, qué hace
   y desde cuándo. Mientras está cogido, o hay una operación a medias, «Aplicar» se desactiva y dice por qué.
-- **Ficheros enteros pasan a Infraestructura**, en un grupo final «Sin conexión»: cada máquina de la que solo se
-  guarda copia de sus `.env` (`vault/sops/entornos-locales.sops.yaml`), en gris, con sus ficheros y «Revelar» en
-  cada uno. No tienen acciones de entrega: la bóveda no entra en ellas. `/entornos` lleva ahí.
+- **Ficheros enteros van a la máquina de la que salieron.** Son los `.env` de desarrollo de una máquina concreta
+  (hoy, los de la VM de desarrollo de un nodo), guardados enteros por si se pierde. En la ficha de esa máquina,
+  una sección «Ficheros guardados enteros» con «Revelar» en cada uno; en la lista de Infraestructura, la fila dice
+  cuántos tiene. No son servicios: no se entregan ni se rotan. `/entornos` lleva a esa máquina.
+  - **Cambio de datos:** hoy `vault/sops/entornos-locales.sops.yaml` guarda las rutas relativas al `$HOME`, sin
+    decir de qué máquina son. Necesita la máquina: una clave de primer nivel por máquina (`vm-NNN:` → rutas), y
+    migrar las actuales a la suya. Si los mismos ficheros se mudan de máquina, se mueven de clave.
+  - Con la máquina conocida, más adelante la nocturna puede avisar si el fichero de la máquina cambió y la copia
+    se quedó atrás (hoy `guardar` solo corre a mano).
 - **Configuración** queda en cuatro filas: Repositorio, Versiones, Avisos y Ayuda.
 - **Por estudiar:** avisar en el Resumen cuando un fichero entero repita las variables de un servicio gestionado
   («impórtalo en X y deja de guardar la copia»), comparando sin descifrar.
