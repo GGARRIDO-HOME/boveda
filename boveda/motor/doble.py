@@ -89,6 +89,7 @@ class MotorDoble(Motor):
         # 0.9.0 (A10): lo que contesta la comprobación nocturna; None: todo contesta y nada cambió
         self.respuesta_nocturna = None
         self.respuesta_quien_entra = {"lugares": {}}        # 0.9.1
+        self.firmados = []                                   # 0.9.2: lo que llegó con «--firmado»
 
     # ── utilidades ───────────────────────────────────────────────────────────
     def _anotar(self, metodo, *args):
@@ -629,18 +630,35 @@ class MotorDoble(Motor):
             return f
         return Resultado(0, json.dumps(self.respuesta_quien_entra))
 
-    def clave_entrada(self, accion):
+    def clave_entrada(self, accion, firmado=None):
         self._exigir_anclado()
-        if accion not in ("estado", "empezar", "seguir", "cancelar"):
+        if accion not in ("estado", "empezar", "seguir", "cancelar", "preparar"):
             raise ErrorMotor("acción de la clave de entrada no válida")
-        if accion != "estado":
+        if accion not in ("estado", "preparar"):
             self._exigir_escritor()
-        self._anotar("clave_entrada", accion)
+        self._anotar("clave_entrada", accion, *(["--firmado"] if firmado is not None else []))
         f = self._fallo("clave_entrada")
         if f:
             return f
+        if firmado is not None:
+            self.firmados.append(json.loads(firmado))
         sitios = [dict(s) for s in self.sitios_clave]
-        atasco = any(s.get("estado") == "error" for s in sitios)
+        if accion == "preparar":
+            # 0.9.2: un lote de verdad (armar_lote), con una orden por sitio que pide firma.
+            from ..conectores import operaciones as _op
+            lote = _op.armar_lote([(s["nombre"], "entrada", ["nodo", "anadir"], b"x\n") for s in sitios
+                                   if s.get("estado") == "firma"] or [("n", "entrada", ["nodo", "anadir"], b"x\n")],
+                                  int(__import__("time").time()))
+            import base64 as _b64
+            return Resultado(0, json.dumps({"fase": self.fase_clave, "lote": _b64.b64encode(lote).decode(),
+                                            "ordenes": [{"sitio": s["nombre"], "accion": "anadir",
+                                                         "clave": "SHA256:" + "B" * 43} for s in sitios]}))
+        if firmado is not None:
+            for s in sitios:
+                if s.get("estado") == "firma":
+                    s["estado"] = "hecho"
+            self.sitios_clave = sitios
+        atasco = any(s.get("estado") in ("error", "firma") for s in sitios)
         rc, texto = 0, ""
         if accion == "empezar":
             if self.fase_clave != "ninguna":
@@ -656,6 +674,8 @@ class MotorDoble(Motor):
             else:
                 self.fase_clave, texto = "ninguna", "rotada: la bóveda entra solo con la clave nueva"
         out = {"fase": self.fase_clave, "actual": "SHA256:" + "A" * 43, "sitios": sitios, "texto": texto or "sin rotación"}
+        if any(s.get("estado") == "firma" for s in sitios):
+            out["firma"] = True
         if self.fase_clave == "anadiendo":
             out["nueva"] = "SHA256:" + "B" * 43
         return Resultado(rc, json.dumps(out))

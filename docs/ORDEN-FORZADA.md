@@ -49,6 +49,7 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `dar_acceso` | CT, nombre del destino | sí: «tipo blob» | 0.7.4, solo en un nodo. «Darle acceso directo»: instala en el CT, con `pct exec`, el receptor de una máquina (`instalar_nodo.py --maquina`, desde la copia que el nodo tiene junto a su receptor) con las raíces de los CT de estos límites, el primer firmante del nodo y el `from=` de la línea de la bóveda en el nodo: nada que el nodo no permita ya. Devuelve `{receptor, clave_servidor}` (la ed25519 del CT). Una VM, un CT fuera de los límites o un nodo sin el instalador al lado, se niegan; si al CT le falta `python3`, `sshd`, `tar` o la clave de servidor, lo dice (3) |
 | `entrada` | `local`, `leer`, `anadir` o `dejar` | sí: «tipo blob» (vacío con `leer`) | 0.7.3, solo en modo máquina. Las claves con las que entra la bóveda: las líneas de `authorized_keys` de root con SU orden forzada. `anadir` suma otra clave con las MISMAS opciones (`command=`, `restrict`, `from=` de la que hay), nunca más de dos; `dejar` deja solo esa y quita las otras de la bóveda. No toca otras líneas ni sigue enlaces. Devuelve «tipo blob» de las que quedan. 0.9.0: en un nodo, `entrada nodo …`, con la misma regla; si `authorized_keys` de root es un enlace, solo se sigue a `/etc/pve/priv/authorized_keys` (literal). El registro guarda la huella SHA256 de la clave que entra o queda |
 | `claves_listar` | `nodo`, un CT o VM, o `local` | no | 0.9.1, nivel `lectura`. Por cada usuario de `/etc/passwd` con `~/.ssh` (sin enlaces): sus claves privadas, solo por la pública de al lado (`tipo blob`) o la huella de `ssh-keygen -lf`, nunca el contenido; y las líneas de su `authorized_keys` (tipo, blob, `from=`, si lleva `command=`, comentario). En un nodo, el `authorized_keys` de root solo se sigue si es el enlace a `/etc/pve/priv/authorized_keys`. La salida se valida línea a línea (`claves_listadas`) y otra vez en el cliente, que solo guarda huellas |
+| `firmada` | objetivo, índice | sí: el sobre `{lote, firma, contenido}` | 0.9.2. Otra operación del lote firmado por una passkey registrada en los límites (`passkeys`). Ver «Órdenes firmadas». Código 10 si la firma no vale, caducó, ya se usó o es para otra máquina |
 
 La clave de las cuatro operaciones de base de datos tiene que casar con `[A-Za-z0-9._~+-]{12,128}` y con la huella
 anunciada; nunca va en argv. En la configuración firmada, un CT o la `maquina` pueden llevar
@@ -83,6 +84,23 @@ Lo pone la persona desde la consola (`instalar_nodo.py --nivel OBJ=NIVEL`); sin 
 objetivo se rechaza (código 2) con la orden de consola que lo sube. La configuración firmada puede llevar también
 `"niveles"`, pero solo para **bajar** el de los límites: si pide más, `comprobar_limites` la rechaza. El inventario
 dice el nivel de cada guest y del propio nodo (o de `local`), y la bóveda avisa cuando cambia.
+
+## Órdenes firmadas (0.9.2)
+
+La consola registra en los límites la parte pública de una o varias passkeys (`instalar_nodo.py --passkey DATOS`,
+`--quitar-passkey ID`): `"passkeys": [{id, alg: -7, x, y | alg: -257, n, e, rp_id, origen, nombre}]`, como mucho 10.
+Lo que `necesita_firma` (cambiar la clave de entrada si hay passkeys; el catálogo de root en la 0.9.3) solo se acepta
+dentro de `firmada OBJETIVO ÍNDICE`; suelto, código 10.
+
+El sobre (stdin) es `{"lote": base64, "firma": {"id", "authenticatorData", "clientDataJSON", "signature"},
+"contenido": base64}`. El lote: `{"v": 1, "tipo": "boveda-lote", "emitido", "caduca", "nonce", "ordenes": [{"nodo",
+"op", "args", "contenido": sha256}]}`; la passkey firmó como reto `sha256(lote)`. El receptor comprueba, por este
+orden y sin librerías: que la passkey está registrada; `clientDataJSON` (`webauthn.get`, el reto, el origen, sin
+`crossOrigin`); `authenticatorData` (rpIdHash y los bits UP y UV); la firma ES256 (P-256, DER estricto) o RS256
+(PKCS#1 v1.5); las fechas (como mucho 600 s, sin caducar, sin venir del futuro); que la orden ÍNDICE es para este
+`nodo` y este objetivo y no es `firmada` ni `configurar`; que el contenido es el firmado; y que (nonce, ÍNDICE) no se
+usó (`/var/lib/boveda/firmas-usadas.json`, con cerrojo). Solo entonces hace la operación, con el nivel de siempre, y
+el registro guarda el nombre de la passkey. El inventario dice las passkeys registradas (id y nombre).
 
 ## Configuración del nodo
 

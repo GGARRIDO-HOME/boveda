@@ -37,6 +37,10 @@ Rotación (solo desde la consola del nodo; ninguna orden forzada llega aquí):
     `root` (el catálogo de root, cada operación firmada por la passkey). Cambia solo eso en los límites; la bóveda no
     puede subírselo (una configuración firmada que pida más se rechaza). Queda en syslog. Una instalación nueva
     conserva los niveles que hubiera.
+  - `--passkey DATOS` y `--quitar-passkey ID` (0.9.2, solas): las passkeys cuya firma acepta esta máquina (la parte
+    pública; DATOS es la orden que da la web, con su huella para comprobarla). Con alguna registrada, cambiar la clave
+    de entrada de la bóveda exige su firma; el catálogo de root (0.9.3), siempre. Si se pierden todas, se registra
+    otra desde aquí. Una instalación nueva las conserva.
 
 0.7.1, una máquina cualquiera (docs/DESTINOS.md). Lo lanza el programa de alta que se descarga con la línea de la
 página «Destinos» (boveda/destinos_alta.py), nunca a mano:
@@ -56,6 +60,7 @@ hay que ser root).
 """
 import argparse
 import base64
+import binascii
 import hashlib
 import ipaddress
 import json
@@ -452,6 +457,50 @@ def cambiar_niveles(raiz: str, pares: list, *, registrar=None) -> list:
     return cambios
 
 
+def cambiar_passkeys(raiz: str, anadir: list, quitar: list, *, registrar=None) -> list:
+    """0.9.2: `--passkey DATOS` (la orden que da la web en Configuración › Firma) y `--quitar-passkey ID`, solo desde la
+    consola: las passkeys cuya firma acepta esta máquina para lo que la necesita (orden_forzada.necesita_firma). DATOS
+    es el JSON de su parte pública en base64url. -> [«añadida NOMBRE HUELLA» | «quitada NOMBRE»]."""
+    ruta_lim = os.path.join(raiz, "etc/boveda", of.LIMITES_NOMBRE)
+    if not os.path.exists(ruta_lim):
+        raise ErrorInstalacion("aún no hay límites aquí: instala antes el receptor (la orden de «Nodos» o «Destinos»)")
+    lim = _leer_json(ruta_lim, "los límites")
+    try:
+        of.validar_limites(lim)
+    except of.ConfiguracionNoValida as e:
+        raise ErrorInstalacion(f"los límites instalados no son válidos: {e}")
+    pks = list(lim.get("passkeys") or [])
+    cambios = []
+    for q in quitar:
+        if not any(pk["id"] == q for pk in pks):
+            raise ErrorInstalacion(f"--quitar-passkey: esta máquina no tiene la passkey {q[:16]}…")
+        cambios += [f"quitada «{pk['nombre']}»" for pk in pks if pk["id"] == q]
+        pks = [pk for pk in pks if pk["id"] != q]
+    for dato in anadir:
+        try:
+            pk = json.loads(of._de_b64u(dato).decode("utf-8"))
+            of.validar_passkeys([pk])
+        except (ValueError, UnicodeDecodeError, of.ConfiguracionNoValida, binascii.Error):
+            raise ErrorInstalacion("--passkey: eso no es la orden que da la web (cópiala entera)")
+        if any(x["id"] == pk["id"] for x in pks):
+            continue
+        pks.append(pk)
+        cambios.append(f"añadida «{pk['nombre']}» {of.huella_passkey(pk)}")
+    if not cambios:
+        return []
+    nuevo = {k: v for k, v in lim.items() if k != "passkeys"}
+    if pks:
+        nuevo["passkeys"] = pks
+    try:
+        of.validar_limites(nuevo)
+    except of.ConfiguracionNoValida as e:
+        raise ErrorInstalacion(str(e))
+    _Cambios().escribir(ruta_lim, (json.dumps(nuevo, indent=2, sort_keys=True) + "\n").encode(), 0o644)
+    if registrar is not None:
+        registrar(f"passkeys de la bóveda cambiadas por {_quien()}: {'; '.join(cambios)}")
+    return cambios
+
+
 def _ssh_usuarios(previos: dict, nuevos) -> dict:
     """0.7.3: los usuarios cuyo authorized_keys puede tocar la bóveda (solo sus líneas `boveda:*`). Como las raíces,
     solo se amplían desde aquí; sin ninguno, la clave no aparece en los límites."""
@@ -503,6 +552,7 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
             "raices_nodo": sorted(set(previos.get("raices_nodo", [])) | set(raices_nodo)),
             **_ssh_usuarios(previos, ssh_usuarios),
             **({"niveles": previos["niveles"]} if previos.get("niveles") else {}),     # 0.9.1: se conservan
+            **({"passkeys": previos["passkeys"]} if previos.get("passkeys") else {}),  # 0.9.2: también
         })
     except of.ConfiguracionNoValida as e:
         raise ErrorInstalacion(str(e))
@@ -575,6 +625,8 @@ def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre
                                       "raices": sorted(set((lim_actual or {}).get("raices", [])) | set(raices)),
                                       **_ssh_usuarios(lim_actual or {}, ssh_usuarios),
                                       **({"niveles": lim_actual["niveles"]} if (lim_actual or {}).get("niveles")
+                                         else {}),
+                                      **({"passkeys": lim_actual["passkeys"]} if (lim_actual or {}).get("passkeys")
                                          else {})})
     except of.ConfiguracionNoValida as e:
         raise ErrorInstalacion(str(e))
@@ -662,8 +714,28 @@ def main(argv=None) -> int:
     ap.add_argument("--nivel", action="append", default=[], metavar="OBJ=NIVEL",
                     help="0.9.1: el nivel de la bóveda en un objetivo (nodo, local o un CT): lectura, secretos o root. "
                          "Va solo, sin las opciones de instalar")
+    ap.add_argument("--passkey", action="append", default=[], metavar="DATOS",
+                    help="0.9.2: registra una passkey (la orden de la web, Configuración › Firma). Va sola")
+    ap.add_argument("--quitar-passkey", action="append", default=[], metavar="ID",
+                    help="0.9.2: deja de aceptar la firma de esa passkey. Va sola")
     ap.add_argument("--raiz", default="/", help="prefijo de las rutas: solo para pruebas (sin él, root)")
     a = ap.parse_args(argv)
+    if a.passkey or a.quitar_passkey:
+        otras = (a.nodo, a.clave_pub, a.firmante_pub, a.ip_boveda, a.ct, a.raices, a.raices_nodo, a.reemplazar_firmante,
+                 a.anadir_firmante, a.retirar_clave_ssh, a.maquina, a.ssh_usuario, a.nivel)
+        if any(otras) or a.libre or a.excluir:
+            print("instalar_nodo: --passkey y --quitar-passkey van solas", file=sys.stderr)
+            return 2
+        if a.raiz == "/" and os.geteuid() != 0:
+            print("instalar_nodo: hay que ser root", file=sys.stderr)
+            return 2
+        try:
+            cambios = cambiar_passkeys(a.raiz, a.passkey, a.quitar_passkey, registrar=_registrar_syslog)
+        except ErrorInstalacion as e:
+            print(f"instalar_nodo: {e}", file=sys.stderr)
+            return 2
+        print("instalar_nodo: " + ("passkeys: " + "; ".join(cambios) if cambios else "las passkeys ya estaban así"))
+        return 0
     if a.nivel:
         otras = (a.nodo, a.clave_pub, a.firmante_pub, a.ip_boveda, a.ct, a.raices, a.raices_nodo, a.reemplazar_firmante,
                  a.anadir_firmante, a.retirar_clave_ssh, a.maquina, a.ssh_usuario)

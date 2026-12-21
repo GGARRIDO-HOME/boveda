@@ -22,6 +22,7 @@ El lado de configuración (qué puede tocar la orden en cada nodo) sigue aquí a
 """
 from __future__ import annotations
 
+import base64
 import dataclasses
 import hashlib
 import json
@@ -56,6 +57,10 @@ class OrdenRechazada(ErrorOrden):
 
 class NoExiste(ErrorOrden):
     pass
+
+
+class NecesitaFirma(OrdenRechazada):
+    """0.9.2: la máquina tiene passkeys registradas y la operación necesita la firma de una (código 10)."""
 
 
 class FalloComando(ErrorOrden):
@@ -99,6 +104,7 @@ MAPA_CODIGOS = {
     of.CAMBIO: CambioConcurrente,
     of.CONFIG_MALA: ConfiguracionNoValida,
     of.OCUPADO: CerrojoOcupado,
+    of.FIRMA: NecesitaFirma,
 }
 
 
@@ -398,7 +404,7 @@ class Operaciones:
         su authorized_keys. Nivel `lectura`. -> {"privadas": [...], "autorizadas": [...]}, cada una con su «huella»."""
         return claves_listar_valido(self._correr(lugar, "claves_listar", [], None, TOPE_SALIDA_TEXTO * 4))
 
-    def entrada(self, lugar: Lugar, accion: str, linea: str | None = None) -> list:
+    def entrada(self, lugar: Lugar, accion: str, linea: str | None = None, firmado=None) -> list:
         """0.7.3: las claves con las que la bóveda entra en una máquina («tipo blob», sin comentario). `anadir` suma
         `linea` con las mismas restricciones que la que hay; `dejar` deja solo `linea`. -> las que quedan."""
         _validar("accion_entrada", accion)
@@ -408,8 +414,23 @@ class Operaciones:
             if not of.linea_autorizable(crudo):
                 raise OrdenRechazada("eso no es una clave pública «tipo blob»")
             crudo += b"\n"
-        salida = self._correr(lugar, "entrada", [accion], crudo, TOPE_SALIDA_TEXTO)
+        if firmado is not None:
+            # 0.9.2: dentro de una orden firmada por la passkey: (lote, firma, índice de esta orden en el lote).
+            salida = self.firmada(lugar, firmado, crudo)
+        else:
+            salida = self._correr(lugar, "entrada", [accion], crudo, TOPE_SALIDA_TEXTO)
         return claves_de_entrada_ok(salida, accion, crudo.strip().decode())
+
+    def firmada(self, lugar: Lugar, firmado, contenido: bytes | None) -> bytes:
+        """0.9.2: manda una orden del lote firmado (`firmado` = (lote en bytes, firma WebAuthn, índice)) con su
+        contenido. La máquina comprueba la firma; aquí solo se arma el sobre."""
+        lote, firma, indice = firmado
+        if not isinstance(lote, bytes) or not isinstance(firma, dict) or not isinstance(indice, int) \
+                or not 0 <= indice < of.MAX_ORDENES_LOTE:
+            raise OrdenRechazada("orden firmada mal armada")
+        sobre = json.dumps({"lote": base64.b64encode(lote).decode(), "firma": firma,
+                            "contenido": base64.b64encode(contenido or b"").decode()}).encode()
+        return self._correr(lugar, "firmada", [str(indice)], sobre, TOPE_SALIDA_TEXTO)
 
     def dar_acceso(self, lugar: Lugar, nombre: str, linea: str) -> dict:
         """0.7.4: «Darle acceso directo»: el nodo instala en su CT `lugar.objetivo` el receptor de una máquina llamada
@@ -810,6 +831,19 @@ def vivo_valido(salida: bytes, pedidas: set) -> dict:
     return {"contenedores": contenedores,
             "unidades": epochs(d["unidades"], lambda u: isinstance(u, str) and bool(of.UNIDAD.fullmatch(u))),
             "ficheros": epochs(d["ficheros"], lambda f: isinstance(f, str) and of.ruta_ok(f))}
+
+
+def armar_lote(ordenes: list, ahora: int, vida: int = 300) -> bytes:
+    """0.9.2: el lote que firma la passkey: [(nodo, op, args, contenido en bytes)] -> JSON canónico (lo que se firma
+    es sha256 de estos bytes, tal cual). Cada orden se manda después con `firmada OBJETIVO ÍNDICE`."""
+    import secrets
+    if not ordenes or len(ordenes) > of.MAX_ORDENES_LOTE or not 0 < vida <= of.MAX_VIDA_LOTE:
+        raise OrdenRechazada("lote vacío, demasiado grande o con una vida que no vale")
+    lote = {"v": 1, "tipo": "boveda-lote", "emitido": int(ahora), "caduca": int(ahora) + vida,
+            "nonce": secrets.token_hex(16),
+            "ordenes": [{"nodo": n, "op": o, "args": list(a), "contenido": hashlib.sha256(c or b"").hexdigest()}
+                        for n, o, a, c in ordenes]}
+    return json.dumps(lote, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
 def huella_de_blob(blob: str) -> str:

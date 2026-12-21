@@ -478,6 +478,12 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
 - «Quién entra dónde» en Claves SSH (`boveda/quien_entra.py`, `boveda.motor.quien_entra`, operación `claves_listar`),
   y «Claves SSH de esta máquina» en su ficha.
 
+## Hecho en la 0.9.2
+
+- Configuración › Firma (`boveda/firma_web.py`, `boveda/passkeys_firma.py`, `templates/firma.html`,
+  `static/firma.js`): alta y baja de passkeys de firma y la orden de consola de cada una.
+- `/firmar`: la página que firma un lote pendiente de la sesión; la clave de entrada la usa cuando un sitio pide firma.
+
 ## Siguiente paso
 
-La 0.9.2: passkeys registradas en la máquina y la orden firmada por la passkey (docs/DISENO-0.9.md §2).
+La 0.9.3: el catálogo de root dentro de `firmada` (docs/DISENO-0.9.md §3).

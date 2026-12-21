@@ -18,13 +18,21 @@ que un corte a medias se retoma con `seguir`:
 entra en los nodos»). Un nodo con un receptor anterior la rechaza: entonces sigue el camino de antes, desde su consola
 (la orden de «Nodos» otra vez, con la nueva ya como la de entrar, y `--retirar-clave-ssh` para la vieja).
 
+0.9.2: un nodo o un destino con passkeys registradas pide la firma de una para cambiar su clave de entrada (código 10,
+`op.NecesitaFirma`). Ese sitio queda «firma». `preparar` da el lote que firma la passkey en la web (en cada sitio,
+añadir la nueva, dejar la nueva y, para cancelar, dejar la de ahora: un solo toque para toda la rotación), y
+`seguir --firmado` o `cancelar --firmado` reciben por stdin {"lote": base64, "firma": {…}} y mandan dentro de
+`firmada` lo que un sitio rechace por falta de firma.
+
 `cancelar` (solo añadiendo) quita la nueva de donde llegó y la borra. Salida: JSON con la fase, las huellas (nunca
 las claves privadas) y cómo está cada sitio. Códigos: 0 bien · 1 algo no se pudo (sale en `sitios`) · 2 petición
 no válida.
 """
 from __future__ import annotations
 
+import base64
 import dataclasses
+import hashlib
 import json
 import os
 import pathlib
@@ -38,7 +46,8 @@ from . import cerrojo as _cerrojo
 from . import datos as _datos
 
 SUFIJO_NUEVA = ".nueva"
-ACCIONES = ("estado", "empezar", "seguir", "cancelar")
+ACCIONES = ("estado", "empezar", "seguir", "cancelar", "preparar")
+FIRMA = "firma"
 
 
 class ErrorClave(Exception):
@@ -115,11 +124,33 @@ def _solo_la_de_ahora(c) -> None:
             tabla[n] = dataclasses.replace(cx, con_vieja=False)
 
 
+# 0.9.2: el lote firmado de esta pasada, si lo hay: (lote en bytes, firma, [(nodo, accion, contenido)]).
+_firmado: list = []
+
+
+def _entrada(c, s: dict, accion: str, linea: str):
+    """`entrada` en el sitio; si pide firma y hay lote firmado con esa orden, otra vez dentro de `firmada`."""
+    lugar = _lugar(c, s)
+    try:
+        return c.entrada(lugar, accion, linea)
+    except op.NecesitaFirma:
+        if not _firmado:
+            raise
+        lote, firma, ordenes = _firmado[0]
+        h = hashlib.sha256((" ".join(linea.split()[:2]) + "\n").encode()).hexdigest()
+        for i, o in enumerate(ordenes):
+            if o == (s["nombre"], accion, h):
+                return c.entrada(lugar, accion, linea, firmado=(lote, firma, i))
+        raise
+
+
 def _intentar(sitio: dict, hacer) -> bool:
     try:
         hacer()
         sitio["estado"] = "hecho"
         return True
+    except op.NecesitaFirma as e:
+        sitio.update(estado=FIRMA, motivo=f"tiene passkeys registradas: hace falta la firma de una ({e})")
     except op.ErrorConexion as e:
         sitio.update(estado="error", motivo=f"no contesta: {e}")
     except op.OrdenRechazada as e:
@@ -150,7 +181,7 @@ def _en_nodo(c, s: dict, accion: str, linea: str) -> bool | None:
 
     def hacer():
         try:
-            c.entrada(_lugar(c, s), accion, linea)
+            _entrada(c, s, accion, linea)
         except op.OrdenRechazada as e:
             if RECHAZO_DE_ANTES not in str(e):
                 raise
@@ -169,7 +200,7 @@ def _anadir(c, nueva: str, sitios: list) -> bool:
                 continue
             todo = hecho and todo
             continue
-        todo = _intentar(s, lambda s=s: c.entrada(c.lugar(s["nombre"]), "anadir", nueva)) and todo
+        todo = _intentar(s, lambda s=s: _entrada(c, s, "anadir", nueva)) and todo
     return todo
 
 
@@ -192,15 +223,50 @@ def _retirar(c, nueva: str, sitios: list) -> bool:
             else:
                 s.update(estado=A_MANO, motivo="entra con la nueva; quita la vieja desde su Shell (abajo)")
             continue
-        todo = _intentar(s, lambda s=s: c.entrada(c.lugar(s["nombre"]), "dejar", nueva)) and todo
+        todo = _intentar(s, lambda s=s: _entrada(c, s, "dejar", nueva)) and todo
     return todo
 
 
-def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ssh-keygen") -> tuple[int, dict]:
+def _lote(sitios: list, f: str, r: dict, ahora: int) -> tuple:
+    """-> (lote en bytes, [(nodo, accion, contenido)]) para los sitios con receptor (no los libres)."""
+    if f == "anadiendo":
+        nueva, actual = publica(r["nueva"]), publica(r["actual"])
+        pasos = [("anadir", nueva), ("dejar", nueva), ("dejar", actual)]
+    elif f == "retirando":
+        pasos = [("dejar", publica(r["actual"]))]
+    else:
+        raise ErrorClave("no hay ninguna rotación a medias que firmar")
+    ordenes = []
+    for s in sitios:
+        if s["clase"] == "libre":
+            continue
+        objetivo = "nodo" if s["clase"] == "nodo" else op.of.OBJETIVO_LOCAL
+        for accion, linea in pasos:
+            ordenes.append((s["nombre"], accion, objetivo, (linea + "\n").encode()))
+    if not ordenes:
+        raise ErrorClave("no hay nodos ni destinos con receptor a los que firmar nada")
+    lote = op.armar_lote([(n, "entrada", [obj, a], cr) for n, a, obj, cr in ordenes], ahora)
+    return lote, [(n, a, cr) for n, a, _obj, cr in ordenes]
+
+
+def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ssh-keygen",
+             firmado: dict | None = None, ahora=None) -> tuple[int, dict]:
     if accion not in ACCIONES:
         raise ErrorClave("acción no válida")
     r = rutas(estado)
     f = fase(estado)
+    _firmado.clear()
+    if firmado is not None:
+        try:
+            lote = base64.b64decode(firmado["lote"], validate=True)
+            # Cada orden: (sitio, acción, sha256 del contenido). La firma la comprueba cada máquina, no el motor.
+            ordenes = [(o["nodo"], o["args"][1], o["contenido"]) for o in json.loads(lote)["ordenes"]]
+            firma = firmado["firma"]
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            raise ErrorClave("el lote firmado no tiene la forma esperada") from None
+        if not isinstance(firma, dict):
+            raise ErrorClave("la firma no tiene la forma esperada")
+        _firmado.append((lote, firma, ordenes))
 
     def nuevo_conector():
         if conector is not None:
@@ -222,8 +288,19 @@ def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ss
             out["vieja"] = huella(publica(r["vieja"]))
         if retirar:
             out["retirar_en_nodos"] = retirar
+        if any(s.get("estado") == FIRMA for s in sitios):
+            out["firma"] = True
         return rc, out
 
+    if accion == "preparar":
+        c = nuevo_conector()
+        sitios = [{"nombre": n, "clase": k} for n, k in _sitios(c)]
+        import time
+        lote, ordenes = _lote(sitios, f, r, int(time.time() if ahora is None else ahora))
+        rc, out = informe(0, [], "firma este lote con tu passkey")
+        out["lote"] = base64.b64encode(lote).decode()
+        out["ordenes"] = [{"sitio": n, "accion": a, "clave": huella(cr.decode().strip())} for n, a, cr in ordenes]
+        return rc, out
     if accion == "estado":
         return informe(0, [], {"ninguna": "sin rotación", "anadiendo": "añadiendo la clave nueva",
                                "retirando": "retirando la clave vieja"}[f])
@@ -247,7 +324,7 @@ def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ss
                     continue
                 todo = hecho and todo
                 continue
-            todo = _intentar(s, lambda s=s: c.entrada(c.lugar(s["nombre"]), "dejar", actual)) and todo
+            todo = _intentar(s, lambda s=s: _entrada(c, s, "dejar", actual)) and todo
         if not todo:
             return informe(1, sitios, "no se pudo quitar la nueva de todos: vuelve a cancelar cuando contesten")
         for x in (r["nueva"], _pub(r["nueva"])):
@@ -280,20 +357,30 @@ def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ss
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    firmado = None
+    if args[1:] == ["--firmado"] and args[0] in ("seguir", "cancelar"):
+        try:
+            firmado = json.loads(sys.stdin.buffer.read(1 << 20))
+        except ValueError:
+            firmado = "mal"
+        args = args[:1]
+        if not isinstance(firmado, dict):
+            print(json.dumps({"error": "el lote firmado no es JSON"}, ensure_ascii=False))
+            return 2
     if len(args) != 1 or args[0] not in ACCIONES:
-        print("uso: python -m boveda.motor.clave_entrada " + "|".join(ACCIONES))
+        print("uso: python -m boveda.motor.clave_entrada " + "|".join(ACCIONES) + " (seguir y cancelar: [--firmado])")
         return 2
     f = os.environ.get(elegir.VARIABLE, "").strip()
     if not f:
         print(json.dumps({"error": "el motor no sabe dónde está el estado de la bóveda"}, ensure_ascii=False))
         return 1
     try:
-        if args[0] == "estado":
+        if args[0] in ("estado", "preparar"):
             rc, out = ejecutar(args[0], pathlib.Path(f).parent)
         else:
             # Lo que cambia la clave no corre a la vez que otra escritura: al promover, un instante no hay clave.
             with _cerrojo.escritor("rotación de la clave de entrada"):
-                rc, out = ejecutar(args[0], pathlib.Path(f).parent)
+                rc, out = ejecutar(args[0], pathlib.Path(f).parent, firmado=firmado)
     except _cerrojo.Ocupado as e:
         print(json.dumps({"error": str(e)}, ensure_ascii=False))
         return 1

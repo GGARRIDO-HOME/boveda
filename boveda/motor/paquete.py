@@ -959,16 +959,20 @@ class MotorPaquete(Motor):
         """0.9.1: las claves SSH (privadas por su huella, authorized_keys) de cada máquina (motor/quien_entra.py)."""
         return self._correr(self._mod(M_QUIEN_ENTRA), tiempo=900)
 
-    def clave_entrada(self, accion: str) -> Resultado:
-        """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta."""
-        if accion not in ("estado", "empezar", "seguir", "cancelar"):
+    def clave_entrada(self, accion: str, firmado: bytes | None = None) -> Resultado:
+        """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta.
+        0.9.2: `preparar` da el lote para la passkey; `firmado` (JSON {lote, firma}) va por stdin a seguir o cancelar."""
+        if accion not in ("estado", "empezar", "seguir", "cancelar", "preparar"):
             raise ErrorMotor("acción de la clave de entrada no válida")
-        args = self._mod(M_CLAVE_ENTRADA, accion)
-        if accion == "estado":
-            return self._correr(args, tiempo=60)
+        if firmado is not None and (accion not in ("seguir", "cancelar") or not isinstance(firmado, bytes)
+                                    or len(firmado) > 1 << 20):
+            raise ErrorMotor("lote firmado no válido")
+        args = self._mod(M_CLAVE_ENTRADA, accion, *(["--firmado"] if firmado is not None else []))
+        if accion in ("estado", "preparar"):
+            return self._correr(args, tiempo=120)
         self._exigir_escritor()
         with self._sin_cerrojo():
-            return self._correr(args, tiempo=900)
+            return self._correr(args, entrada=firmado, tiempo=900)
 
     def entregar_destino(self, nombre: str, indice: int, clave: str) -> Resultado:
         self._exigir_escritor()

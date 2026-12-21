@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Firma{% endblock %}
+{% block contenido %}
+{# 0.9.2: las passkeys de firma (boveda/passkeys_firma.py). No sirven para entrar: firman lotes que comprueba cada
+   máquina con la parte pública que le registró su consola. #}
+<h1 id="firma">Firma</h1>
+<p class="suave">Lo que una máquina reserva a tu firma (cambiar la clave con la que entra la bóveda y, desde la 0.9.3, las operaciones de root) solo se hace si lo firmas con una de estas passkeys, y quien comprueba la firma es la propia máquina. Quien tomara la bóveda no podría hacerlo: le faltaría tu passkey.</p>
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+{% if quitada %}<div class="aviso" role="status" id="quitada">Quitada de la bóveda. Cada máquina la sigue aceptando hasta que la quites de su consola:
+  <pre class="orden">{{ quitada.quitar }}</pre></div>{% endif %}
+
+{% if not rp %}
+<div class="aviso ojo" id="sin-url">Las passkeys necesitan que la bóveda tenga su dirección https (<code>BOVEDA_URL</code>): WebAuthn no funciona sin ella.</div>
+{% else %}
+<section class="caja" id="alta-firma" data-firma-registro data-csrf="{{ csrf }}" data-opciones="{{ url_for('firma_web.opciones_registro') }}" data-enviar="{{ url_for('firma_web.registrar') }}">
+  <h2>Añadir una passkey de firma</h2>
+  <label for="firma-nombre">Nombre (para reconocerla)</label>
+  <input id="firma-nombre" type="text" maxlength="40" pattern="[A-Za-z0-9 ._-]{1,40}" placeholder="p. ej. llave USB">
+  <button type="button" data-firma="registrar">Añadir passkey de firma</button>
+  <p class="suave" data-firma-mensaje role="status"></p>
+</section>
+{% endif %}
+
+<section class="caja" id="passkeys-firma">
+  <h2>Passkeys de firma</h2>
+  {% if not pks %}<p class="vacio">Ninguna todavía. Sin passkey registrada en una máquina, esa máquina funciona como antes.</p>{% endif %}
+  {% for p in pks %}
+  <div class="caja" id="firma-{{ p.id[:16] }}">
+    <h3>{{ p.nombre }} <small class="suave">{{ "ES256" if p.alg == -7 else "RS256" }} · {{ p.rp_id }}</small></h3>
+    <p class="suave">Huella <code>{{ p.huella }}</code>{% if p.creada %} · desde {{ p.creada[:10] }}{% endif %}</p>
+    <p>Para que una máquina acepte su firma, pega esto en su consola como root (en un nodo de Proxmox, en el nodo). Comprueba que la huella que escribe es esta:</p>
+    <pre class="orden">{{ p.orden }}</pre>
+    <form method="post" action="{{ url_for('firma_web.quitar') }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ p.id }}">
+      <button type="submit" class="secundario" data-confirmar="¿Quitar «{{ p.nombre }}» de la bóveda?">Quitar</button></form>
+  </div>
+  {% endfor %}
+  <p class="suave">Si las pierdes todas, la consola de cada máquina registra otra (y quita las viejas con <code>--quitar-passkey</code>). Registra al menos dos.</p>
+</section>
+<script src="{{ url_for('static', filename='firma.js') }}" defer></script>
+{% endblock %}

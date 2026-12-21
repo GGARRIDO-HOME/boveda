@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.9.2
+Seguridad: sí
+
+Cambia lo que la bóveda puede pedir a un nodo o una máquina: tras actualizar, pega una vez más la orden de «Conectar
+un nodo» en cada nodo (y la de alta en cada destino). Sin passkeys registradas en una máquina, todo sigue igual.
+
+- **Passkeys de firma** (Configuración › Firma): una passkey (ES256 o RS256) que no sirve para entrar, sino para
+  firmar lo que cada máquina reserva a tu firma. La bóveda guarda solo su parte pública y da la orden de consola que
+  la registra en un nodo o una máquina (`instalar_nodo.py --passkey …`, con su huella para comprobarla allí;
+  `--quitar-passkey ID` la quita). Necesitan `BOVEDA_URL` (https). Cada alta y baja sale por los avisos.
+- **Orden firmada, comprobada por la máquina** (`firmada OBJETIVO ÍNDICE`): la web arma un lote de órdenes, lo
+  firmas con la passkey y cada máquina comprueba ella misma, sin librerías, la firma (ES256 o RS256), el origen, el
+  sitio, que la passkey comprobó a la persona, que el lote no ha caducado (cinco minutos), que la orden es para ella
+  y que no se usó antes. Queda en su registro con el nombre de la passkey. Quien tomara la bóveda no podría firmar:
+  le faltaría tu passkey.
+- **Con passkeys registradas, la clave de entrada pide firma.** Rotarla en un nodo o destino que tenga alguna exige
+  tu firma: la página lo dice y «Firmar con tu passkey» firma de una vez toda la rotación (añadir la nueva, dejarla
+  sola o, si cancelas, volver a la de antes). Una firma que no vale, aquí o en una máquina, sale por los avisos.
+
 ## 0.9.1
 Seguridad: sí
 

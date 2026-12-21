@@ -3,7 +3,7 @@
 {% block titulo %}Configuración{% endblock %}
 {% block contenido %}
 <h1>Configuración</h1>
-<p class="suave">Dónde guarda la bóveda su copia, su versión, los avisos y la ayuda.</p>
+<p class="suave">Dónde guarda la bóveda su copia, su versión, los avisos, la firma y la ayuda.</p>
 {% macro fila(endpoint, titulo, texto, ic, solo_abierta=false, ancla="") %}
 <li>{% if solo_abierta and not desbloqueada %}<span class="fila apagada">{{ icono(ic) }}<span class="crece"><strong>{{ titulo }}</strong><small>{{ texto }} · necesita la sesión desbloqueada</small></span></span>
 {% else %}<a href="{{ url_for(endpoint) }}{{ ancla }}">{{ icono(ic) }}<span class="crece"><strong>{{ titulo }}</strong><small>{{ texto }}</small></span>{{ icono("sigue") }}</a>{% endif %}</li>
@@ -15,6 +15,7 @@
   {{ fila("repositorio_web.pagina", "Repositorio", "Dónde se sube la copia cifrada y qué datos están aceptados", "nube", true) }}
   {{ fila("versiones_web.pagina", "Versiones", "Actualizar la bóveda o volver a una anterior, con su firma", "capas", true) }}
   {{ fila("avisos_web.pagina", "Avisos", "Correo, Telegram o webhook cuando algo se mueve, y la comprobación nocturna", "campana", true) }}
+  {{ fila("firma_web.pagina", "Firma", "Las passkeys que firman lo que cada máquina reserva a tu firma", "llave", true) }}
   {{ fila("ayuda", "Ayuda", "Qué es cada cosa, en palabras normales, y el informe técnico para pedir ayuda", "alerta") }}
 </ul></section>
 {% endblock %}

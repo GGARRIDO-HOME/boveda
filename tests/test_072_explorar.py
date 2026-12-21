@@ -103,7 +103,7 @@ def test_servicios_no_lleva_argumentos(maquina):
 
 
 def test_la_version_del_receptor_es_la_de_hoy():
-    assert of.VERSION_RECEPTOR == "0.9.1"      # 0.9.1: niveles y claves_listar; 0.9.0: entrada en un nodo (0.7.4: dar_acceso; 0.7.3: autorizar…)
+    assert of.VERSION_RECEPTOR == "0.9.2"      # 0.9.2: firmada; 0.9.1: niveles y claves_listar; 0.9.0: entrada en un nodo (0.7.4: dar_acceso; 0.7.3: autorizar…)
 
 
 # ── el transporte ───────────────────────────────────────────────────────────────────────────────────

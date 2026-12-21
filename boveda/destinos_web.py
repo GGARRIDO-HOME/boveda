@@ -410,7 +410,37 @@ def _pagina_clave(codigo: int = 200, **extra):
 @bp.get("/claves-ssh/entrada")
 @A.requiere_desbloqueo
 def clave_entrada_pagina():
+    if request.args.get("firmado"):
+        # 0.9.2: lo que contestó el motor al mandar el lote firmado (firma_web.firmar_enviar).
+        from . import firma_web as FW
+        datos = FW.resultados().pop(g.sesion.sid, None)
+        if datos:
+            return _pagina_clave(clave_resultado=datos)
     return _pagina_clave()
+
+
+@bp.post("/destinos/clave-entrada/firmar")
+@A.requiere_desbloqueo
+def clave_entrada_firmar():
+    """0.9.2: algún sitio tiene passkeys registradas. El motor arma el lote (añadir la nueva, dejarla sola y, para
+    cancelar, dejar la de ahora, en cada sitio) y se firma con la passkey: un solo toque para toda la rotación."""
+    import json
+    from . import firma_web as FW
+    para = request.form.get("para", "seguir")
+    if para not in ("seguir", "cancelar"):
+        return _pagina_clave(400, aviso="esa acción no existe")
+    r = A.motor().clave_entrada("preparar")
+    try:
+        datos = json.loads(r.texto)
+        lote = datos["lote"]
+    except (ValueError, KeyError, TypeError):
+        return _pagina_clave(502, aviso="el motor no pudo armar el lote: " + (r.texto or "")[-300:])
+    if not r.ok:
+        return _pagina_clave(502, aviso=str(datos.get("error") or "el motor no pudo armar el lote"))
+    resumen = [f"En {o.get('sitio')}: {'añadir' if o.get('accion') == 'anadir' else 'dejar sola'} la clave "
+               f"{o.get('clave')}" for o in datos.get("ordenes") or [] if isinstance(o, dict)]
+    return FW.pedir_firma(lote, f"clave_entrada:{para}", resumen,
+                          url_for("destinos_web.clave_entrada_pagina", firmado=1))
 
 
 @bp.post("/destinos/clave-entrada/<accion>")
@@ -429,5 +459,6 @@ def clave_entrada(accion):
     except ValueError:
         datos = {"error": "el motor no devolvió el estado de la rotación"}
     A.auditar("clave-entrada", paso=accion, resultado="ok" if r.ok else "fallo", fase=str(datos.get("fase", "?")))
+    datos["paso"] = accion
     return _pagina_clave(200 if r.ok else 502, clave_resultado=datos)
 

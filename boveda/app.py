@@ -104,6 +104,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     # La API de agentes y sus pantallas van en módulos aparte (paso 6): dependen de los
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
     from . import agentes_web, avisos_web, destinos_web, nodos_web, repositorio_web, versiones_web, vistas_web
+    from . import firma_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
         from .acceso_web import bp as bp_acceso
@@ -120,6 +121,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(vistas_web.bp)        # 0.8: Buscar, Claves SSH, Dependencias, Operaciones…
     app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
     app.register_blueprint(avisos_web.bp)        # 0.9.0: Configuración › Avisos
+    app.register_blueprint(firma_web.bp)         # 0.9.2: Configuración › Firma y la página que firma un lote
     return app
 
 

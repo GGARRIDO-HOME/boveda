@@ -24,6 +24,12 @@
   </tbody>
   </table></div>
   {% endif %}
+  {% if clave_resultado.firma %}
+  <div class="aviso ojo" id="falta-firma">Algún sitio tiene passkeys registradas: para cambiar su clave de entrada hace falta tu firma.
+    <form method="post" action="{{ url_for('destinos_web.clave_entrada_firmar') }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="para" value="{{ 'cancelar' if clave_resultado.paso == 'cancelar' else 'seguir' }}">
+      <button type="submit">Firmar con tu passkey</button></form></div>
+  {% endif %}
   {% if clave_resultado.retirar_en_nodos %}
   <p>En cada nodo de Proxmox, cuando ya entre con la nueva, quita la vieja desde su Shell:</p>
   <pre class="orden">{{ clave_resultado.retirar_en_nodos }}</pre>

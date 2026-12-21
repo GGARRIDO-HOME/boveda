@@ -124,12 +124,13 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.9.1"
+VERSION_RECEPTOR = "0.9.2"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
 
 OK, RECHAZO, NO_EXISTE, FALLO, DEMASIADA, COMPROBACION, CAMBIO, CONFIG_MALA, OCUPADO = 0, 2, 3, 4, 5, 6, 7, 8, 9
+FIRMA = 10                      # 0.9.2: la operación necesita la firma de una passkey registrada en esta máquina
 
 RAW_OK = re.compile(r"[A-Za-z0-9_./@+=:\- ]{1,4096}")
 RUTA = re.compile(r"/[A-Za-z0-9_./@+-]{1,255}")
@@ -370,6 +371,7 @@ VALIDOS = {
     "comentario": COMENTARIO_AUT.fullmatch,
     "accion": ACCION_AUT.fullmatch,
     "accion_entrada": ACCION_ENTRADA.fullmatch,
+    "indice": lambda v: bool(re.fullmatch(r"(0|[1-9][0-9]{0,2})", v)),
     "destino": lambda v: bool(NODO.fullmatch(v)) and v not in ("local", "nodo"),
 }
 
@@ -413,6 +415,8 @@ OPERACIONES = {
     # 0.7.3: rotar la clave con la que la bóveda entra en una máquina (solo `local`, en modo máquina): leer las suyas,
     # añadir otra con las MISMAS opciones (`command=`, `restrict`, `from=`) o dejar solo una. La clave, por stdin.
     "entrada": (("objetivo", "accion_entrada"), True),
+    # 0.9.2: otra operación, firmada por una passkey de las que registró la consola (ver `verificar_firmada`).
+    "firmada": (("objetivo", "indice"), True),
     # 0.7.4: «Darle acceso directo»: instala en un CT de este nodo el receptor de una máquina, con las raíces de los CT
     # de estos límites, el mismo firmante y el mismo `from=`, y la clave de stdin. El CT pasa a ser un destino.
     "dar_acceso": (("objetivo", "destino"), True),
@@ -434,7 +438,7 @@ OPERACIONES_DE_NIVEL_LECTURA = {"inventario", "buscar", "leer_adoptar", "huellas
                                 "vivo", "leer", "leer_dentro", "estado", "en_fallo", "contenedores", "prueba_http",
                                 "postgres_estado", "autorizadas"}
 # Lo que no depende del nivel: el cerrojo, recibir la configuración y la propia clave de entrada (que no amplía nada).
-OPERACIONES_SIN_NIVEL = {"cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar", "configurar", "entrada"}
+OPERACIONES_SIN_NIVEL = {"cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar", "configurar", "entrada", "firmada"}
 # 0.9.3: las del catálogo de root. Vacío hasta entonces.
 OPERACIONES_DE_ROOT: set = set()
 OPERACIONES_DE_CT = {"buscar", "leer_adoptar", "servicios", "vivo",
@@ -1089,7 +1093,7 @@ def validar_limites(l):
     if isinstance(l, dict) and l.get("modo") == MODO_MAQUINA:
         return _validar_limites_maquina(l)
     if not isinstance(l, dict) or set(l) - {"version", "nodo", "cts", "excluidos", "raices", "raices_nodo", "pve",
-                                            "ssh_usuarios", "niveles"} \
+                                            "ssh_usuarios", "niveles", "passkeys"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites: forma no válida (version 1, nodo, cts, excluidos, raices, "
                                     "raices_nodo)")
@@ -1112,6 +1116,8 @@ def validar_limites(l):
     _validar_ssh_usuarios(l)
     if "niveles" in l:
         _validar_niveles(l["niveles"], False, "los límites")
+    if "passkeys" in l:
+        validar_passkeys(l["passkeys"])
     return l
 
 
@@ -1126,7 +1132,7 @@ def _validar_ssh_usuarios(l):
 def _validar_limites_maquina(l):
     """Los límites de una máquina: versión, modo, su nombre y sus raíces (de su propio disco). Nada más."""
     if not {"version", "modo", "nodo", "raices"} <= set(l) <= {"version", "modo", "nodo", "raices", "ssh_usuarios",
-                                                                "niveles"} \
+                                                                "niveles", "passkeys"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites de la máquina: forma no válida (version 1, modo, nodo, raices)")
     if not isinstance(l["nodo"], str) or not NODO.fullmatch(l["nodo"]):
@@ -1138,6 +1144,8 @@ def _validar_limites_maquina(l):
     _validar_ssh_usuarios(l)
     if "niveles" in l:
         _validar_niveles(l["niveles"], True, "los límites")
+    if "passkeys" in l:
+        validar_passkeys(l["passkeys"])
     return l
 
 
@@ -1176,6 +1184,304 @@ def exigir_nivel(limites, cfg, op: str, objetivo: str) -> None:
     if NIVELES.index(tiene) < NIVELES.index(necesita):
         raise Parada(RECHAZO, f"{op} necesita el nivel «{necesita}» en {objetivo} y tiene «{tiene}»: se sube desde la "
                               f"consola (instalar_nodo.py --nivel {objetivo}={necesita})")
+
+
+# ── 0.9.2: la orden firmada por la passkey de la persona (docs/DISENO-0.9.md §2) ─────────────────────────────────
+#
+# La consola registra en los límites la parte pública de una o varias passkeys (`instalar_nodo.py --passkey …`). Una
+# operación que la necesita (`necesita_firma`) solo se hace dentro de `firmada OBJETIVO INDICE`, con un sobre por
+# stdin: {"lote": base64 del lote, "firma": {"id", "authenticatorData", "clientDataJSON", "signature"} en base64url,
+# "contenido": base64 de lo que la operación lleva por stdin}. El lote es JSON:
+#   {"v": 1, "tipo": "boveda-lote", "emitido": epoch, "caduca": epoch, "nonce": 32 hex,
+#    "ordenes": [{"nodo": NOMBRE, "op": OP, "args": [...], "contenido": sha256 hex}]}
+# y la passkey firmó como reto sha256(lote) (WebAuthn, `navigator.credentials.get`). Aquí se comprueba todo, sin
+# librerías: el tipo y el origen de clientDataJSON, el rpIdHash y los bits UP y UV de authenticatorData, la firma
+# ES256 (P-256) o RS256, que el lote no haya caducado ni dure más de MAX_VIDA_LOTE, que la orden INDICE sea para esta
+# máquina (su `nodo` de los límites) y que (nonce, INDICE) no se haya usado antes. Lo que hace una orden firmada
+# queda en el registro con el nombre de la passkey.
+
+MAX_PASSKEYS = 10
+MAX_VIDA_LOTE = 600            # segundos entre `emitido` y `caduca`
+HOLGURA_RELOJ = 120            # lo que puede ir adelantado el reloj de la bóveda
+MAX_ORDENES_LOTE = 200
+TOPE_SOBRE = TOPE_ENTRADA * 4 // 3 + (256 << 10)
+FIRMAS_USADAS = "/var/lib/boveda/firmas-usadas.json"
+B64U = re.compile(r"[A-Za-z0-9_-]{1,8192}")
+RP_ID = re.compile(r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
+ORIGEN = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?|http://localhost(?::[0-9]{1,5})?")
+NOMBRE_PASSKEY = re.compile(r"[A-Za-z0-9 ._-]{1,40}")
+NONCE = re.compile(r"[0-9a-f]{32}")
+
+
+def _de_b64u(texto: str) -> bytes:
+    if not isinstance(texto, str) or not B64U.fullmatch(texto) and texto != "":
+        raise ValueError("base64url no válido")
+    return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+
+
+def b64u(datos: bytes) -> str:
+    return base64.urlsafe_b64encode(datos).rstrip(b"=").decode("ascii")
+
+
+def validar_passkeys(pks) -> None:
+    """Las passkeys de los límites: [{id, alg, x, y | n, e, rp_id, origen, nombre}], partes públicas en base64url."""
+    if not isinstance(pks, list) or len(pks) > MAX_PASSKEYS:
+        raise ConfiguracionNoValida(f"los límites: passkeys tiene que ser una lista de hasta {MAX_PASSKEYS}")
+    vistos = set()
+    for pk in pks:
+        try:
+            ok = _passkey_ok(pk)
+        except (ValueError, TypeError, binascii.Error):
+            ok = False
+        if not ok or pk["id"] in vistos:
+            raise ConfiguracionNoValida("los límites: una passkey no tiene la forma esperada (o está repetida)")
+        vistos.add(pk["id"])
+
+
+def _passkey_ok(pk) -> bool:
+    if not isinstance(pk, dict) or not isinstance(pk.get("id"), str) or not B64U.fullmatch(pk["id"]) \
+            or len(pk["id"]) > 1024 or not isinstance(pk.get("rp_id"), str) or not RP_ID.fullmatch(pk["rp_id"]) \
+            or not isinstance(pk.get("origen"), str) or not ORIGEN.fullmatch(pk["origen"]) \
+            or not isinstance(pk.get("nombre"), str) or not NOMBRE_PASSKEY.fullmatch(pk["nombre"]):
+        return False
+    if pk.get("alg") == -7:
+        if set(pk) != {"id", "alg", "x", "y", "rp_id", "origen", "nombre"}:
+            return False
+        x, y = int.from_bytes(_de_b64u(pk["x"]), "big"), int.from_bytes(_de_b64u(pk["y"]), "big")
+        return len(_de_b64u(pk["x"])) == 32 and len(_de_b64u(pk["y"])) == 32 and _p256_en_curva(x, y)
+    if pk.get("alg") == -257:
+        if set(pk) != {"id", "alg", "n", "e", "rp_id", "origen", "nombre"}:
+            return False
+        n, e = int.from_bytes(_de_b64u(pk["n"]), "big"), int.from_bytes(_de_b64u(pk["e"]), "big")
+        return 2048 <= n.bit_length() <= 4096 and e in (3, 65537)
+    return False
+
+
+def huella_passkey(pk: dict) -> str:
+    """La huella que enseñan la web y la consola para comprobar que es la misma passkey."""
+    canon = json.dumps(pk, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    return "SHA256:" + base64.b64encode(hashlib.sha256(canon).digest()).decode().rstrip("=")
+
+
+# P-256 (secp256r1), FIPS 186-4 D.1.2.3. Coordenadas jacobianas (X, Y, Z): x = X/Z², y = Y/Z³; Z = 0 es el infinito.
+_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
+_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
+      0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5, 1)
+
+
+def _p256_en_curva(x: int, y: int) -> bool:
+    return 0 <= x < _P and 0 <= y < _P and (y * y - (x * x * x - 3 * x + _B)) % _P == 0
+
+
+def _doblar(p):
+    X, Y, Z = p
+    if Z == 0 or Y == 0:
+        return (0, 1, 0)
+    YY = Y * Y % _P
+    S = 4 * X * YY % _P
+    M = 3 * (X - Z * Z) * (X + Z * Z) % _P
+    X3 = (M * M - 2 * S) % _P
+    return (X3, (M * (S - X3) - 8 * YY * YY) % _P, 2 * Y * Z % _P)
+
+
+def _sumar(p, q):
+    if p[2] == 0:
+        return q
+    if q[2] == 0:
+        return p
+    Z1Z1, Z2Z2 = p[2] * p[2] % _P, q[2] * q[2] % _P
+    U1, U2 = p[0] * Z2Z2 % _P, q[0] * Z1Z1 % _P
+    S1, S2 = p[1] * q[2] * Z2Z2 % _P, q[1] * p[2] * Z1Z1 % _P
+    if U1 == U2:
+        return _doblar(p) if S1 == S2 else (0, 1, 0)
+    H, R = (U2 - U1) % _P, (S2 - S1) % _P
+    HH = H * H % _P
+    HHH, V = H * HH % _P, U1 * HH % _P
+    X3 = (R * R - HHH - 2 * V) % _P
+    return (X3, (R * (V - X3) - S1 * HHH) % _P, H * p[2] * q[2] % _P)
+
+
+def _por(k: int, p):
+    r = (0, 1, 0)
+    for bit in bin(k)[2:]:
+        r = _doblar(r)
+        if bit == "1":
+            r = _sumar(r, p)
+    return r
+
+
+def _der_firma(sig: bytes):
+    """SEQUENCE {INTEGER r, INTEGER s} en DER estricto. -> (r, s) o None."""
+    if len(sig) < 8 or sig[0] != 0x30 or sig[1] != len(sig) - 2 or sig[1] > 0x7f:
+        return None
+    i, vals = 2, []
+    for _ in range(2):
+        if i + 2 > len(sig) or sig[i] != 0x02:
+            return None
+        n = sig[i + 1]
+        cuerpo = sig[i + 2:i + 2 + n]
+        if not 0 < n <= 33 or len(cuerpo) != n or cuerpo[0] & 0x80 or (n > 1 and cuerpo[0] == 0
+                                                                        and not cuerpo[1] & 0x80):
+            return None
+        vals.append(int.from_bytes(cuerpo, "big"))
+        i += 2 + n
+    return tuple(vals) if i == len(sig) else None
+
+
+def es256_valida(x: int, y: int, mensaje: bytes, firma_der: bytes) -> bool:
+    rs = _der_firma(firma_der)
+    if rs is None or not _p256_en_curva(x, y):
+        return False
+    r, s = rs
+    if not (1 <= r < _N and 1 <= s < _N):
+        return False
+    e = int.from_bytes(hashlib.sha256(mensaje).digest(), "big")
+    w = pow(s, -1, _N)
+    p = _sumar(_por(e * w % _N, _G), _por(r * w % _N, (x, y, 1)))
+    if p[2] == 0:
+        return False
+    zi = pow(p[2], -1, _P)
+    return p[0] * zi * zi % _P % _N == r
+
+
+_DIGEST_SHA256 = bytes.fromhex("3031300d060960864801650304020105000420")
+
+
+def rs256_valida(n: int, e: int, mensaje: bytes, firma: bytes) -> bool:
+    k = (n.bit_length() + 7) // 8
+    if n.bit_length() < 2048 or e not in (3, 65537) or len(firma) != k:
+        return False
+    s = int.from_bytes(firma, "big")
+    if s >= n:
+        return False
+    relleno = k - 3 - len(_DIGEST_SHA256) - 32
+    return pow(s, e, n).to_bytes(k, "big") == (b"\x00\x01" + b"\xff" * relleno + b"\x00" + _DIGEST_SHA256
+                                               + hashlib.sha256(mensaje).digest())
+
+
+def firma_webauthn_valida(pk: dict, reto: bytes, firma: dict) -> str:
+    """Comprueba una aserción WebAuthn de `pk` sobre `reto`. -> "" si vale, o el motivo por el que no."""
+    try:
+        datos_aut = _de_b64u(firma["authenticatorData"])
+        cliente_crudo = _de_b64u(firma["clientDataJSON"])
+        sig = _de_b64u(firma["signature"])
+        cliente = json.loads(cliente_crudo.decode("utf-8"))
+    except (KeyError, TypeError, ValueError, binascii.Error, UnicodeDecodeError):
+        return "la firma no tiene la forma de WebAuthn"
+    if not isinstance(cliente, dict) or cliente.get("type") != "webauthn.get":
+        return "la firma no es de una petición webauthn.get"
+    if cliente.get("challenge") != b64u(reto):
+        return "la firma es de otro lote"
+    if cliente.get("origin") != pk["origen"] or cliente.get("crossOrigin") is True:
+        return "la firma viene de otro origen"
+    if len(datos_aut) < 37 or datos_aut[:32] != hashlib.sha256(pk["rp_id"].encode()).digest():
+        return "la firma es de otro sitio (rpId)"
+    if datos_aut[32] & 0x05 != 0x05:
+        return "la passkey no comprobó a la persona (UP y UV)"
+    mensaje = datos_aut + hashlib.sha256(cliente_crudo).digest()
+    if pk["alg"] == -7:
+        ok = es256_valida(int.from_bytes(_de_b64u(pk["x"]), "big"), int.from_bytes(_de_b64u(pk["y"]), "big"),
+                          mensaje, sig)
+    else:
+        ok = rs256_valida(int.from_bytes(_de_b64u(pk["n"]), "big"), int.from_bytes(_de_b64u(pk["e"]), "big"),
+                          mensaje, sig)
+    return "" if ok else "la firma no es de esa passkey"
+
+
+def passkeys_publicas(limites) -> list:
+    """Lo que dice el inventario de las passkeys registradas: id y nombre."""
+    return [{"id": pk["id"], "nombre": pk["nombre"]} for pk in limites.get("passkeys") or []]
+
+
+def necesita_firma(op: str, args, limites) -> bool:
+    """Lo que solo se hace con la firma de una passkey: el catálogo de root (0.9.3) y, si la consola registró passkeys,
+    cambiar la clave con la que entra la bóveda."""
+    if op in OPERACIONES_DE_ROOT:
+        return True
+    return op == "entrada" and args[1] != "leer" and bool(limites.get("passkeys"))
+
+
+def _ruta_firmas(ruta_config: str) -> str:
+    """Las firmas ya usadas: en /var/lib/boveda; en las pruebas (otra configuración), a su lado."""
+    if ruta_config == CONFIG_DEFECTO:
+        return FIRMAS_USADAS
+    return os.path.join(os.path.dirname(os.path.abspath(ruta_config)), "firmas-usadas.json")
+
+
+def _gastar_firma(ruta: str, nonce: str, indice: int, caduca: int, ahora: int) -> None:
+    """Apunta (nonce, índice) como usado, con un cerrojo; Parada si ya lo estaba. Lo caducado se olvida."""
+    os.makedirs(os.path.dirname(ruta), mode=0o700, exist_ok=True)
+    with open(ruta + ".cerrojo", "a") as c:
+        fcntl.flock(c, fcntl.LOCK_EX)
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                usadas = json.load(f)
+            if not isinstance(usadas, dict):
+                usadas = {}
+        except FileNotFoundError:
+            usadas = {}
+        except (OSError, ValueError):
+            raise Parada(FALLO, "el registro de firmas usadas está roto: no se acepta ninguna hasta arreglarlo")
+        usadas = {k: v for k, v in usadas.items() if isinstance(v, int) and v >= ahora - HOLGURA_RELOJ}
+        clave = f"{nonce}:{indice}"
+        if clave in usadas:
+            raise Parada(FIRMA, "esa orden firmada ya se usó")
+        usadas[clave] = caduca
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(ruta), prefix=".firmas-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(usadas, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, ruta)
+
+
+def verificar_firmada(limites, objetivo: str, indice: int, sobre: bytes, ruta_config: str, ahora=None):
+    """El sobre de `firmada` -> (op, args, contenido, passkey). Parada(FIRMA) si algo no cuadra; no ejecuta nada."""
+    ahora = int(time.time() if ahora is None else ahora)
+    pks = {pk["id"]: pk for pk in limites.get("passkeys") or []}
+    if not pks:
+        raise Parada(FIRMA, "esta máquina no tiene passkeys registradas: se registran desde su consola")
+    try:
+        d = json.loads((sobre or b"").decode("utf-8"))
+        lote_crudo = base64.b64decode(d["lote"], validate=True)
+        contenido = base64.b64decode(d.get("contenido") or "", validate=True)
+        firma = d["firma"]
+        lote = json.loads(lote_crudo.decode("utf-8"))
+    except (KeyError, TypeError, ValueError, binascii.Error, UnicodeDecodeError, AttributeError):
+        raise Parada(FIRMA, "el sobre de la orden firmada no tiene la forma esperada")
+    if not isinstance(firma, dict) or firma.get("id") not in pks:
+        raise Parada(FIRMA, "la firma es de una passkey que esta máquina no tiene registrada")
+    pk = pks[firma["id"]]
+    motivo = firma_webauthn_valida(pk, hashlib.sha256(lote_crudo).digest(), firma)
+    if motivo:
+        raise Parada(FIRMA, motivo)
+    if not (isinstance(lote, dict) and lote.get("v") == 1 and lote.get("tipo") == "boveda-lote"
+            and isinstance(lote.get("emitido"), int) and isinstance(lote.get("caduca"), int)
+            and isinstance(lote.get("nonce"), str) and NONCE.fullmatch(lote["nonce"])
+            and isinstance(lote.get("ordenes"), list) and 0 < len(lote["ordenes"]) <= MAX_ORDENES_LOTE):
+        raise Parada(FIRMA, "el lote firmado no tiene la forma esperada")
+    if not lote["emitido"] <= lote["caduca"] <= lote["emitido"] + MAX_VIDA_LOTE \
+            or lote["emitido"] > ahora + HOLGURA_RELOJ:
+        raise Parada(FIRMA, "el lote firmado tiene unas fechas que no valen")
+    if ahora > lote["caduca"]:
+        raise Parada(FIRMA, "la orden firmada caducó: fírmala otra vez")
+    if indice >= len(lote["ordenes"]):
+        raise Parada(FIRMA, "el lote no tiene esa orden")
+    o = lote["ordenes"][indice]
+    if not isinstance(o, dict) or set(o) != {"nodo", "op", "args", "contenido"} or o["nodo"] != limites.get("nodo"):
+        raise Parada(FIRMA, "esa orden firmada es para otra máquina")
+    if not isinstance(o["op"], str) or o["op"] in ("firmada", OPERACION_CONFIGURAR) \
+            or not isinstance(o["args"], list) or not all(isinstance(a, str) for a in o["args"]):
+        raise Parada(FIRMA, "esa orden firmada no es una operación que se pueda firmar")
+    op, args = interpretar(shlex.join([o["op"], *o["args"]]))
+    if args[0] != objetivo:
+        raise Parada(FIRMA, "esa orden firmada es para otro objetivo")
+    if not isinstance(o["contenido"], str) or hashlib.sha256(contenido).hexdigest() != o["contenido"]:
+        raise Parada(FIRMA, "el contenido no es el firmado")
+    _gastar_firma(_ruta_firmas(ruta_config), lote["nonce"], indice, lote["caduca"], ahora)
+    return op, args, (contenido if OPERACIONES[op][1] else None), pk
 
 
 def es_maquina(l) -> bool:
@@ -2142,14 +2448,19 @@ def _limites(ruta_config: str):
         raise Parada(CONFIG_MALA, str(e))
 
 
-def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
-    """Hace la operación ya interpretada y validada. Devuelve lo que se escribe en stdout."""
+def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO, firmada=None):
+    """Hace la operación ya interpretada y validada. Devuelve lo que se escribe en stdout. `firmada`: la passkey que
+    la firmó (0.9.2), si llegó dentro de `firmada`."""
     if op == OPERACION_CONFIGURAR:
         return configurar(cfg, ruta_config, entrada)
+    if op == "firmada":
+        raise Parada(RECHAZO, "una orden firmada se abre en main, no aquí")
     limites = _limites(ruta_config)
     maquina = es_maquina(limites)
     objetivo_valido(limites, op, args[0])
     exigir_nivel(limites, cfg, op, args[0])           # 0.9.1
+    if necesita_firma(op, args, limites) and firmada is None:
+        raise Parada(FIRMA, f"{op} necesita la firma de tu passkey en esta máquina (orden firmada desde la web)")
     if op in OPERACIONES_DE_LECTURA_LIBRE:
         return lectura_libre(op, args, cfg, entrada, limites)
     permisos(cfg, op, args)
@@ -2603,7 +2914,7 @@ def inventario(cfg, limites) -> bytes:
                             pass
             guests.append(g)
     return (json.dumps({"nodo": limites["nodo"], "receptor": VERSION_RECEPTOR, "guests": guests,
-                        "nivel": nivel_de(limites, "nodo", cfg)}, sort_keys=True) + "\n").encode()
+                        "passkeys": passkeys_publicas(limites), "nivel": nivel_de(limites, "nodo", cfg)}, sort_keys=True) + "\n").encode()
 
 
 MAX_CONTENEDORES_INVENTARIO = 500
@@ -2627,7 +2938,7 @@ def inventario_maquina(cfg, limites) -> bytes:
                 if CONTENEDOR.fullmatch(nombre) and re.fullmatch(r"[a-z]{1,20}", estado):
                     contenedores.append({"nombre": nombre, "estado": estado})
     return (json.dumps({"nodo": limites["nodo"], "modo": MODO_MAQUINA, "receptor": VERSION_RECEPTOR, "docker": docker,
-                        "nivel": nivel_de(limites, OBJETIVO_LOCAL, cfg),
+                        "passkeys": passkeys_publicas(limites), "nivel": nivel_de(limites, OBJETIVO_LOCAL, cfg),
                         "contenedores": contenedores[:MAX_CONTENEDORES_INVENTARIO]}, sort_keys=True) + "\n").encode()
 
 
@@ -2683,16 +2994,23 @@ def main(entorno=None, stdin=None, stdout=None, stderr=None, argv=None) -> int:
         return e.codigo
     entrada = None
     if OPERACIONES[op][1]:
-        tope = TOPE_ENVOLTORIO if op == OPERACION_CONFIGURAR else TOPE_ENTRADA
+        tope = TOPE_ENVOLTORIO if op == OPERACION_CONFIGURAR else TOPE_SOBRE if op == "firmada" else TOPE_ENTRADA
         entrada = stdin.read(tope + 1)
         if len(entrada) > tope:
             _registrar(registro, op, args[0], args[1:], f"codigo {RECHAZO}: contenido demasiado grande")
             print("orden forzada: rechazada: contenido demasiado grande", file=stderr)
             return RECHAZO
+    pk = None
     try:
-        resultado = ejecutar(op, args, cfg, entrada, ruta_config)
+        if op == "firmada":
+            # 0.9.2: se abre el sobre y, si la firma vale, se hace la operación de dentro, como si llegara sola.
+            op, args, entrada, pk = verificar_firmada(_limites(ruta_config), args[0], int(args[1]), entrada,
+                                                       ruta_config)
+        resultado = ejecutar(op, args, cfg, entrada, ruta_config, firmada=pk)
     except Parada as e:
-        _registrar(registro, op, args[0], args[1:], f"codigo {e.codigo}")
+        quien = f" (firmada por {pk['nombre']})" if pk else ""
+        _registrar(registro, op, args[0], args[1:], f"codigo {e.codigo}: {e}"[:300] + quien
+                   if op == "firmada" or e.codigo == FIRMA else f"codigo {e.codigo}{quien}")
         print(f"orden forzada: {e}", file=stderr)
         return e.codigo
     except Exception:
@@ -2705,6 +3023,8 @@ def main(entorno=None, stdin=None, stdout=None, stderr=None, argv=None) -> int:
         # 0.9.0: un cambio de la clave de entrada deja en el registro la huella de la clave (nunca la clave).
         if op == "entrada" and args[1] != "leer":
             detalle = f"clave {huella_de_entrada(entrada)}"
+        if pk is not None:
+            detalle = f"{detalle} firmada por la passkey «{pk['nombre']}»".strip()
         _registrar(registro, op, args[0], args[1:], f"ok {detalle}".rstrip())
     except OSError:
         print("orden forzada: no se pudo registrar la operación", file=stderr)
