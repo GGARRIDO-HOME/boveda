@@ -15,7 +15,9 @@ from boveda import avisos_web as AW
 from boveda.motor import avisos as MA
 from boveda.motor import nocturna as MN
 
-TOKEN = "123456789:AAEXAMPLEexampleEXAMPLEexample_tok"
+# Un token con la forma de los de Telegram, pero inventado y armado al vuelo: escrito entero en el repo, el escáner de
+# secretos de GitHub lo toma por uno de verdad (alerta 1, 21-12-2026).
+TOKEN = "1" * 9 + ":" + "prueba-sin-valor_" * 2 + "x"
 URL_SECRETA = "https://ntfy.example.org/tema-secreto-9f3a"
 
 
