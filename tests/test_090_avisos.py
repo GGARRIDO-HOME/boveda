@@ -14,6 +14,7 @@ from boveda import avisos_forma as F
 from boveda import avisos_web as AW
 from boveda.motor import avisos as MA
 from boveda.motor import nocturna as MN
+from boveda.conectores import orden_forzada as of
 
 # Un token con la forma de los de Telegram, pero inventado y armado al vuelo: escrito entero en el repo, el escáner de
 # secretos de GitHub lo toma por uno de verdad (alerta 1, 21-12-2026).
@@ -244,7 +245,7 @@ def test_la_nocturna_encuentra_lo_que_se_movio(abierto, doble, app):
     cuando = dt.datetime.fromisoformat(ens.leer()["201"]["cuando"]).timestamp()
     doble.respuesta_nocturna = {
         "nodos": {"nodo5": {"ok": True, "receptor": "0.7.4"}, "ser6": {"ok": False, "motivo": "ErrorConexion"}},
-        "destinos": {"vps-web": {"ok": True, "receptor": "0.9.0"}},
+        "destinos": {"vps-web": {"ok": True, "receptor": of.VERSION_RECEPTOR}},
         "ficheros": {"201": {"ok": True, "ficheros": {"/opt/tienda/.env": int(cuando) + 3600,
                                                      "/opt/tienda/clave.pem": None,
                                                      "/opt/tienda/igual.env": int(cuando) - 10}}}}

@@ -290,6 +290,7 @@ def comprobar(nombre):
         import json
         try:
             inv = json.loads(r.texto.strip().splitlines()[-1]).get("maquina") or {}
+            A.anotar_niveles({nombre: inv.get("nivel")})          # 0.9.1
             n = len(inv.get("contenedores") or [])
             texto = (f"{nombre} contesta" + (f" (receptor {inv['receptor']})" if inv.get("receptor") else "") +
                      (f": {n} contenedor{'es' if n != 1 else ''} Docker" if inv.get("docker") else ": sin Docker"))

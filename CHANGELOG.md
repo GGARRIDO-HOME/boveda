@@ -1,5 +1,26 @@
 # Cambios
 
+## 0.9.1
+Seguridad: sí
+
+Cambia lo que la bóveda puede pedir a un nodo o una máquina: tras actualizar, pega una vez más la orden de «Conectar
+un nodo» en cada nodo (y la de alta en cada destino). Sin `--nivel`, todo sigue como estaba (`secretos`).
+
+- **Niveles por máquina** (docs/DISENO-0.9.md §1): `lectura` (ver lo que hay, sin escribir nada), `secretos` (lo de
+  siempre) y `root` (para el catálogo de la 0.9.3, cada operación firmada por tu passkey). Los fija la persona en la
+  consola de cada nodo o máquina, por CT, VM, el propio nodo o `local`: `instalar_nodo.py --nivel 142=root --nivel
+  nodo=lectura`. La bóveda no puede subírselos: una configuración firmada que pida más se rechaza; bajar sí. El
+  receptor rechaza cada operación que pide más nivel del que tiene su objetivo, con la orden de consola que lo sube.
+- La página de cada máquina y la de cada nodo dicen su nivel, qué puede hacer la bóveda con él y la orden para
+  cambiarlo. Un nivel que cambia (lo ve el inventario) sale por los avisos; una máquina en `root` sin ningún canal de
+  aviso comprobado lo dice en amarillo.
+- **Quién entra dónde** (Claves SSH): «Mirar las claves de las máquinas» pide a cada nodo, CT y VM encendidos y
+  destino sus claves SSH (operación `claves_listar`, nivel `lectura`): por usuario, las privadas de `~/.ssh` (solo su
+  huella) y las líneas de su `authorized_keys` (huella, usuario, `from=`, `command=`). Nunca sale el contenido de una
+  clave: el receptor filtra cada línea y la bóveda vuelve a validar y solo guarda huellas. Se cruzan por huella, con
+  las claves que guarda la bóveda y con su clave de entrada: avisa de una clave que entra y nadie conocido tiene, y de
+  una que entra en tres máquinas o más.
+
 ## 0.9.0
 Seguridad: sí
 

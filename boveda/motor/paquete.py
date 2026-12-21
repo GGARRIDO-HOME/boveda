@@ -84,6 +84,7 @@ M_NODOS = "boveda.motor.nodos"
 M_CLAVE_ENTRADA = "boveda.motor.clave_entrada"
 M_AVISOS = "boveda.motor.avisos"          # 0.9.0: manda un aviso (la web no abre conexiones)
 M_NOCTURNA = "boveda.motor.nocturna"      # 0.9.0 (A10): la comprobación nocturna, de solo lectura
+M_QUIEN_ENTRA = "boveda.motor.quien_entra"  # 0.9.1: las claves SSH de cada máquina, de solo lectura
 FIRMAR_SI_CAMBIA = "si-cambia"          # el mismo valor que conectores/elegir.MODO_SI_CAMBIA (lo comprueba un test)
 M_ROTAR_BD = "boveda.motor.rotacion.rotar_clave_bd"
 M_DERIVADA = "boveda.motor.rotacion.derivada_web"
@@ -953,6 +954,10 @@ class MotorPaquete(Motor):
         if len(cts) > 500 or not all(re.fullmatch(r"[0-9]{1,9}|[a-z][a-z0-9-]{0,62}", c) for c in cts):
             raise ErrorMotor("lista de máquinas no válida")
         return self._correr(self._mod(M_NOCTURNA, *cts), tiempo=900)
+
+    def quien_entra(self) -> Resultado:
+        """0.9.1: las claves SSH (privadas por su huella, authorized_keys) de cada máquina (motor/quien_entra.py)."""
+        return self._correr(self._mod(M_QUIEN_ENTRA), tiempo=900)
 
     def clave_entrada(self, accion: str) -> Resultado:
         """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta."""

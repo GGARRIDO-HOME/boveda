@@ -57,7 +57,11 @@ def _pagina_nodo(nombre: str, codigo: int = 200, **extra):
     n = INF.buscar_nodo(a, nombre)
     if n is None:
         return A.error("Ese nodo no está en la bóveda (ni conectado ni en `topologia` de boveda.yaml).", 404)
-    return render_template("nodo.html", n=n, ESTADOS=INF.ESTADOS,
+    from . import niveles as NV
+    nivel = NV.nivel(_estado(), f"nodo:{n['nombre']}")      # 0.9.1: el del propio nodo, como lo dijo la última vez
+    return render_template("nodo.html", n=n, ESTADOS=INF.ESTADOS, nivel=nivel, nivel_que=NV.QUE_PUEDE,
+                           sin_canal=nivel == "root" and not A._hay_canal(),
+                           orden_nivel=lambda x: NV.orden_consola("nodo", x),
                            migas=[("Infraestructura", url_for("infraestructura"))], **extra), codigo
 
 
@@ -74,12 +78,17 @@ def actualizar_inventario(nombre: str):
     if not r.ok:
         return False, r.texto
     try:
-        guests = json.loads(r.texto.strip().splitlines()[-1]).get("guests")
+        d = json.loads(r.texto.strip().splitlines()[-1])
+        guests = d.get("guests")
     except (ValueError, IndexError, AttributeError):
         return False, "el nodo no devolvió un inventario válido"
     NC.guardar_inventario(_estado(), nombre, guests,
                           datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
     limpio = NC.limpiar_inventario(guests)
+    # 0.9.1: el nivel del propio nodo y el de cada guest, tal como los dicen sus límites.
+    A.anotar_niveles({f"nodo:{nombre}": d.get("nivel"),
+                      **{str(g.get("id")): g.get("nivel") for g in guests if isinstance(g, dict)}}
+                     if isinstance(guests, list) else {f"nodo:{nombre}": d.get("nivel")})
     cts = sum(1 for g in limpio if g["tipo"] == "ct")
     return True, f"{nombre}: {cts} CT y {len(limpio) - cts} VM"
 

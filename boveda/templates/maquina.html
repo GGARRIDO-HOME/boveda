@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_iconos.html" import icono %}
 {% block titulo %}{{ m.texto }}{% endblock %}
 {% block contenido %}
 {% set est = ESTADOS[m.estado] %}
@@ -8,6 +9,12 @@
 {% elif m.tipo == "VM" %}<p class="suave">Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{{ donde }}.</p>
 {% elif m.tipo == "Destino" %}<p class="suave">Máquina por SSH{{ ayuda("destinos.que_es") }} ({{ m.host }}){% if m.modo == "libre" %} · <span class="etiqueta mal">modo libre</span>{% endif %}.</p>
 {% else %}<p class="suave">{{ m.tipo }} declarada en boveda.yaml{{ ayuda("infra.otras") }}.</p>{% endif %}
+{% if nivel %}
+<div id="nivel">Nivel de la bóveda aquí: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">· puede {{ nivel_que[nivel] }}.</span>
+  <details><summary>Cambiar el nivel</summary><p class="suave">Solo desde la consola de {{ "esta máquina" if m.tipo == "Destino" else "su nodo" }}, como root (la bóveda no puede subirse el nivel):</p>
+  {% for n in ["lectura", "secretos", "root"] if n != nivel %}<pre><code>{{ orden_nivel(n) }}</code></pre>{% endfor %}</details></div>
+{% if sin_canal %}<div class="aviso ojo" id="nivel-sin-canal">Esta máquina está en <strong>root</strong> y no hay ningún canal de aviso comprobado: no te enterarías de lo que se hiciera aquí. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
+{% endif %}
 
 {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}
 <div class="aviso ojo"><strong>La bóveda aún no puede entrar en esta VM.</strong> Le falta el agente de QEMU{{ ayuda("maquina.agente") }}.
@@ -110,6 +117,20 @@
 <p class="suave">Copia cifrada de ficheros de esta máquina, por si se pierde. No son servicios: no se entregan ni se rotan.</p>
 <ul class="filas">{% for r in enteros %}<li><span class="fila"><code class="crece">{{ r }}</code>
   {% if desbloqueada and enteros_abre %}<a class="boton secundario" href="{{ url_for('revelar_entorno', ruta=r, maquina=m.clave) }}">Revelar</a>{% endif %}</span></li>{% endfor %}</ul>
+{% endif %}
+
+{# 0.9.1: lo que dijo la máquina la última vez que se miraron las claves (Claves SSH › Quién entra dónde). #}
+{% if claves_maquina %}
+<h2 id="claves-maquina">Claves SSH de esta máquina</h2>
+{% if not claves_maquina.ok %}<p class="aviso">No contestó la última vez ({{ claves_cuando[:16]|replace("T", " ") }}): {{ claves_maquina.motivo }}</p>
+{% else %}
+<p class="suave">Mirado el {{ claves_cuando[:16]|replace("T", " ") }}. Solo huellas: el contenido de una clave no sale de la máquina. <a href="{{ url_for('vistas_web.claves_ssh') }}#quien-entra">Quién entra dónde</a></p>
+<ul class="filas">
+  {% for p in claves_maquina.privadas %}<li>{{ icono("llave") }}<span class="crece">Privada de <strong>{{ p.usuario }}</strong> en <code>{{ p.ruta }}</code><small>{% if p.huella %}<code>{{ p.huella }}</code>{% else %}sin huella (falta su .pub y ssh-keygen){% endif %}</small></span></li>{% endfor %}
+  {% for a in claves_maquina.autorizadas %}<li>{{ icono("ssh") }}<span class="crece">Entra como <strong>{{ a.usuario }}</strong> <code>{{ a.huella }}</code><small>{% if a.comentario %}{{ a.comentario }}{% endif %}{% if a.desde %} · solo desde {{ a.desde }}{% endif %}{% if a.command %} · con una orden fija{% endif %}</small></span></li>{% endfor %}
+  {% if not claves_maquina.privadas and not claves_maquina.autorizadas %}<li class="vacio">Ninguna clave SSH.</li>{% endif %}
+</ul>
+{% endif %}
 {% endif %}
 
 {% if m.tipo == "CT" and m.nodo and desbloqueada and m.alcanzable is not false %}

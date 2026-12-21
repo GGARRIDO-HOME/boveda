@@ -145,7 +145,7 @@ sin la passkey (§2). Lo que sí queda siempre es el registro de cada máquina, 
 | Versión | Contenido |
 |---|---|
 | 0.9.0 | Avisos: canales (correo, Telegram, webhook) con comprobación y eventos de lo que ya existe (sesiones, passkeys, entregas y rotaciones a medias). La comprobación nocturna (A10). La clave de entrada de los nodos se rota desde la bóveda, avisando de cada cambio. **Hecha** |
-| 0.9.1 | Niveles en los límites (`lectura`, `secretos`, `root`) y `claves_listar`: en «Claves SSH», quién entra dónde, cruzando huellas |
+| 0.9.1 | Niveles en los límites (`lectura`, `secretos`, `root`) y `claves_listar`: en «Claves SSH», quién entra dónde, cruzando huellas. **Hecha.** Renunciar a un nivel desde la web (la configuración firmada ya puede bajarlo) llega con el catálogo de la 0.9.3, que es cuando `root` empieza a servir |
 | 0.9.2 | Passkeys registradas en la máquina y orden firmada por la passkey, comprobada por el receptor. Con passkeys registradas, cambiar la clave de entrada de un nodo también la pide |
 | 0.9.3 | El catálogo de root: claves, `authorized_keys` de cualquier usuario, ficheros, servicios, usuarios. «Clave de fuera» |
 | 0.9.4 | Guía para partir una clave que entra en todo (como `control111_key`) en claves por uso, con el catálogo |

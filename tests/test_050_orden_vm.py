@@ -143,10 +143,11 @@ def test_inventario_lista_ct_y_vm_con_su_agente(banco):
     rc, out, err = banco.orden("inventario nodo")
     assert rc == 0, err
     g = {x["id"]: x for x in json.loads(out)["guests"]}
-    assert g["201"] == {"id": "201", "tipo": "ct", "nombre": "ct201", "estado": "running", "permitido": True}
+    assert g["201"] == {"id": "201", "tipo": "ct", "nombre": "ct201", "estado": "running", "permitido": True,
+                        "nivel": "secretos"}         # 0.9.1: el nivel de cada guest
     assert g["129"]["estado"] == "stopped"
     assert g["130"] == {"id": "130", "tipo": "vm", "nombre": "pdm", "estado": "running", "permitido": True,
-                        "agente": "responde"}
+                        "agente": "responde", "nivel": "secretos"}
     banco.fijar(agente_responde=False)
     assert json.loads(banco.orden("inventario nodo")[1])["guests"][-1]["agente"] == "activado"
 

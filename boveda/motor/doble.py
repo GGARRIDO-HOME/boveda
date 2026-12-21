@@ -88,6 +88,7 @@ class MotorDoble(Motor):
         self.aviso_falla = ""       # 0.9.0: si no está vacío, el canal contesta este fallo
         # 0.9.0 (A10): lo que contesta la comprobación nocturna; None: todo contesta y nada cambió
         self.respuesta_nocturna = None
+        self.respuesta_quien_entra = {"lugares": {}}        # 0.9.1
 
     # ── utilidades ───────────────────────────────────────────────────────────
     def _anotar(self, metodo, *args):
@@ -548,7 +549,8 @@ class MotorDoble(Motor):
         self.plantillas.pop(servicio, None)
         self._tocar(f"services/{servicio}/.env.template")
 
-    # 0.5: lo que contesta el doble a «inventario» y «buscar» (las pruebas lo cambian).
+    # 0.5: lo que contesta el doble a «inventario» y «buscar» (las pruebas lo cambian). 0.9.1: y el nivel del nodo.
+    nivel_nodo = "secretos"
     inventario_nodo = [{"id": "201", "tipo": "ct", "nombre": "tienda", "estado": "running", "permitido": True},
                        {"id": "205", "tipo": "ct", "nombre": "vacio", "estado": "running", "permitido": True},
                        {"id": "130", "tipo": "vm", "nombre": "pdm", "estado": "running", "permitido": True,
@@ -574,7 +576,7 @@ class MotorDoble(Motor):
         if f:
             return f
         if accion == "inventario":
-            return Resultado(0, json.dumps({"guests": self.inventario_nodo}))
+            return Resultado(0, json.dumps({"guests": self.inventario_nodo, "nivel": self.nivel_nodo}))
         if accion == "buscar":
             return Resultado(0, json.dumps({"ficheros": self.ficheros_guest}))
         if accion == "explorar":
@@ -618,6 +620,14 @@ class MotorDoble(Motor):
             return Resultado(0, json.dumps(self.respuesta_nocturna))
         return Resultado(0, json.dumps({"nodos": {}, "destinos": {},
                                         "ficheros": {str(c): {"ok": True, "ficheros": {}} for c in cts}}))
+
+    def quien_entra(self):
+        self._exigir_anclado()
+        self._anotar("quien_entra")
+        f = self._fallo("quien_entra")
+        if f:
+            return f
+        return Resultado(0, json.dumps(self.respuesta_quien_entra))
 
     def clave_entrada(self, accion):
         self._exigir_anclado()

@@ -48,6 +48,7 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `autorizadas` | objetivo, usuario | no | 0.7.3. Las líneas `tipo blob boveda:x` de ese usuario (las demás no salen) |
 | `dar_acceso` | CT, nombre del destino | sí: «tipo blob» | 0.7.4, solo en un nodo. «Darle acceso directo»: instala en el CT, con `pct exec`, el receptor de una máquina (`instalar_nodo.py --maquina`, desde la copia que el nodo tiene junto a su receptor) con las raíces de los CT de estos límites, el primer firmante del nodo y el `from=` de la línea de la bóveda en el nodo: nada que el nodo no permita ya. Devuelve `{receptor, clave_servidor}` (la ed25519 del CT). Una VM, un CT fuera de los límites o un nodo sin el instalador al lado, se niegan; si al CT le falta `python3`, `sshd`, `tar` o la clave de servidor, lo dice (3) |
 | `entrada` | `local`, `leer`, `anadir` o `dejar` | sí: «tipo blob» (vacío con `leer`) | 0.7.3, solo en modo máquina. Las claves con las que entra la bóveda: las líneas de `authorized_keys` de root con SU orden forzada. `anadir` suma otra clave con las MISMAS opciones (`command=`, `restrict`, `from=` de la que hay), nunca más de dos; `dejar` deja solo esa y quita las otras de la bóveda. No toca otras líneas ni sigue enlaces. Devuelve «tipo blob» de las que quedan. 0.9.0: en un nodo, `entrada nodo …`, con la misma regla; si `authorized_keys` de root es un enlace, solo se sigue a `/etc/pve/priv/authorized_keys` (literal). El registro guarda la huella SHA256 de la clave que entra o queda |
+| `claves_listar` | `nodo`, un CT o VM, o `local` | no | 0.9.1, nivel `lectura`. Por cada usuario de `/etc/passwd` con `~/.ssh` (sin enlaces): sus claves privadas, solo por la pública de al lado (`tipo blob`) o la huella de `ssh-keygen -lf`, nunca el contenido; y las líneas de su `authorized_keys` (tipo, blob, `from=`, si lleva `command=`, comentario). En un nodo, el `authorized_keys` de root solo se sigue si es el enlace a `/etc/pve/priv/authorized_keys`. La salida se valida línea a línea (`claves_listadas`) y otra vez en el cliente, que solo guarda huellas |
 
 La clave de las cuatro operaciones de base de datos tiene que casar con `[A-Za-z0-9._~+-]{12,128}` y con la huella
 anunciada; nunca va en argv. En la configuración firmada, un CT o la `maquina` pueden llevar
@@ -66,6 +67,22 @@ Lo que **no** es operación: los parches por formato (`env_ml`, `yaml`, `php`…
 fichero, parchea en memoria solo lo que toca y escribe el resultado completo con la huella previa. El nodo
 solo mueve ficheros enteros. (`postgres_fila` y `postfix_recargar` son operaciones porque lo que hacen no
 es escribir un fichero.)
+
+## Niveles (0.9.1)
+
+Cada objetivo (`nodo`, un CT o VM, o `local` en una máquina) tiene un nivel en los límites, `"niveles": {OBJ: NIVEL}`.
+Lo pone la persona desde la consola (`instalar_nodo.py --nivel OBJ=NIVEL`); sin decir nada, `secretos`.
+
+| Nivel | Operaciones |
+|---|---|
+| `lectura` | `inventario`, `buscar`, `leer_adoptar`, `huellas_copias`, `servicios`, `claves_listar`, `vivo`, `leer`, `leer_dentro`, `estado`, `en_fallo`, `contenedores`, `prueba_http`, `postgres_estado`, `autorizadas` |
+| `secretos` | Además, todas las que escriben o reinician (lo de siempre) |
+| `root` | Además, el catálogo de root (0.9.3), cada operación firmada por la passkey (0.9.2) |
+
+`cerrojo_*`, `configurar` y `entrada` no dependen del nivel. Una operación que necesita más nivel del que tiene su
+objetivo se rechaza (código 2) con la orden de consola que lo sube. La configuración firmada puede llevar también
+`"niveles"`, pero solo para **bajar** el de los límites: si pide más, `comprobar_limites` la rechaza. El inventario
+dice el nivel de cada guest y del propio nodo (o de `local`), y la bóveda avisa cuando cambia.
 
 ## Configuración del nodo
 

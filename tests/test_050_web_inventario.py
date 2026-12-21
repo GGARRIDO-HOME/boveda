@@ -108,8 +108,9 @@ def test_motor_nodos_inventario_y_buscar(monkeypatch, capsys):
         def __init__(self):
             self.conexiones = {"nodo5": object()}
 
-        def inventario(self, nodo):
-            return [{"id": "201", "tipo": "ct", "nombre": "a", "estado": "running", "permitido": True}]
+        def inventario_nodo(self, nodo):          # 0.9.1: con el nivel del nodo
+            return {"guests": [{"id": "201", "tipo": "ct", "nombre": "a", "estado": "running", "permitido": True}],
+                    "nivel": "secretos"}
 
         def buscar(self, lugar):
             assert lugar == op.Lugar("nodo5", "201")

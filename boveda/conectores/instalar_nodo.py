@@ -32,6 +32,11 @@ Rotación (solo desde la consola del nodo; ninguna orden forzada llega aquí):
     línea sin ese `command=` o un comentario que cite la clave no cuentan. No deja authorized_keys sin claves.
   Estas tres no tocan los límites, la configuración ni su serie, y no escriben nada si no cambia algo. Lo que cambian
   queda en syslog (auth), con huellas y sin contenido.
+  - `--nivel OBJ=NIVEL` (0.9.1, una o varias veces, sola): el nivel de la bóveda en cada objetivo (`nodo`, un CT o VM;
+    en una máquina, `local`): `lectura` (ver, sin escribir nada), `secretos` (lo de siempre, el valor si no se dice) o
+    `root` (el catálogo de root, cada operación firmada por la passkey). Cambia solo eso en los límites; la bóveda no
+    puede subírselo (una configuración firmada que pida más se rechaza). Queda en syslog. Una instalación nueva
+    conserva los niveles que hubiera.
 
 0.7.1, una máquina cualquiera (docs/DESTINOS.md). Lo lanza el programa de alta que se descarga con la línea de la
 página «Destinos» (boveda/destinos_alta.py), nunca a mano:
@@ -398,6 +403,55 @@ def retirar_clave_ssh(raiz: str, huella: str, *, registrar=None) -> int:
     return len(quitadas)
 
 
+NIVEL_ARG = re.compile(r"(nodo|local|[1-9][0-9]{0,8})=(lectura|secretos|root)")
+
+
+def cambiar_niveles(raiz: str, pares: list, *, registrar=None) -> list:
+    """0.9.1: `--nivel OBJ=NIVEL` (una o varias veces), solo desde la consola: el nivel de cada objetivo en los límites
+    (lectura, secretos o root). `secretos` es lo de siempre y no se escribe. Sube o baja: aquí manda la persona. No
+    toca nada más. -> [«OBJ: antes -> ahora»] de lo que cambió."""
+    ruta_lim = os.path.join(raiz, "etc/boveda", of.LIMITES_NOMBRE)
+    if not os.path.exists(ruta_lim):
+        raise ErrorInstalacion("aún no hay límites aquí: instala antes el receptor (la orden de «Nodos» o «Destinos»)")
+    lim = _leer_json(ruta_lim, "los límites")
+    try:
+        of.validar_limites(lim)
+    except of.ConfiguracionNoValida as e:
+        raise ErrorInstalacion(f"los límites instalados no son válidos: {e}")
+    maquina = of.es_maquina(lim)
+    niveles = dict(lim.get("niveles") or {})
+    cambios = []
+    for p in pares:
+        m = NIVEL_ARG.fullmatch(p or "")
+        if not m:
+            raise ErrorInstalacion(f"--nivel: {p!r} no es OBJ=NIVEL (OBJ: nodo, local o un CT; NIVEL: lectura, "
+                                   "secretos o root)")
+        obj, nivel = m.groups()
+        if maquina and obj not in ("local", "nodo") or not maquina and obj == "local":
+            raise ErrorInstalacion(f"--nivel: {obj} no es un objetivo de esta máquina "
+                                   + ("(local o nodo)" if maquina else "(nodo o un CT o VM)"))
+        antes = niveles.get(obj, of.NIVEL_DEFECTO)
+        if nivel == of.NIVEL_DEFECTO:
+            niveles.pop(obj, None)
+        else:
+            niveles[obj] = nivel
+        if antes != nivel:
+            cambios.append(f"{obj}: {antes} -> {nivel}")
+    if not cambios:
+        return []
+    nuevo = {k: v for k, v in lim.items() if k != "niveles"}
+    if niveles:
+        nuevo["niveles"] = niveles
+    try:
+        of.validar_limites(nuevo)
+    except of.ConfiguracionNoValida as e:
+        raise ErrorInstalacion(str(e))
+    _Cambios().escribir(ruta_lim, (json.dumps(nuevo, indent=2, sort_keys=True) + "\n").encode(), 0o644)
+    if registrar is not None:
+        registrar(f"niveles de la bóveda cambiados por {_quien()}: {'; '.join(cambios)}")
+    return cambios
+
+
 def _ssh_usuarios(previos: dict, nuevos) -> dict:
     """0.7.3: los usuarios cuyo authorized_keys puede tocar la bóveda (solo sus líneas `boveda:*`). Como las raíces,
     solo se amplían desde aquí; sin ninguno, la clave no aparece en los límites."""
@@ -448,6 +502,7 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
             "raices": sorted(set(previos.get("raices", [])) | set(raices)),
             "raices_nodo": sorted(set(previos.get("raices_nodo", [])) | set(raices_nodo)),
             **_ssh_usuarios(previos, ssh_usuarios),
+            **({"niveles": previos["niveles"]} if previos.get("niveles") else {}),     # 0.9.1: se conservan
         })
     except of.ConfiguracionNoValida as e:
         raise ErrorInstalacion(str(e))
@@ -518,7 +573,9 @@ def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre
     try:
         limites = of.validar_limites({"version": 1, "modo": of.MODO_MAQUINA, "nodo": nombre,
                                       "raices": sorted(set((lim_actual or {}).get("raices", [])) | set(raices)),
-                                      **_ssh_usuarios(lim_actual or {}, ssh_usuarios)})
+                                      **_ssh_usuarios(lim_actual or {}, ssh_usuarios),
+                                      **({"niveles": lim_actual["niveles"]} if (lim_actual or {}).get("niveles")
+                                         else {})})
     except of.ConfiguracionNoValida as e:
         raise ErrorInstalacion(str(e))
     if os.path.exists(ruta_firmante):
@@ -602,8 +659,27 @@ def main(argv=None) -> int:
     ap.add_argument("--ssh-usuario", default="",
                     help="0.7.3: usuarios (separados por coma) en cuyo authorized_keys la bóveda puede poner y quitar "
                          "SUS claves (líneas boveda:<secreto>); nada más de ese fichero")
+    ap.add_argument("--nivel", action="append", default=[], metavar="OBJ=NIVEL",
+                    help="0.9.1: el nivel de la bóveda en un objetivo (nodo, local o un CT): lectura, secretos o root. "
+                         "Va solo, sin las opciones de instalar")
     ap.add_argument("--raiz", default="/", help="prefijo de las rutas: solo para pruebas (sin él, root)")
     a = ap.parse_args(argv)
+    if a.nivel:
+        otras = (a.nodo, a.clave_pub, a.firmante_pub, a.ip_boveda, a.ct, a.raices, a.raices_nodo, a.reemplazar_firmante,
+                 a.anadir_firmante, a.retirar_clave_ssh, a.maquina, a.ssh_usuario)
+        if any(otras) or a.libre or a.excluir:
+            print("instalar_nodo: --nivel va solo", file=sys.stderr)
+            return 2
+        if a.raiz == "/" and os.geteuid() != 0:
+            print("instalar_nodo: hay que ser root", file=sys.stderr)
+            return 2
+        try:
+            cambios = cambiar_niveles(a.raiz, a.nivel, registrar=_registrar_syslog)
+        except ErrorInstalacion as e:
+            print(f"instalar_nodo: {e}", file=sys.stderr)
+            return 2
+        print("instalar_nodo: " + (f"niveles: {', '.join(cambios)}" if cambios else "los niveles ya estaban así"))
+        return 0
     if a.libre or a.maquina is not None:
         return _main_maquina(a)
     if a.raiz == "/" and os.geteuid() != 0:

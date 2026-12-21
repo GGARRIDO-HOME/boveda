@@ -471,6 +471,13 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
   ficheros entregados, operaciones a medias y personas nuevas, sin la identidad. Corre en el hilo de `servidor.py`
   una vez al día, pasada su hora.
 
+## Hecho en la 0.9.1
+
+- Niveles en los límites (`orden_forzada.exigir_nivel`, `instalar_nodo.py --nivel`). Lo que dijo cada máquina queda
+  en `niveles.json` (`boveda/niveles.py`); la ficha de la máquina y la del nodo lo enseñan con la orden de consola.
+- «Quién entra dónde» en Claves SSH (`boveda/quien_entra.py`, `boveda.motor.quien_entra`, operación `claves_listar`),
+  y «Claves SSH de esta máquina» en su ficha.
+
 ## Siguiente paso
 
-La 0.9.1: niveles en los límites y `claves_listar` (docs/DISENO-0.9.md §6).
+La 0.9.2: passkeys registradas en la máquina y la orden firmada por la passkey (docs/DISENO-0.9.md §2).

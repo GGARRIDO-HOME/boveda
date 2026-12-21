@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(explorar(c, op.Lugar(nodo, args[2])), sort_keys=True))
             return 0
         if accion == "inventario":
-            print(json.dumps({"guests": c.inventario(nodo)}, sort_keys=True))
+            print(json.dumps(c.inventario_nodo(nodo), sort_keys=True))     # 0.9.1: con el nivel del nodo
             return 0
         if accion == "buscar":
             ficheros = c.buscar(op.Lugar(nodo, args[2]))

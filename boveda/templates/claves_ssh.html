@@ -55,6 +55,29 @@
   {% if not lista and not sin %}<section class="caja"><p class="vacio">Nada con este filtro.</p></section>{% endif %}
 {% endif %}
 
+{# 0.9.1: lo que dicen las propias máquinas (claves_listar, nivel lectura), cruzado por huella. #}
+<section class="caja" id="quien-entra">
+  <h2>Quién entra dónde</h2>
+  <p class="suave">Lo que dice cada máquina: qué claves privadas tienen sus usuarios (solo la huella) y qué claves aceptan en su <code>authorized_keys</code>, como qué usuario. Se cruzan por la huella, también con las claves que guarda la bóveda.</p>
+  {% if desbloqueada %}<form method="post" action="{{ url_for('vistas_web.claves_ssh_mirar') }}" data-hoja><input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button class="boton secundario" type="submit">{{ icono("buscar") }}Mirar las claves de las máquinas</button></form>{% endif %}
+  {% if not cruce %}<p class="vacio">Todavía no se ha mirado.{% if not desbloqueada %} Desbloquea la bóveda para mirarlo.{% endif %}</p>
+  {% else %}
+  <p class="suave">Mirado el {{ cruce_cuando[:16]|replace("T", " ") }}.</p>
+  {% for f in cruce.fallos %}<div class="aviso">{{ f.texto }} no contestó: {{ f.motivo }}</div>{% endfor %}
+  <ul class="filas" id="cruce">{% for c in cruce.claves %}
+    <li><span class="punto p-{{ c.est }}" aria-hidden="true"></span>{{ icono("llave") }}
+      <span class="crece"><code>{{ c.huella }}</code>
+        {% if c.es_entrada %} <span class="etiqueta">la clave de entrada de la bóveda</span>{% endif %}
+        {% for b in c.boveda %} <a href="{{ url_for('ver_secreto', nombre=b) }}"><code>{{ b }}</code></a>{% endfor %}
+        <small>{% if c.privadas %}La privada, en {% for p in c.privadas %}{{ p.texto }} ({{ p.usuario }}, <code>{{ p.ruta }}</code>){{ ", " if not loop.last }}{% endfor %}.{% elif c.boveda %}La privada, en la bóveda.{% elif not c.es_entrada %}Nadie conocido tiene la privada.{% endif %}
+          {% if c.entra %}Entra en {% for e in c.entra %}{{ e.texto }} como {{ e.usuario }}{% if e.desde %} (solo desde {{ e.desde }}){% endif %}{% if e.command %} (con una orden fija){% endif %}{{ ", " if not loop.last }}{% endfor %}.{% else %}No entra en ninguna máquina mirada.{% endif %}</small>
+        {% if c.sin_origen %}<small class="mal">Entra y no se sabe de quién es: si nadie la usa, quítala de esa máquina.</small>{% endif %}
+        {% if c.en_todo %}<small class="mal">Entra en {{ c.entra|map(attribute="lugar")|unique|list|length }} máquinas: mejor una clave por uso.</small>{% endif %}</span></li>
+  {% endfor %}</ul>
+  {% endif %}
+</section>
+
 <section class="caja">
   <h2>La clave con la que entra la bóveda</h2>
   <p>La bóveda entra en los nodos y destinos con su propia clave. Se rota sin dejar a nadie fuera: la nueva se añade, se comprueba y después se quita la vieja.</p>

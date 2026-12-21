@@ -124,7 +124,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.9.0"
+VERSION_RECEPTOR = "0.9.1"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -407,6 +407,9 @@ OPERACIONES = {
     # líneas de la bóveda que tiene. La clave llega por stdin.
     "autorizar": (("objetivo", "usuario", "comentario", "accion"), True),
     "autorizadas": (("objetivo", "usuario"), False),
+    # 0.9.1, nivel `lectura`: por usuario, las claves privadas de su ~/.ssh (solo la pública o la huella) y las líneas
+    # de su authorized_keys (tipo, clave pública, from=, si lleva command=, comentario). Nunca una privada.
+    "claves_listar": (("objetivo",), False),
     # 0.7.3: rotar la clave con la que la bóveda entra en una máquina (solo `local`, en modo máquina): leer las suyas,
     # añadir otra con las MISMAS opciones (`command=`, `restrict`, `from=`) o dejar solo una. La clave, por stdin.
     "entrada": (("objetivo", "accion_entrada"), True),
@@ -419,7 +422,21 @@ OPERACIONES = {
     # Solo `configurar nodo`: el contenido firmado va por stdin (ver `_leer_envoltorio`).
     OPERACION_CONFIGURAR: (("objetivo",), True),
 }
-OPERACIONES_DE_LECTURA_LIBRE = {"inventario", "buscar", "leer_adoptar", "huellas_copias", "servicios"}
+OPERACIONES_DE_LECTURA_LIBRE = {"inventario", "buscar", "leer_adoptar", "huellas_copias", "servicios", "claves_listar"}
+
+# 0.9.1: el nivel de cada objetivo (un CT o VM, el propio nodo, o `local` en una máquina) lo fijan los límites, desde la
+# consola (`instalar_nodo.py --nivel OBJ=NIVEL`). Sin decir nada, `secretos`: lo de siempre. La configuración firmada
+# puede BAJARLO (la bóveda renuncia), nunca subirlo.
+NIVELES = ("lectura", "secretos", "root")
+NIVEL_DEFECTO = "secretos"
+# Lo que basta con `lectura`: mirar, sin escribir nada.
+OPERACIONES_DE_NIVEL_LECTURA = {"inventario", "buscar", "leer_adoptar", "huellas_copias", "servicios", "claves_listar",
+                                "vivo", "leer", "leer_dentro", "estado", "en_fallo", "contenedores", "prueba_http",
+                                "postgres_estado", "autorizadas"}
+# Lo que no depende del nivel: el cerrojo, recibir la configuración y la propia clave de entrada (que no amplía nada).
+OPERACIONES_SIN_NIVEL = {"cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar", "configurar", "entrada"}
+# 0.9.3: las del catálogo de root. Vacío hasta entonces.
+OPERACIONES_DE_ROOT: set = set()
 OPERACIONES_DE_CT = {"buscar", "leer_adoptar", "servicios", "vivo",
                      "reiniciar", "estado", "en_fallo", "contenedores", "prueba_http", "recrear",
                      "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado",
@@ -910,7 +927,7 @@ def validar_configuracion(c):
     if not isinstance(c, dict):
         raise ConfiguracionNoValida("la configuración tiene que ser un diccionario")
     claves = {"version", "serie", "nodo", "cts", "nodo_ficheros", "postfix_mapa", "ruta_binarios", "registro",
-              "cerrojo", "maquina"}
+              "cerrojo", "maquina", "niveles"}
     if set(c) - claves:
         raise ConfiguracionNoValida(f"claves desconocidas: {', '.join(sorted(set(c) - claves))}")
     if c.get("version") != 1:
@@ -940,6 +957,9 @@ def validar_configuracion(c):
         if not isinstance(ct, str) or not re.fullmatch(r"[0-9]{1,9}", ct) or not isinstance(e, dict):
             raise ConfiguracionNoValida(f"CT no válido: {ct!r}")
         _validar_ct(ct, e)
+    if "niveles" in c:
+        # 0.9.1: la bóveda renuncia a un nivel (solo bajarlo: comprobar_limites lo mira contra los límites).
+        _validar_niveles(c["niveles"], "maquina" in c, "la configuración")
     if "maquina" in c:
         # 0.7.1: lo que la bóveda puede tocar en una máquina: la misma forma que un CT.
         if not isinstance(c["maquina"], dict):
@@ -1069,7 +1089,7 @@ def validar_limites(l):
     if isinstance(l, dict) and l.get("modo") == MODO_MAQUINA:
         return _validar_limites_maquina(l)
     if not isinstance(l, dict) or set(l) - {"version", "nodo", "cts", "excluidos", "raices", "raices_nodo", "pve",
-                                            "ssh_usuarios"} \
+                                            "ssh_usuarios", "niveles"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites: forma no válida (version 1, nodo, cts, excluidos, raices, "
                                     "raices_nodo)")
@@ -1090,6 +1110,8 @@ def validar_limites(l):
         raise ConfiguracionNoValida("los límites: raices_nodo tiene que ser una lista (puede estar vacía) de rutas "
                                     "absolutas del nodo")
     _validar_ssh_usuarios(l)
+    if "niveles" in l:
+        _validar_niveles(l["niveles"], False, "los límites")
     return l
 
 
@@ -1103,7 +1125,8 @@ def _validar_ssh_usuarios(l):
 
 def _validar_limites_maquina(l):
     """Los límites de una máquina: versión, modo, su nombre y sus raíces (de su propio disco). Nada más."""
-    if not {"version", "modo", "nodo", "raices"} <= set(l) <= {"version", "modo", "nodo", "raices", "ssh_usuarios"} \
+    if not {"version", "modo", "nodo", "raices"} <= set(l) <= {"version", "modo", "nodo", "raices", "ssh_usuarios",
+                                                                "niveles"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites de la máquina: forma no válida (version 1, modo, nodo, raices)")
     if not isinstance(l["nodo"], str) or not NODO.fullmatch(l["nodo"]):
@@ -1113,7 +1136,46 @@ def _validar_limites_maquina(l):
         raise ConfiguracionNoValida("los límites de la máquina: raices tiene que ser una lista de rutas absolutas que "
                                     "no sean del sistema")
     _validar_ssh_usuarios(l)
+    if "niveles" in l:
+        _validar_niveles(l["niveles"], True, "los límites")
     return l
+
+
+def _validar_niveles(niveles, maquina: bool, donde: str) -> None:
+    """0.9.1: {objetivo: nivel}. En una máquina, `local` y `nodo`; en un nodo, `nodo` y números de CT o VM."""
+    if not isinstance(niveles, dict) or len(niveles) > 1000:
+        raise ConfiguracionNoValida(f"{donde}: niveles tiene que ser un diccionario")
+    for obj, n in niveles.items():
+        bueno = obj in ("local", "nodo") if maquina else (obj == "nodo" or re.fullmatch(r"[1-9][0-9]{0,8}", str(obj)))
+        if not isinstance(obj, str) or not bueno or n not in NIVELES:
+            raise ConfiguracionNoValida(f"{donde}: nivel no válido para {obj!r} (lectura, secretos o root)")
+
+
+def nivel_de(limites, objetivo: str, cfg=None) -> str:
+    """El nivel con el que la bóveda trabaja en `objetivo`: el de los límites, o menos si la configuración lo baja."""
+    n = (limites.get("niveles") or {}).get(objetivo, NIVEL_DEFECTO)
+    bajado = ((cfg or {}).get("niveles") or {}).get(objetivo)
+    if bajado in NIVELES and NIVELES.index(bajado) < NIVELES.index(n):
+        n = bajado
+    return n
+
+
+def nivel_necesario(op: str):
+    if op in OPERACIONES_SIN_NIVEL:
+        return None
+    if op in OPERACIONES_DE_ROOT:
+        return "root"
+    return "lectura" if op in OPERACIONES_DE_NIVEL_LECTURA else "secretos"
+
+
+def exigir_nivel(limites, cfg, op: str, objetivo: str) -> None:
+    necesita = nivel_necesario(op)
+    if necesita is None:
+        return
+    tiene = nivel_de(limites, objetivo, cfg)
+    if NIVELES.index(tiene) < NIVELES.index(necesita):
+        raise Parada(RECHAZO, f"{op} necesita el nivel «{necesita}» en {objetivo} y tiene «{tiene}»: se sube desde la "
+                              f"consola (instalar_nodo.py --nivel {objetivo}={necesita})")
 
 
 def es_maquina(l) -> bool:
@@ -1152,6 +1214,10 @@ def comprobar_limites(c, l):
     raíz por prefijo de directorio (no por cadena), y las que el nodo puede ver se resuelven por completo:
     un enlace que escape de la raíz no pasa. Las rutas que están dentro de un CT no las ve el nodo: se
     comprueban por su forma (raíz y `..`), no por su contenido."""
+    for obj, n in (c.get("niveles") or {}).items():
+        if NIVELES.index(n) > NIVELES.index(nivel_de(l, obj)):
+            raise ConfiguracionNoValida(f"la configuración pide el nivel «{n}» en {obj}, más que los límites: el nivel "
+                                        "solo se sube desde la consola")
     if es_maquina(l):
         return _comprobar_limites_maquina(c, l)
     raices, raices_nodo = l["raices"], l.get("raices_nodo", [])
@@ -2083,6 +2149,7 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
     limites = _limites(ruta_config)
     maquina = es_maquina(limites)
     objetivo_valido(limites, op, args[0])
+    exigir_nivel(limites, cfg, op, args[0])           # 0.9.1
     if op in OPERACIONES_DE_LECTURA_LIBRE:
         return lectura_libre(op, args, cfg, entrada, limites)
     permisos(cfg, op, args)
@@ -2154,6 +2221,12 @@ def lectura_libre(op, args, cfg, entrada, limites):
         _anotar_huellas(cfg, args[0], len(_huellas_pedidas(entrada)))
     if op == "huellas_copias" and args[0] == "nodo":
         return huellas_en_nodo(_huellas_pedidas(entrada))
+    if op == "claves_listar":
+        tipo = None if args[0] in ("nodo", OBJETIVO_LOCAL) else tipo_de_guest(limites, args[0])
+        rc, salida = _correr(cfg, args[0], GUION_CLAVES_LISTAR, [], None, TOPE_SALIDA_TEXTO * 4, tipo=tipo)
+        if rc != 0:
+            raise Parada(FALLO, "no se pudieron listar las claves")
+        return claves_listadas(salida)
     tipo = OBJETIVO_LOCAL if maquina else tipo_de_guest(limites, args[0])
     if op == "buscar":
         rc, salida = _correr(cfg, args[0], GUION_BUSCAR, [str(BUSCAR_PROFUNDIDAD), str(BUSCAR_MAX), *limites["raices"]],
@@ -2185,6 +2258,72 @@ def lectura_libre(op, args, cfg, entrada, limites):
             raise Parada(FALLO, "no se pudo mirar el guest (¿falta base64?)")
         return huellas_en_cosecha(salida, pedidas, raices, maquina=maquina)
     raise Parada(RECHAZO, "operación desconocida")
+
+
+# 0.9.1: `claves_listar`. Por cada usuario de /etc/passwd con ~/.ssh: sus privadas (solo la pública de al lado, o la
+# huella de ssh-keygen; NUNCA el contenido) y las líneas de su authorized_keys (sin enlaces, salvo el de root de Proxmox).
+# Lo que sale se vuelve a validar campo a campo en `claves_listadas`.
+GUION_CLAVES_LISTAR = r'''
+set -u
+awk -F: 'NF >= 6 {print $1 " " $6}' /etc/passwd 2>/dev/null | head -n 500 | while read -r u h; do
+  d="$h/.ssh"
+  [ -d "$d" ] && [ ! -L "$d" ] || continue
+  for f in "$d"/*; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    case "$f" in *.pub|*/authorized_keys|*/authorized_keys2|*/known_hosts*|*/config) continue;; esac
+    head -c 64 "$f" 2>/dev/null | grep -q "PRIVATE KEY" || continue
+    if [ -f "$f.pub" ] && [ ! -L "$f.pub" ]; then
+      printf 'PRIV %s %s %s\n' "$u" "$f" "$(head -n 1 "$f.pub" | cut -d' ' -f1,2)"
+    elif command -v ssh-keygen >/dev/null 2>&1; then
+      printf 'PRIVH %s %s %s\n' "$u" "$f" "$(ssh-keygen -l -f "$f" 2>/dev/null | cut -d' ' -f2)"
+    else
+      printf 'PRIVH %s %s ?\n' "$u" "$f"
+    fi
+  done
+  for a in "$d/authorized_keys" "$d/authorized_keys2"; do
+    if [ -L "$a" ]; then [ "$(readlink "$a")" = /etc/pve/priv/authorized_keys ] || continue; fi
+    [ -f "$a" ] || continue
+    head -c 1048576 "$a" | awk -v u="$u" '
+      /^[ \t]*(#|$)/ { next }
+      {
+        if (!match($0, /(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+\/=]+/)) next
+        opc = substr($0, 1, RSTART - 1); clave = substr($0, RSTART, RLENGTH); com = substr($0, RSTART + RLENGTH)
+        sub(/^[ \t]+/, "", com); gsub(/[ \t]+/, "_", com); if (com == "") com = "-"
+        desde = "-"
+        if (match(opc, /from="[^"]*"/)) desde = substr(opc, RSTART + 6, RLENGTH - 7)
+        cmd = (opc ~ /command=/) ? "si" : "no"
+        print "AUT " u " " clave " " desde " " cmd " " com
+      }'
+  done
+done
+'''
+TIPOS_LISTAR = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+                "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
+BLOB_LISTAR = re.compile(r"[A-Za-z0-9+/]{16,8192}={0,2}")
+HUELLA_SHA256_TXT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+DESDE_LISTAR = re.compile(r"[0-9A-Fa-f:.,/*!?-]{1,500}")
+COMENTARIO_LISTAR = re.compile(r"[\x21-\x7e]{1,100}")
+MAX_CLAVES_LISTAR = 2000
+
+
+def claves_listadas(salida: bytes) -> bytes:
+    """Lo que devuelve GUION_CLAVES_LISTAR, validado -> JSON {"privadas": [...], "autorizadas": [...]}. Una línea que no
+    tiene la forma exacta se descarta: si una privada se colara en la salida, no tendría la forma de ninguna."""
+    privadas, autorizadas = [], []
+    for linea in salida.decode("utf-8", "replace").splitlines():
+        p = linea.split(" ")
+        if len(p) == 5 and p[0] == "PRIV" and USUARIO_SSH.fullmatch(p[1]) and ruta_ok(p[2]) and p[3] in TIPOS_LISTAR \
+                and BLOB_LISTAR.fullmatch(p[4]):
+            privadas.append({"usuario": p[1], "ruta": p[2], "tipo": p[3], "blob": p[4]})
+        elif len(p) == 4 and p[0] == "PRIVH" and USUARIO_SSH.fullmatch(p[1]) and ruta_ok(p[2]):
+            privadas.append({"usuario": p[1], "ruta": p[2], "huella": p[3] if HUELLA_SHA256_TXT.fullmatch(p[3]) else ""})
+        elif len(p) == 7 and p[0] == "AUT" and USUARIO_SSH.fullmatch(p[1]) and p[2] in TIPOS_LISTAR \
+                and BLOB_LISTAR.fullmatch(p[3]) and (p[4] == "-" or DESDE_LISTAR.fullmatch(p[4])) and p[5] in ("si", "no"):
+            autorizadas.append({"usuario": p[1], "tipo": p[2], "blob": p[3], "desde": "" if p[4] == "-" else p[4],
+                                "command": p[5] == "si",
+                                "comentario": p[6] if p[6] != "-" and COMENTARIO_LISTAR.fullmatch(p[6]) else ""})
+    return (json.dumps({"privadas": privadas[:MAX_CLAVES_LISTAR], "autorizadas": autorizadas[:MAX_CLAVES_LISTAR]},
+                       sort_keys=True) + "\n").encode()
 
 
 PROYECTO_COMPOSE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -2447,7 +2586,7 @@ def inventario(cfg, limites) -> bytes:
                  re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", nombre or "") else "",
                  "estado": estados.get(gid, "desconocido") if re.fullmatch(r"[a-z]{1,20}", estados.get(gid, "x"))
                  else "desconocido",
-                 "permitido": guest_en_limites(limites, gid)}
+                 "permitido": guest_en_limites(limites, gid), "nivel": nivel_de(limites, gid, cfg)}
             if tipo == "vm":
                 agente = conf.get("agent", "")
                 activado = agente.startswith("1") or "enabled=1" in agente
@@ -2463,8 +2602,8 @@ def inventario(cfg, limites) -> bytes:
                         except OSError:
                             pass
             guests.append(g)
-    return (json.dumps({"nodo": limites["nodo"], "receptor": VERSION_RECEPTOR, "guests": guests},
-                       sort_keys=True) + "\n").encode()
+    return (json.dumps({"nodo": limites["nodo"], "receptor": VERSION_RECEPTOR, "guests": guests,
+                        "nivel": nivel_de(limites, "nodo", cfg)}, sort_keys=True) + "\n").encode()
 
 
 MAX_CONTENEDORES_INVENTARIO = 500
@@ -2488,6 +2627,7 @@ def inventario_maquina(cfg, limites) -> bytes:
                 if CONTENEDOR.fullmatch(nombre) and re.fullmatch(r"[a-z]{1,20}", estado):
                     contenedores.append({"nombre": nombre, "estado": estado})
     return (json.dumps({"nodo": limites["nodo"], "modo": MODO_MAQUINA, "receptor": VERSION_RECEPTOR, "docker": docker,
+                        "nivel": nivel_de(limites, OBJETIVO_LOCAL, cfg),
                         "contenedores": contenedores[:MAX_CONTENEDORES_INVENTARIO]}, sort_keys=True) + "\n").encode()
 
 

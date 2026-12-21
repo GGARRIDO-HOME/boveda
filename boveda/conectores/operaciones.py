@@ -393,6 +393,11 @@ class Operaciones:
         salida = self._correr(lugar, "autorizadas", [usuario], None, TOPE_SALIDA_TEXTO)
         return [l for l in salida.decode("ascii").split("\n") if l]
 
+    def claves_listar(self, lugar: Lugar) -> dict:
+        """0.9.1: las claves SSH de la máquina, por usuario: sus privadas (solo la pública o la huella) y las líneas de
+        su authorized_keys. Nivel `lectura`. -> {"privadas": [...], "autorizadas": [...]}, cada una con su «huella»."""
+        return claves_listar_valido(self._correr(lugar, "claves_listar", [], None, TOPE_SALIDA_TEXTO * 4))
+
     def entrada(self, lugar: Lugar, accion: str, linea: str | None = None) -> list:
         """0.7.3: las claves con las que la bóveda entra en una máquina («tipo blob», sin comentario). `anadir` suma
         `linea` con las mismas restricciones que la que hay; `dejar` deja solo `linea`. -> las que quedan."""
@@ -639,6 +644,10 @@ class Orden(Operaciones):
     # ── 0.5: lectura para adoptar, inventario y huellas de copias ──────────────
     def inventario(self, nodo: str) -> list:
         """Los CT y VM del nodo, tal como los da el nodo (`inventario nodo`). -> [dict] ya comprobados."""
+        return self.inventario_nodo(nodo)["guests"]
+
+    def inventario_nodo(self, nodo: str) -> dict:
+        """0.9.1: el inventario con el nivel del propio nodo. -> {"guests": [...], "nivel": "lectura"|…|""}."""
         salida = self._correr(self.lugar_nodo(nodo), "inventario", [], None, TOPE_SALIDA_TEXTO * 4)
         try:
             d = json.loads(salida.decode("utf-8"))
@@ -655,9 +664,10 @@ class Orden(Operaciones):
                                "nombre": str(g.get("nombre") or "")[:63],
                                "estado": str(g.get("estado") or "desconocido")[:20],
                                "permitido": g["permitido"],
+                               **({"nivel": g["nivel"]} if g.get("nivel") in of.NIVELES else {}),
                                **({"agente": g.get("agente") if g.get("agente") in ("no", "activado", "responde")
                                    else "no"} if g["tipo"] == "vm" else {})})
-        return limpio
+        return {"guests": limpio, "nivel": d.get("nivel") if d.get("nivel") in of.NIVELES else ""}
 
     def buscar(self, lugar: Lugar) -> list:
         """Ficheros con aspecto de secretos del guest: [(ruta, tamaño, fecha epoch)]. Sin contenidos."""
@@ -725,7 +735,8 @@ class Orden(Operaciones):
                         and of.CONTENEDOR.fullmatch(c["nombre"]) and isinstance(c.get("estado"), str)
                         and ESTADO.fullmatch(c["estado"])]
         return {"receptor": receptor if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){1,3}", receptor) else "",
-                "docker": d.get("docker") is True, "contenedores": contenedores}
+                "docker": d.get("docker") is True, "contenedores": contenedores,
+                **({"nivel": d["nivel"]} if d.get("nivel") in of.NIVELES else {})}
 
     def configurar_nodo(self, nodo: str, envoltorio: bytes) -> str:
         """Manda al nodo una configuración firmada (`configurar nodo`, fase E). `envoltorio` es el JSON de
@@ -801,6 +812,53 @@ def vivo_valido(salida: bytes, pedidas: set) -> dict:
             "ficheros": epochs(d["ficheros"], lambda f: isinstance(f, str) and of.ruta_ok(f))}
 
 
+def huella_de_blob(blob: str) -> str:
+    """«SHA256:…», la de `ssh-keygen -lf`, del blob en base64 de una clave pública."""
+    import base64
+    try:
+        crudo = base64.b64decode(blob, validate=True)
+    except ValueError:
+        return ""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(crudo).digest()).decode("ascii").rstrip("=")
+
+
+def claves_listar_valido(salida: bytes) -> dict:
+    """0.9.1: la respuesta de `claves_listar`, validada otra vez aquí campo a campo (lo que contesta el otro lado no
+    se cree a ciegas) y con la huella de cada clave. Ningún blob que no sea base64 de una pública sale."""
+    try:
+        d = json.loads(salida.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ComprobacionFallida("la lista de claves no es JSON") from None
+    if not isinstance(d, dict) or not isinstance(d.get("privadas"), list) or not isinstance(d.get("autorizadas"), list):
+        raise ComprobacionFallida("la lista de claves no tiene la forma esperada")
+    privadas, autorizadas = [], []
+    for p in d["privadas"][:of.MAX_CLAVES_LISTAR]:
+        if not (isinstance(p, dict) and isinstance(p.get("usuario"), str) and of.USUARIO_SSH.fullmatch(p["usuario"])
+                and isinstance(p.get("ruta"), str) and of.ruta_ok(p["ruta"])):
+            continue
+        if isinstance(p.get("blob"), str) and p.get("tipo") in of.TIPOS_LISTAR and of.BLOB_LISTAR.fullmatch(p["blob"]):
+            h = huella_de_blob(p["blob"])
+        else:
+            h = p.get("huella") if isinstance(p.get("huella"), str) and of.HUELLA_SHA256_TXT.fullmatch(p["huella"]) \
+                else ""
+        privadas.append({"usuario": p["usuario"], "ruta": p["ruta"], "huella": h,
+                         "tipo": p.get("tipo") if p.get("tipo") in of.TIPOS_LISTAR else ""})
+    for a in d["autorizadas"][:of.MAX_CLAVES_LISTAR]:
+        if not (isinstance(a, dict) and isinstance(a.get("usuario"), str) and of.USUARIO_SSH.fullmatch(a["usuario"])
+                and a.get("tipo") in of.TIPOS_LISTAR and isinstance(a.get("blob"), str)
+                and of.BLOB_LISTAR.fullmatch(a["blob"])):
+            continue
+        h = huella_de_blob(a["blob"])
+        if not h:
+            continue
+        desde = a.get("desde") if isinstance(a.get("desde"), str) and of.DESDE_LISTAR.fullmatch(a["desde"]) else ""
+        com = a.get("comentario") if isinstance(a.get("comentario"), str) \
+            and of.COMENTARIO_LISTAR.fullmatch(a["comentario"]) else ""
+        autorizadas.append({"usuario": a["usuario"], "tipo": a["tipo"], "huella": h, "desde": desde,
+                            "command": a.get("command") is True, "comentario": com})
+    return {"privadas": privadas, "autorizadas": autorizadas}
+
+
 class SshLibre(Guiones):
     """0.7.1, un destino en modo libre: el MISMO guion de cada operación, por ssh directo con la clave y el known_hosts
     de la bóveda (las opciones cerradas de `_opciones_ssh`), sin orden forzada en el destino. Quien tenga la clave
@@ -812,6 +870,7 @@ class SshLibre(Guiones):
     servicios = Orden.servicios
     leer_adoptar = Orden.leer_adoptar
     huellas_copias = Orden.huellas_copias      # 0.7.2: buscar copias antes de rotar, también en un destino libre
+    claves_listar = Orden.claves_listar        # 0.9.1: el mismo guion; la salida se filtra aquí
 
     def __init__(self, conexiones: dict):
         self.conexiones = dict(conexiones)
@@ -832,6 +891,17 @@ class SshLibre(Guiones):
     def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
         if op in ("buscar", "servicios", "leer_adoptar", "huellas_copias"):
             return self._explorar(lugar, op, args, tope, entrada)
+        if op == "claves_listar":
+            # 0.9.1: sin receptor que filtre allí, se filtra aquí con la misma función.
+            rc, salida, _error, excedida = of.correr_con_tope(
+                self._argv(lugar, of.GUION_CLAVES_LISTAR, [], None), None, tope, env=self._entorno(lugar))
+            if excedida:
+                raise SalidaExcesiva("claves_listar: la salida pasa del tope")
+            if rc == 255:
+                raise ErrorConexion(f"ssh a {lugar.nodo} falló")
+            if rc != 0:
+                raise FalloComando(f"claves_listar en {lugar.nodo}: código {rc}")
+            return of.claves_listadas(salida)
         if op == "entrada":
             # 0.7.3: sin receptor, la línea `boveda-libre` del usuario, con el mismo contrato que `entrada` del receptor.
             rc, salida, _error, excedida = of.correr_con_tope(

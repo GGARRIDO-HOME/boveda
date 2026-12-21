@@ -266,8 +266,55 @@ def claves_ssh():
             detalle = {"titulo": s["nombre"], "est": nv[s["nombre"]], "s": s,
                        "accesos": [{"maquina": texto(str(d.get("ct") or "")), "ct": str(d.get("ct") or ""),
                                     "como": _como(d)} for d in s["destinos"]]}
+    cuando, cruce = _quien_entra(claves, texto)
     return render_template("claves_ssh.html", claves=claves, lista=lista, sin=sin, nivel=nivel, vista=vista,
-                           cuentas=cuentas, mapa=mapa, detalle=detalle, sel=sel)
+                           cuentas=cuentas, mapa=mapa, detalle=detalle, sel=sel, cruce=cruce, cruce_cuando=cuando)
+
+
+def _quien_entra(claves: list, texto) -> tuple:
+    """0.9.1: lo último que contestaron las máquinas (`claves_listar`), cruzado con las claves de la bóveda y con su
+    clave de entrada. -> (cuándo, cruce) o ("", None) si no se ha mirado nunca."""
+    from . import nodos_conexion as NC
+    from . import quien_entra as QE
+    cuando, lugares = QE.cargar(A.cfg().estado)
+    if not cuando:
+        return "", None
+    secretos: dict = {}
+    for s in claves:
+        if s.get("huella_publica", "").startswith("SHA256:"):
+            secretos.setdefault(s["huella_publica"], []).append(s["nombre"])
+    pub = NC.publica(A.cfg().estado)
+    entrada = {NC.huella(pub.split()[1])} if pub else set()
+    nombres = lambda k: (f"el nodo {k[5:]}" if k.startswith("nodo:") else texto(k))      # noqa: E731
+    return cuando, QE.cruzar(lugares, secretos, entrada, nombres)
+
+
+@bp.post("/claves-ssh/mirar")
+@A.requiere_desbloqueo
+def claves_ssh_mirar():
+    """0.9.1: «Mirar las claves de las máquinas»: `claves_listar` (nivel lectura) en cada nodo, guest encendido y
+    destino. Solo huellas, usuarios y rutas: ningún contenido de una clave sale de las máquinas."""
+    import datetime
+    import json
+    from . import quien_entra as QE
+    r = A.motor().quien_entra()
+    if r.ok:
+        try:
+            lugares = json.loads(r.texto.strip().splitlines()[-1]).get("lugares")
+        except (ValueError, IndexError, AttributeError):
+            lugares = None
+        if isinstance(lugares, dict):
+            limpio = QE.guardar(A.cfg().estado, lugares,
+                                datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+            A.anotar_niveles({k: v.get("nivel") for k, v in limpio.items()})
+            A.auditar("claves-mirar", lugares=str(len(limpio)))
+            fallan = sum(1 for v in limpio.values() if not v["ok"])
+            texto = f"Miradas {len(limpio) - fallan} máquinas" + (f"; {fallan} no contestaron" if fallan else "")
+            return render_template("resultado.html", titulo="Quién entra dónde", ok=True, texto=texto,
+                                   volver=url_for("vistas_web.claves_ssh") + "#quien-entra")
+    return render_template("resultado.html", titulo="Quién entra dónde", ok=False,
+                           texto=(r.texto or "el motor no contestó")[-300:],
+                           volver=url_for("vistas_web.claves_ssh") + "#quien-entra"), 502
 
 
 PRIVADA = ("clave_ssh", "wireguard")

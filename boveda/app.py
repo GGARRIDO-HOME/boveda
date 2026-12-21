@@ -166,6 +166,29 @@ def cfg() -> Config:
     return current_app.config["BOVEDA"]
 
 
+def _hay_canal() -> bool:
+    """0.9.1: si hay al menos un canal de aviso comprobado (sin la extensión, en la instalación, no)."""
+    av = current_app.extensions["boveda"].get("avisos")
+    try:
+        return bool(av and av.comprobados())
+    except Exception:                                                 # noqa: BLE001
+        return False
+
+
+def anotar_niveles(vistos: dict) -> list:
+    """0.9.1: apunta el nivel que dijo cada máquina (boveda/niveles.py) y avisa por los canales si alguno cambió
+    (lo cambia la persona en la consola de esa máquina, o alguien con su root). -> los cambios."""
+    from . import niveles as NV
+    cambios = NV.anotar(cfg().estado, vistos)
+    if cambios:
+        try:
+            ext("avisos").avisar("nivel", "Cambió el nivel de la bóveda en " + NV.texto_cambios(cambios) +
+                                 ". Si no lo cambiaste tú desde la consola, mira quién tiene el root de esa máquina.")
+        except Exception:                                             # noqa: BLE001
+            log.exception("avisar de un nivel")
+    return cambios
+
+
 def motor() -> Motor:
     return ext("motor")
 
@@ -1734,9 +1757,19 @@ def _registrar(app: Flask) -> None:
             for v in _solo_ct(destino):
                 por_fichero.setdefault((v["servicio"], v["ruta"]), []).append(v["var"])
             solo_maquina = [{"servicio": k[0], "ruta": k[1], "variables": vs} for k, vs in por_fichero.items()]
+        from . import niveles as NV
+        nivel = NV.nivel(cfg().estado, destino)                 # 0.9.1: el que dijo la máquina la última vez
+        sin_canal = nivel == "root" and not _hay_canal()
+        from . import quien_entra as QE
+        claves_cuando, lugares = QE.cargar(cfg().estado)
+        claves_maquina = lugares.get(destino) if claves_cuando else None        # 0.9.1: lo último que dijo
         return render_template("maquina.html", m=m, bloques=bloques, ESTADOS=INF.ESTADOS, usados=usados,
                                migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), enteros=enteros,
-                               enteros_abre=abre, pendientes=pend, solo_maquina=solo_maquina, **extra), codigo
+                               enteros_abre=abre, pendientes=pend, solo_maquina=solo_maquina, nivel=nivel,
+                               nivel_que=NV.QUE_PUEDE, sin_canal=sin_canal, claves_maquina=claves_maquina,
+                               claves_cuando=claves_cuando,
+                               orden_nivel=lambda n: NV.orden_consola("local" if m["tipo"] == "Destino" else destino, n),
+                               **extra), codigo
 
     def _ruta_buena(r: str) -> bool:
         try:
