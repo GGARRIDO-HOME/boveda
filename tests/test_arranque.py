@@ -109,7 +109,7 @@ def test_crea_la_boveda_y_enseña_el_rescate_una_vez(sin_boveda):
     assert descifrar(datos / N.RUTAS_POR_DEFECTO["infra"], humana).strip() == b"{}"
     # Y ya no se puede volver a usar.
     assert c.get("/arranque").status_code == 409
-    csrf2 = csrf_de(c, "/salud")
+    csrf2 = csrf_de(c, "/")
     r2 = _post(c, csrf2, frase="otra frase distinta y larga")
     assert r2.status_code == 409
     assert cfg.identidad.read_bytes() == pathlib.Path(cfg.identidad).read_bytes()

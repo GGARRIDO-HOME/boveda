@@ -41,7 +41,7 @@ def test_la_regla_del_nombre_es_la_del_motor():
 def test_sin_sobrantes_no_sale_nada(abierto, doble):
     html = abierto.get("/vault/sobrantes").get_data(as_text=True)
     assert "Ninguno: cada clave del vault tiene su secreto en el mapa." in html
-    assert "sin secreto en el mapa" not in abierto.get("/salud").get_data(as_text=True).split("<details")[0]
+    assert 'data-clave="sobrantes"' not in abierto.get("/").get_data(as_text=True)     # 0.8.14: en el Resumen
 
 
 def test_lista_las_claves_sin_secreto_y_dice_cual_es_copia(abierto, doble):

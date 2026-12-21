@@ -12,9 +12,10 @@ from test_060_remoto import Cfg, bare, commit, repo
 
 def _boton(html):
     """0.8.5: el botón es «Publicar (N)» y abre el formulario que publica (antes, un enlace a /guardar)."""
-    m = re.search(r'<summary class="boton pendiente" id="pendiente-guardar"[^>]*>.*?</svg>([^<]+)</summary>\s*'
+    m = re.search(r'<summary class="boton pendiente" id="pendiente-guardar"[^>]*>.*?</svg>(.*?)</summary>\s*'
                   r'<form method="post" action="([^"]+)"', html, re.S)
-    return (m.group(2), m.group(1).strip()) if m else None
+    # 0.8.14: «Publicar » va en un <span class="texto-cab"> (en el móvil solo queda el número)
+    return (m.group(2), re.sub(r"<[^>]+>", "", m.group(1)).strip().replace("  ", " ")) if m else None
 
 
 # ── por subir (git de verdad, remoto en carpeta) ───────────────────────────────────────────────────────────────────
