@@ -121,6 +121,12 @@ Qué se avisa:
 **Regla:** el nivel `root` no se puede usar hasta que haya al menos un canal comprobado. Sin canal, la web lo dice y no
 deja pedir la operación.
 
+Dónde se guarda el secreto de cada canal (decidido al hacer la 0.9.0): en el estado de la bóveda
+(`avisos-secretos.json`, 0600), no en el vault. La comprobación nocturna avisa sin la sesión abierta, y la bóveda no
+guarda la identidad abierta para un temporizador (D2); un inicio de sesión desde un sitio nuevo se avisa también
+antes de desbloquear. Lo que da ese secreto es mandar mensajes por ese canal, nada más. Los envía un hijo del motor
+(`boveda.motor.avisos`), con el secreto por stdin: la web sigue sin abrir conexiones.
+
 Honestidad: los avisos los manda la bóveda. Un intruso en el CT de la bóveda puede callarlos, pero no puede hacer root
 sin la passkey (§2). Lo que sí queda siempre es el registro de cada máquina, fuera del CT de la bóveda.
 
@@ -138,7 +144,7 @@ sin la passkey (§2). Lo que sí queda siempre es el registro de cada máquina, 
 
 | Versión | Contenido |
 |---|---|
-| 0.9.0 | Avisos: canales (correo, Telegram, webhook) con comprobación y eventos de lo que ya existe (sesiones, passkeys, entregas y rotaciones a medias). La comprobación nocturna (A10). La clave de entrada de los nodos se rota desde la bóveda, avisando de cada cambio |
+| 0.9.0 | Avisos: canales (correo, Telegram, webhook) con comprobación y eventos de lo que ya existe (sesiones, passkeys, entregas y rotaciones a medias). La comprobación nocturna (A10). La clave de entrada de los nodos se rota desde la bóveda, avisando de cada cambio. **Hecha** |
 | 0.9.1 | Niveles en los límites (`lectura`, `secretos`, `root`) y `claves_listar`: en «Claves SSH», quién entra dónde, cruzando huellas |
 | 0.9.2 | Passkeys registradas en la máquina y orden firmada por la passkey, comprobada por el receptor. Con passkeys registradas, cambiar la clave de entrada de un nodo también la pide |
 | 0.9.3 | El catálogo de root: claves, `authorized_keys` de cualquier usuario, ficheros, servicios, usuarios. «Clave de fuera» |

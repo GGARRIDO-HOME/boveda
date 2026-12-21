@@ -11,10 +11,12 @@ que un corte a medias se retoma con `seguir`:
              las mismas restricciones, otra clave). Cuando la tienen todos, la nueva pasa a ser la de entrar y la
              anterior queda como `….vieja`.
   retirando  hay `….vieja`: ssh ofrece las dos (`operaciones._opciones_ssh`), así que nada deja de contestar. En cada
-             destino, entrando SOLO con la nueva, se deja solo ella (`entrada dejar`). Un nodo de Proxmox no deja
-             tocar la línea de root por su orden forzada: la nueva se le da desde su consola (la orden de «Nodos»
-             otra vez) y la vieja se quita con `--retirar-clave-ssh`. Cuando todos entran solo con la nueva, se
-             borra la vieja.
+             destino, entrando SOLO con la nueva, se deja solo ella (`entrada dejar`). Cuando todos entran solo con
+             la nueva, se borra la vieja.
+
+0.9.0: un nodo de Proxmox también, con `entrada nodo` (docs/DISENO-0.9.md, «La bóveda rota sola la clave con la que
+entra en los nodos»). Un nodo con un receptor anterior la rechaza: entonces sigue el camino de antes, desde su consola
+(la orden de «Nodos» otra vez, con la nueva ya como la de entrar, y `--retirar-clave-ssh` para la vieja).
 
 `cancelar` (solo añadiendo) quita la nueva de donde llegó y la borra. Salida: JSON con la fase, las huellas (nunca
 las claves privadas) y cómo está cada sitio. Códigos: 0 bien · 1 algo no se pudo (sale en `sitios`) · 2 petición
@@ -128,11 +130,44 @@ def _intentar(sitio: dict, hacer) -> bool:
     return False
 
 
+A_MANO = "a mano"
+RECEPTOR_VIEJO = ("su receptor es anterior a la 0.9.0: cuando la nueva sea la de entrar, pega una vez más en su Shell "
+                  "la orden de «Conectar un nodo»; desde entonces la bóveda la rota sola")
+
+
+def _lugar(c, s: dict):
+    return c.lugar_nodo(s["nombre"]) if s["clase"] == "nodo" else c.lugar(s["nombre"])
+
+
+# Lo que contesta un receptor anterior a la 0.9.0 a `entrada nodo` (orden_forzada.ejecutar de la 0.7.3 a la 0.8.14).
+RECHAZO_DE_ANTES = "se cambia desde su consola"
+
+
+def _en_nodo(c, s: dict, accion: str, linea: str) -> bool | None:
+    """0.9.0: `entrada nodo` en un nodo. -> True/False como `_intentar`, o None si su receptor es anterior y la
+    rechaza (entonces va por su consola, como antes). Otro rechazo (ya hay dos claves…) es un error del sitio."""
+    de_antes = []
+
+    def hacer():
+        try:
+            c.entrada(_lugar(c, s), accion, linea)
+        except op.OrdenRechazada as e:
+            if RECHAZO_DE_ANTES not in str(e):
+                raise
+            de_antes.append(True)
+    hecho = _intentar(s, hacer)
+    return None if de_antes else hecho
+
+
 def _anadir(c, nueva: str, sitios: list) -> bool:
     todo = True
     for s in sitios:
         if s["clase"] == "nodo":
-            s.update(estado="a mano", motivo="desde la consola del nodo, cuando la nueva sea la de entrar")
+            hecho = _en_nodo(c, s, "anadir", nueva)
+            if hecho is None:
+                s.update(estado=A_MANO, motivo=RECEPTOR_VIEJO)
+                continue
+            todo = hecho and todo
             continue
         todo = _intentar(s, lambda s=s: c.entrada(c.lugar(s["nombre"]), "anadir", nueva)) and todo
     return todo
@@ -142,14 +177,20 @@ def _retirar(c, nueva: str, sitios: list) -> bool:
     todo = True
     for s in sitios:
         if s["clase"] == "nodo":
+            hecho = _en_nodo(c, s, "dejar", nueva)
+            if hecho is not None:
+                todo = hecho and todo
+                continue
             def probar(n=s["nombre"]):
                 try:
                     c.cerrojo_leer(c.lugar_nodo(n))
                 except op.NoExiste:
                     pass
             if not _intentar(s, probar):
-                s.update(estado="pendiente", motivo="aún no entra con la nueva: pega en su Shell la orden de «Nodos»")
+                s.update(estado="pendiente", motivo="aún no entra con la nueva: " + RECEPTOR_VIEJO)
                 todo = False
+            else:
+                s.update(estado=A_MANO, motivo="entra con la nueva; quita la vieja desde su Shell (abajo)")
             continue
         todo = _intentar(s, lambda s=s: c.entrada(c.lugar(s["nombre"]), "dejar", nueva)) and todo
     return todo
@@ -196,9 +237,16 @@ def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ss
             raise ErrorClave("solo se cancela mientras se añade la clave nueva")
         c = nuevo_conector()
         actual = publica(r["actual"])
-        sitios = [{"nombre": n, "clase": k} for n, k in _sitios(c) if k != "nodo"]
+        sitios = [{"nombre": n, "clase": k} for n, k in _sitios(c)]
         todo = True
         for s in sitios:
+            if s["clase"] == "nodo":
+                hecho = _en_nodo(c, s, "dejar", actual)
+                if hecho is None:                        # receptor anterior: la nueva nunca llegó a él
+                    s.update(estado="hecho", motivo="no la tenía")
+                    continue
+                todo = hecho and todo
+                continue
             todo = _intentar(s, lambda s=s: c.entrada(c.lugar(s["nombre"]), "dejar", actual)) and todo
         if not todo:
             return informe(1, sitios, "no se pudo quitar la nueva de todos: vuelve a cancelar cuando contesten")
@@ -220,9 +268,9 @@ def ejecutar(accion: str, estado: pathlib.Path, conector=None, keygen: str = "ss
     _solo_la_de_ahora(c)
     sitios = [{"nombre": n, "clase": k} for n, k in _sitios(c)]
     todo = _retirar(c, publica(r["actual"]), sitios)
-    hay_nodos = any(s["clase"] == "nodo" for s in sitios)
+    a_mano = any(s["clase"] == "nodo" and s.get("estado") in (A_MANO, "pendiente") for s in sitios)
     retirar = (f"python3 -I /usr/local/lib/boveda/instalar_nodo.py --retirar-clave-ssh {vieja}"
-               if hay_nodos else "")
+               if a_mano else "")
     if not todo:
         return informe(1, sitios, "la nueva ya es la de entrar; falta dejarla sola en algunos sitios", retirar)
     for x in (r["vieja"], _pub(r["vieja"])):

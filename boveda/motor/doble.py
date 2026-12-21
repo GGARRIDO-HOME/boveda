@@ -84,6 +84,10 @@ class MotorDoble(Motor):
         self.entregas = {}          # ruta de entrega -> valor (derivada en pasos)
         self.ficheros_enteros = None  # 0.8.4: {ruta: contenido} de entornos-locales; None: el repo no lo tiene
         self.destinatarios_enteros = ["age1destinatariodeprueba"]
+        self.avisos = []            # 0.9.0: las cargas que se mandaron (JSON ya leído), en orden
+        self.aviso_falla = ""       # 0.9.0: si no está vacío, el canal contesta este fallo
+        # 0.9.0 (A10): lo que contesta la comprobación nocturna; None: todo contesta y nada cambió
+        self.respuesta_nocturna = None
 
     # ── utilidades ───────────────────────────────────────────────────────────
     def _anotar(self, metodo, *args):
@@ -596,6 +600,24 @@ class MotorDoble(Motor):
     # pruebas (un sitio con estado «error» deja la fase donde está).
     fase_clave = "ninguna"
     sitios_clave: list = []
+
+    def enviar_aviso(self, carga):
+        self._anotar("enviar_aviso")
+        self.avisos.append(json.loads(carga))
+        if self.aviso_falla:
+            return Resultado(1, json.dumps({"ok": False, "motivo": self.aviso_falla}))
+        return Resultado(0, json.dumps({"ok": True, "motivo": "enviado"}))
+
+    def nocturna(self, cts):
+        self._exigir_anclado()
+        self._anotar("nocturna", *[str(c) for c in cts])
+        f = self._fallo("nocturna")
+        if f:
+            return f
+        if self.respuesta_nocturna is not None:
+            return Resultado(0, json.dumps(self.respuesta_nocturna))
+        return Resultado(0, json.dumps({"nodos": {}, "destinos": {},
+                                        "ficheros": {str(c): {"ok": True, "ficheros": {}} for c in cts}}))
 
     def clave_entrada(self, accion):
         self._exigir_anclado()

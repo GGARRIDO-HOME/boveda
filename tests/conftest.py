@@ -83,7 +83,7 @@ def hacer_config(estado, **kw):
     # Las pruebas de la API de agentes necesitan una lista fija; la prueba de «sin variable» la quita.
     # 0.8.14 (A3): las pruebas de antes miran lo que queda por publicar; las del guardado automático lo encienden.
     base = dict(estado=estado, identidad=estado / "identidad.age", cookie_segura=False,
-                agentes_prohibidos=frozenset({"111", "141"}), publicar_solo=False)
+                agentes_prohibidos=frozenset({"111", "141"}), publicar_solo=False, avisos_en_segundo_plano=False)
     base.update(kw)
     return Config(**base)
 

@@ -124,7 +124,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.7.4"
+VERSION_RECEPTOR = "0.9.0"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -160,6 +160,9 @@ ACCION_AUT = re.compile(r"poner|anadir")
 ACCION_ENTRADA = re.compile(r"leer|anadir|dejar")
 PROGRAMA_REAL = "/usr/local/lib/boveda/orden_forzada.py"
 MAX_CLAVES_ENTRADA = 2          # la de ahora y la nueva, mientras dura una rotación
+# 0.9.0: en un nodo de Proxmox, /root/.ssh/authorized_keys es un enlace a este fichero (pmxcfs). Solo este destino,
+# escrito LITERALMENTE (como `instalar_nodo.DESTINOS_AK`): cualquier otro enlace se niega.
+AK_PROXMOX = "/etc/pve/priv/authorized_keys"
 TIPOS_CLAVE_AUT = (b"ssh-ed25519", b"ecdsa-sha2-nistp256", b"ecdsa-sha2-nistp384", b"ecdsa-sha2-nistp521", b"ssh-rsa")
 LINEA_AUT = re.compile(rb"(" + b"|".join(TIPOS_CLAVE_AUT) + rb") ([A-Za-z0-9+/]{16,8192}={0,2})\n?")
 CONDICION = re.compile(r"[a-z_][a-z0-9_]{0,62}=[0-9]{1,18}")
@@ -1554,6 +1557,27 @@ def _ruta_entrada(ruta_config: str) -> str:
     return os.path.join(raiz, "root", ".ssh", "authorized_keys")
 
 
+def _ruta_entrada_real(ruta_config: str, nodo: bool) -> str:
+    """0.9.0: el fichero que se lee y escribe. En una máquina, `_ruta_entrada` tal cual (un enlace se niega después).
+    En un nodo, si es un enlace a AK_PROXMOX (literal), ese fichero dentro de la misma raíz; otro enlace, no."""
+    ruta = _ruta_entrada(ruta_config)
+    if not nodo or not os.path.islink(ruta):
+        return ruta
+    if os.readlink(ruta) != AK_PROXMOX:
+        raise Parada(RECHAZO, f"{ruta} es un enlace a otro sitio que no es {AK_PROXMOX}: no se toca")
+    raiz = os.path.dirname(os.path.dirname(os.path.dirname(ruta)))          # <raíz>/root/.ssh/authorized_keys
+    return os.path.join(raiz, AK_PROXMOX.lstrip("/"))
+
+
+def huella_de_entrada(entrada) -> str:
+    """La huella SHA256 (la de `ssh-keygen -lf`) de la clave de stdin, para el registro. «?» si no es una clave."""
+    m = LINEA_AUT.fullmatch(entrada or b"")
+    if not m:
+        return "?"
+    digest = hashlib.sha256(base64.b64decode(m.group(2))).digest()
+    return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
+
+
 def _de_quien_es(ruta: str, directorio: bool) -> None:
     try:
         st = os.lstat(ruta)
@@ -1566,11 +1590,12 @@ def _de_quien_es(ruta: str, directorio: bool) -> None:
         raise Parada(RECHAZO, f"{ruta} no es solo de root: no se toca")
 
 
-def claves_de_entrada(accion: str, entrada, ruta_config: str) -> bytes:
-    """`entrada local leer|anadir|dejar`: las claves con las que la bóveda entra aquí (las líneas con SU orden forzada),
-    «tipo blob» por línea. `anadir` suma la de stdin con las mismas opciones que la que hay (nunca más de
-    MAX_CLAVES_ENTRADA); `dejar` deja solo la de stdin y quita las otras de la bóveda. Las demás líneas, tal cual."""
-    ruta = _ruta_entrada(ruta_config)
+def claves_de_entrada(accion: str, entrada, ruta_config: str, nodo: bool = False) -> bytes:
+    """`entrada local leer|anadir|dejar` (una máquina) o `entrada nodo …` (0.9.0, un nodo de Proxmox): las claves con
+    las que la bóveda entra aquí (las líneas con SU orden forzada), «tipo blob» por línea. `anadir` suma la de stdin
+    con las mismas opciones que la que hay (nunca más de MAX_CLAVES_ENTRADA); `dejar` deja solo la de stdin y quita las
+    otras de la bóveda. Las demás líneas, tal cual: las de la persona y las del clúster no se tocan."""
+    ruta = _ruta_entrada_real(ruta_config, nodo)
     _de_quien_es(os.path.dirname(ruta), True)
     _de_quien_es(ruta, False)
     patron = _linea_de_entrada(ruta_config)
@@ -2077,9 +2102,11 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO):
             raise Parada(RECHAZO, "dar acceso directo es cosa de un nodo de Proxmox")
         return dar_acceso(cfg, limites, args[0], args[1], entrada, ruta_config)
     if op == "entrada":
-        if not maquina or args[0] != OBJETIVO_LOCAL:
-            raise Parada(RECHAZO, "la clave de entrada de un nodo de Proxmox se cambia desde su consola")
-        return claves_de_entrada(args[1], entrada, ruta_config)
+        # 0.9.0: también en un nodo («entrada nodo»), con la misma regla: la línea nueva copia la de ahora y nunca hay
+        # más de dos de la bóveda. Una máquina dice «local»; un nodo, «nodo». Al revés, no.
+        if args[0] != (OBJETIVO_LOCAL if maquina else "nodo"):
+            raise Parada(RECHAZO, "la clave de entrada es «entrada local» en una máquina y «entrada nodo» en un nodo")
+        return claves_de_entrada(args[1], entrada, ruta_config, nodo=not maquina)
     if op in ("autorizar", "autorizadas") and args[1] not in limites.get("ssh_usuarios", []):
         # 0.7.3: los usuarios cuyas claves puede tocar la bóveda los pone la persona en la máquina, no la configuración.
         raise Parada(RECHAZO, "los límites de esta máquina no dejan gestionar las claves de ese usuario")
@@ -2535,6 +2562,9 @@ def main(entorno=None, stdin=None, stdout=None, stderr=None, argv=None) -> int:
     try:
         # `configurar` deja en el registro la serie y la huella que aceptó (nunca el contenido).
         detalle = resultado.decode("utf-8", "replace").strip() if op == OPERACION_CONFIGURAR else ""
+        # 0.9.0: un cambio de la clave de entrada deja en el registro la huella de la clave (nunca la clave).
+        if op == "entrada" and args[1] != "leer":
+            detalle = f"clave {huella_de_entrada(entrada)}"
         _registrar(registro, op, args[0], args[1:], f"ok {detalle}".rstrip())
     except OSError:
         print("orden forzada: no se pudo registrar la operación", file=stderr)

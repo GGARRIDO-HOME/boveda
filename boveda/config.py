@@ -184,6 +184,8 @@ class Config:
     sesion_min: int = 15
     # 0.8.14 (A3): cada cambio aplicado se guarda y se sube solo; «Publicar» solo sale si eso falla.
     publicar_solo: bool = True
+    # 0.9.0: cada aviso sale en un hilo aparte (boveda/avisos.py). Las pruebas lo apagan para ver el envío en el acto.
+    avisos_en_segundo_plano: bool = True
     # 0.7.5: horas como mucho desde que se desbloqueó, se use o no (0 = sin tope).
     sesion_max_horas: int = 12
     intentos: int = 5

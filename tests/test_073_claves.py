@@ -841,6 +841,51 @@ def test_entrada_solo_en_una_maquina(maquina):
     assert rc == of.RECHAZO
 
 
+def _como_nodo(maquina, enlace=of.AK_PROXMOX):
+    """La misma raíz como un nodo de Proxmox: límites de nodo y authorized_keys de root como enlace a pmxcfs."""
+    etc = maquina["cfg"].parent
+    raiz = etc.parent.parent
+    (etc / of.LIMITES_NOMBRE).write_text(json.dumps({"version": 1, "nodo": "nodo5", "cts": ["200"],
+                                                     "raices": ["/srv"], "raices_nodo": []}))
+    maquina["cfg"].write_text(json.dumps({"version": 1, "serie": 1, "nodo": "nodo5",
+                                          "registro": str(raiz / "srv" / "r.log"), "cts": {}}))
+    priv = raiz / "etc" / "pve" / "priv"
+    priv.mkdir(parents=True)
+    os.chmod(raiz / "etc" / "pve", 0o755)
+    priv.chmod(0o700)
+    real = priv / "authorized_keys"
+    real.write_text(maquina["ak"].read_text())
+    real.chmod(0o600)
+    maquina["ak"].unlink()
+    maquina["ak"].symlink_to(enlace)
+    return real
+
+
+def test_090_entrada_en_un_nodo_por_el_enlace_de_proxmox(maquina):
+    real = _como_nodo(maquina)
+    nueva = _linea(C.generar("ssh"))
+    assert _orden(maquina, "entrada local leer")[0] == of.RECHAZO, "en un nodo es «entrada nodo»"
+    rc, out, err = _orden(maquina, "entrada nodo anadir", nueva.encode())
+    assert rc == 0 and out == f"{maquina['actual']}\n{nueva}\n", err
+    assert f'{maquina["orden"]} {nueva} boveda\n' in real.read_text() and "yo@portatil" in real.read_text()
+    assert os.readlink(maquina["ak"]) == of.AK_PROXMOX, "el enlace se queda como estaba"
+    assert _orden(maquina, "entrada nodo anadir", _linea(C.generar("ssh")).encode())[0] == of.RECHAZO
+    rc, out, _ = _orden(maquina, "entrada nodo dejar", nueva.encode())
+    assert rc == 0 and out == nueva + "\n" and maquina["actual"] not in real.read_text()
+    registro = (real.parents[3] / "srv" / "r.log").read_text()
+    huella = of.huella_de_entrada(nueva.encode())
+    assert huella.startswith("SHA256:") and f"op=entrada objetivo=nodo args=dejar resultado=ok clave {huella}" in registro
+    assert nueva.split()[1] not in registro, "en el registro va la huella, nunca la clave"
+
+
+def test_090_entrada_en_un_nodo_no_sigue_otro_enlace(maquina, tmp_path):
+    otro = tmp_path / "otro"
+    real = _como_nodo(maquina, enlace=str(otro))
+    otro.write_text(real.read_text())
+    rc, _, err = _orden(maquina, "entrada nodo anadir", _linea(C.generar("ssh")).encode())
+    assert rc == of.RECHAZO and "enlace a otro sitio" in err and otro.read_text() == real.read_text()
+
+
 def test_la_orden_de_instalar_es_la_que_reconoce_entrada():
     assert IN.CMD_REAL == f"python3 -I {of.PROGRAMA_REAL} {of.CONFIG_DEFECTO}"
     linea = f'command="{IN.CMD_REAL}",restrict,from="192.0.2.5" {_linea(C.generar("ssh"))} boveda'
@@ -896,13 +941,14 @@ def test_claves_de_entrada_ok_no_se_fia_de_lo_que_llega():
 class _Sitios:
     """Un conector con destinos que guardan sus claves de entrada; uno puede no contestar."""
 
-    def __init__(self, restringidos=("vps-web",), libres=("pi",), nodos=("nodo5",), caidos=()):
+    def __init__(self, restringidos=("vps-web",), libres=("pi",), nodos=("nodo5",), caidos=(), viejos=()):
         cx = lambda n: op.Conexion(host="192.0.2.5", clave=pathlib.Path("/x"), known_hosts=pathlib.Path("/kh"))
         self.maquinas = set(restringidos)
         self.conexiones = {n: cx(n) for n in (*restringidos, *nodos)}
         self.libres = type("L", (), {"conexiones": {n: cx(n) for n in libres}})()
-        self.claves = {n: [] for n in (*restringidos, *libres)}
+        self.claves = {n: [] for n in (*restringidos, *libres, *nodos)}
         self.caidos = set(caidos)
+        self.viejos = set(viejos)            # nodos con un receptor anterior a la 0.9.0: rechazan `entrada nodo`
         self.nodos_con_nueva: set = set()
         self.solo_nueva = False
 
@@ -919,9 +965,14 @@ class _Sitios:
     def entrada(self, lugar, accion, linea=None):
         if lugar.nodo in self.caidos:
             raise op.ErrorConexion("ssh falló")
+        if lugar.nodo in self.viejos:
+            raise op.OrdenRechazada("entrada en nodo5/nodo: código 2 (la clave de entrada de un nodo de Proxmox se "
+                                    "cambia desde su consola)")
         if accion == "dejar" and self._ofrece_la_vieja(lugar.nodo) and linea != self.claves[lugar.nodo][0]:
             raise op.ErrorConexion("se probó con la vieja: no se sabe si la nueva entra sola")
         k = self.claves[lugar.nodo]
+        if accion == "dejar" and linea not in k:          # como el receptor: no deja sola una que no tiene
+            raise op.OrdenRechazada("esa clave no es una de las de la bóveda aquí")
         if accion == "anadir" and linea not in k:
             k.append(linea)
         if accion == "dejar":
@@ -944,9 +995,10 @@ def _estado_con_clave(tmp_path):
 
 @pytest.mark.skipif(not SSH_KEYGEN, reason="sin ssh-keygen")
 def test_rotar_la_clave_de_entrada_de_principio_a_fin(tmp_path):
+    """Con un nodo de receptor anterior a la 0.9.0: su clave va por su consola, como hasta la 0.8.14."""
     estado, CE, NC = _estado_con_clave(tmp_path)
     antes = CE.publica(estado / NC.CLAVE)
-    sitios = _Sitios(caidos={"pi"})
+    sitios = _Sitios(caidos={"pi"}, viejos={"nodo5"})
     for n in sitios.claves:
         sitios.claves[n].append(antes)
     rc, out = CE.ejecutar("empezar", estado, conector=lambda: sitios)
@@ -960,7 +1012,7 @@ def test_rotar_la_clave_de_entrada_de_principio_a_fin(tmp_path):
     sitios.caidos.clear()
     rc, out = CE.ejecutar("seguir", estado, conector=lambda: sitios)
     assert rc == 1 and out["fase"] == "retirando" and CE.publica(estado / NC.CLAVE) == nueva
-    assert sitios.claves == {"vps-web": [nueva], "pi": [nueva]}
+    assert sitios.claves == {"vps-web": [nueva], "pi": [nueva], "nodo5": [antes]}
     assert out["vieja"] == CE.huella(antes) and CE.huella(antes) in out["retirar_en_nodos"]
     assert [s["estado"] for s in out["sitios"] if s["nombre"] == "nodo5"] == ["pendiente"]
     sitios.nodos_con_nueva.add("nodo5")
@@ -968,6 +1020,50 @@ def test_rotar_la_clave_de_entrada_de_principio_a_fin(tmp_path):
     assert rc == 0 and out["fase"] == "ninguna" and not op.clave_vieja(estado / NC.CLAVE).exists()
     assert "--retirar-clave-ssh " + CE.huella(antes) in out["retirar_en_nodos"]
     assert "PRIVATE" not in json.dumps(out)
+
+
+@pytest.mark.skipif(not SSH_KEYGEN, reason="sin ssh-keygen")
+def test_090_el_nodo_rota_su_clave_por_la_conexion(tmp_path):
+    """0.9.0: un nodo con el receptor nuevo hace como una máquina: añadir, promover y dejar solo la nueva, sin
+    consola y sin orden de `--retirar-clave-ssh`."""
+    estado, CE, NC = _estado_con_clave(tmp_path)
+    antes = CE.publica(estado / NC.CLAVE)
+    sitios = _Sitios(libres=(), restringidos=(), nodos=("nodo5", "ser6"))
+    for n in sitios.claves:
+        sitios.claves[n].append(antes)
+    rc, out = CE.ejecutar("empezar", estado, conector=lambda: sitios)
+    assert rc == 0 and out["fase"] == "ninguna", out
+    nueva = CE.publica(estado / NC.CLAVE)
+    assert nueva != antes and sitios.claves == {"nodo5": [nueva], "ser6": [nueva]}
+    assert {s["estado"] for s in out["sitios"]} == {"hecho"} and "retirar_en_nodos" not in out
+    assert not op.clave_vieja(estado / NC.CLAVE).exists()
+
+
+@pytest.mark.skipif(not SSH_KEYGEN, reason="sin ssh-keygen")
+def test_090_un_nodo_caido_para_la_rotacion_y_cancelar_lo_limpia(tmp_path):
+    estado, CE, NC = _estado_con_clave(tmp_path)
+    antes = CE.publica(estado / NC.CLAVE)
+    sitios = _Sitios(libres=(), restringidos=(), nodos=("nodo5", "ser6"), caidos={"ser6"})
+    for n in sitios.claves:
+        sitios.claves[n].append(antes)
+    rc, out = CE.ejecutar("empezar", estado, conector=lambda: sitios)
+    assert rc == 1 and out["fase"] == "anadiendo" and len(sitios.claves["nodo5"]) == 2
+    assert {s["nombre"]: s["estado"] for s in out["sitios"]} == {"nodo5": "hecho", "ser6": "error"}
+    sitios.caidos.clear()
+    rc, out = CE.ejecutar("cancelar", estado, conector=lambda: sitios)
+    assert rc == 0 and sitios.claves == {"nodo5": [antes], "ser6": [antes]}
+
+
+@pytest.mark.skipif(not SSH_KEYGEN, reason="sin ssh-keygen")
+def test_090_otro_rechazo_del_nodo_no_es_un_receptor_viejo(tmp_path):
+    estado, CE, NC = _estado_con_clave(tmp_path)
+    sitios = _Sitios(libres=(), restringidos=(), nodos=("nodo5",))
+
+    def entrada(lugar, accion, linea=None):
+        raise op.OrdenRechazada("entrada en nodo5/nodo: código 2 (ya hay 2 claves de la bóveda)")
+    sitios.entrada = entrada
+    rc, out = CE.ejecutar("empezar", estado, conector=lambda: sitios)
+    assert rc == 1 and out["sitios"][0]["estado"] == "error" and "dos" not in out["sitios"][0]["estado"]
 
 
 @pytest.mark.skipif(not SSH_KEYGEN, reason="sin ssh-keygen")

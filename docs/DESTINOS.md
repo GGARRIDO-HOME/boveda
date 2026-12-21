@@ -137,8 +137,9 @@ La clave con la que la bóveda entra en nodos y destinos vive en el estado (`.ss
 2. cuando la tienen todos, la nueva pasa a ser la de entrar; mientras dure, ssh ofrece las dos;
 3. en cada destino, entrando solo con la nueva, deja solo ella (`entrada dejar`).
 
-Un nodo de Proxmox no deja cambiar esa línea por su orden forzada: vuelve a pegar en su Shell la orden de «Nodos» (que
-instala la clave de ahora) y luego la de retirar la vieja que enseña la página. Si algo no contesta, la rotación queda
+Desde la 0.9.0 un nodo de Proxmox hace lo mismo, con `entrada nodo` (en Proxmox, `/etc/pve/priv/authorized_keys`), y
+cada paso sale por los avisos. Un nodo con un receptor anterior no lo deja: vuelve a pegar en su Shell la orden de
+«Nodos» (que instala la clave de ahora) y luego la de retirar la vieja que enseña la página. Si algo no contesta, la rotación queda
 a medias y se retoma con **Seguir**; mientras se añade, **Cancelar** quita la nueva. Desde la consola:
 `python -m boveda.motor.clave_entrada estado|empezar|seguir|cancelar`.
 

@@ -55,6 +55,11 @@ def _pasada(app) -> None:
             _barrido_periodico()
     except Exception:  # noqa: BLE001
         log.exception("barriendo entregas")
+    try:
+        from .avisos_web import nocturna_si_toca
+        nocturna_si_toca(app)                    # 0.9.0 (A10): una vez al día, pasada su hora
+    except Exception:  # noqa: BLE001
+        log.exception("comprobación nocturna")
 
 
 def _purgador(app, cada: float = 15.0):

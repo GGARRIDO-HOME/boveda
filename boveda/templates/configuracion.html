@@ -14,7 +14,7 @@
 <section class="caja"><ul class="filas">
   {{ fila("repositorio_web.pagina", "Repositorio", "Dónde se sube la copia cifrada y qué datos están aceptados", "nube", true) }}
   {{ fila("versiones_web.pagina", "Versiones", "Actualizar la bóveda o volver a una anterior, con su firma", "capas", true) }}
-  <li><span class="fila apagada">{{ icono("campana") }}<span class="crece"><strong>Avisos</strong><small>Correo, Telegram o webhook cuando algo se mueve · llega con la 0.9.0</small></span></span></li>
+  {{ fila("avisos_web.pagina", "Avisos", "Correo, Telegram o webhook cuando algo se mueve, y la comprobación nocturna", "campana", true) }}
   {{ fila("ayuda", "Ayuda", "Qué es cada cosa, en palabras normales, y el informe técnico para pedir ayuda", "alerta") }}
 </ul></section>
 {% endblock %}

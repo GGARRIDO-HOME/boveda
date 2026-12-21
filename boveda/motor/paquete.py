@@ -82,6 +82,8 @@ M_LOCALIZAR = "boveda.motor.localizar"
 M_ENTREGA = "boveda.motor.entrega"
 M_NODOS = "boveda.motor.nodos"
 M_CLAVE_ENTRADA = "boveda.motor.clave_entrada"
+M_AVISOS = "boveda.motor.avisos"          # 0.9.0: manda un aviso (la web no abre conexiones)
+M_NOCTURNA = "boveda.motor.nocturna"      # 0.9.0 (A10): la comprobación nocturna, de solo lectura
 FIRMAR_SI_CAMBIA = "si-cambia"          # el mismo valor que conectores/elegir.MODO_SI_CAMBIA (lo comprueba un test)
 M_ROTAR_BD = "boveda.motor.rotacion.rotar_clave_bd"
 M_DERIVADA = "boveda.motor.rotacion.derivada_web"
@@ -938,6 +940,19 @@ class MotorPaquete(Motor):
                 or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", nombre or "") or nombre in ("local", "nodo"):
             raise ErrorMotor("petición de acceso directo no válida")
         return self._correr(self._mod(M_NODOS, "acceso", nodo, str(guest), nombre), tiempo=300)
+
+    def enviar_aviso(self, carga: bytes) -> Resultado:
+        """0.9.0: un aviso por un canal (motor/avisos.py). La carga, con los secretos del canal, va por stdin."""
+        if not isinstance(carga, bytes) or not carga or len(carga) > 64 * 1024:
+            raise ErrorMotor("aviso no válido")
+        return self._correr(self._mod(M_AVISOS, "enviar"), entrada=carga, tiempo=60, motor=False)
+
+    def nocturna(self, cts) -> Resultado:
+        """0.9.0 (A10): nodos, destinos y fechas de los ficheros entregados, sin la identidad (motor/nocturna.py)."""
+        cts = [str(c) for c in cts]
+        if len(cts) > 500 or not all(re.fullmatch(r"[0-9]{1,9}|[a-z][a-z0-9-]{0,62}", c) for c in cts):
+            raise ErrorMotor("lista de máquinas no válida")
+        return self._correr(self._mod(M_NOCTURNA, *cts), tiempo=900)
 
     def clave_entrada(self, accion: str) -> Resultado:
         """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta."""

@@ -128,6 +128,11 @@ class Almacen:
         with self._abierto(False) as d:
             return sorted(d["usuarios"])
 
+    def cuentas_y_passkeys(self) -> dict:
+        """0.9.0 (A10): {usuario: nº de passkeys}, para avisar de lo nuevo aunque se diera de alta en la consola."""
+        with self._abierto(False) as d:
+            return {u: len(v.get("passkeys", [])) for u, v in d["usuarios"].items()}
+
     def hay_usuarios(self) -> bool:
         return bool(self.usuarios())
 

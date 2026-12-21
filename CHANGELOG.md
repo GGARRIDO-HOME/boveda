@@ -1,5 +1,30 @@
 # Cambios
 
+## 0.9.0
+Seguridad: sí
+
+Cambia lo que la bóveda puede pedir a un nodo: tras actualizar, pega una vez más la orden de «Conectar un nodo» en
+cada nodo. Es la última vez para la clave de entrada: desde ahora la bóveda la rota sola (docs/DISENO-0.9.md).
+
+- **Avisos** (Configuración › Avisos): correo, Telegram o un webhook (ntfy, Gotify, Discord, Slack, Matrix…). Cada
+  canal se comprueba con un código que la bóveda manda por él y tiene «Enviar prueba». Se avisa de: una persona que
+  entra desde un sitio nuevo (dirección y navegador), una passkey nueva o quitada, una contraseña cambiada, muchos
+  intentos de desbloqueo, una operación que queda a medias, cada paso de la clave de entrada, una versión instalada
+  o aceptada, la copia remota, nodos y destinos dados de alta o quitados, un token de agente nuevo y los propios
+  canales (quitar uno avisa antes por todos, también por él). Un aviso nunca lleva un valor. Recomendables, no
+  obligatorios. La contraseña, el token o la URL del canal se guardan en el estado (`avisos-secretos.json`, 0600),
+  no en el vault: la comprobación nocturna avisa sin la sesión abierta. Los manda un hijo del motor
+  (`boveda.motor.avisos`): la web sigue sin abrir conexiones.
+- **Comprobación nocturna** (A10), a la hora que se elija (03:30 si no se dice; vacía, no se hace) o con «Comprobar
+  ahora». Sin abrir la identidad: si los nodos y destinos contestan, si su receptor está al día, si algún fichero que
+  entrega la bóveda cambió después de la última entrega o simulación (o ya no está), operaciones a medias de más de
+  una hora y personas o passkeys nuevas (también las dadas de alta en la consola). Si encuentra algo, avisa.
+- **La bóveda rota sola la clave con la que entra en los nodos.** El receptor 0.9.0 acepta `entrada nodo
+  leer|anadir|dejar` como el de una máquina: la línea nueva copia la de ahora (`command=`, `restrict`, `from=`), nunca
+  hay más de dos claves de la bóveda, y en Proxmox se escribe `/etc/pve/priv/authorized_keys` solo si el enlace de
+  root apunta exactamente ahí. El registro del nodo guarda la huella de cada clave que entra o sale, y cada paso sale
+  por los avisos. Un nodo con el receptor de antes sigue por su consola, como hasta ahora.
+
 ## 0.8.14
 Seguridad: no
 

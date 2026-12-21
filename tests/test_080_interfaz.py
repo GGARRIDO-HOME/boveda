@@ -324,10 +324,10 @@ def test_miembros_con_usuario_y_contrasena(estado, doble, reloj, desbloqueo_simu
 
 
 def test_configuracion_en_cuatro_filas(abierto):
-    """0.8.14 (I2): Repositorio, Versiones, Avisos (llega con la 0.9.0) y Ayuda. Lo demás se fue a donde se usa."""
+    """0.8.14 (I2): Repositorio, Versiones, Avisos (0.9.0) y Ayuda. Lo demás se fue a donde se usa."""
     html = abierto.get("/configuracion").get_data(as_text=True)
     filas = html.split('<ul class="filas">', 1)[1].split("</ul>", 1)[0]
-    assert re.findall(r'href="([^"]+)"', filas) == ["/repositorio", "/versiones", "/ayuda"] and "Avisos" in filas
+    assert re.findall(r'href="([^"]+)"', filas) == ["/repositorio", "/versiones", "/configuracion/avisos", "/ayuda"]
     for ruta in ("/nodos", "/destinos", "/adoptar", "/agentes", "/propuestas", "/entornos"):
         assert f'href="{ruta}"' not in filas, ruta
     assert 'href="/salud"' in abierto.get("/ayuda").get_data(as_text=True)        # el informe técnico, en Ayuda
@@ -335,7 +335,8 @@ def test_configuracion_en_cuatro_filas(abierto):
     assert 'href="/agentes"' in miembros and 'href="/propuestas"' in miembros
     abierto.post("/bloquear")
     cerrada = abierto.get("/configuracion").get_data(as_text=True)
-    assert 'href="/repositorio"' not in cerrada and "necesita la sesión desbloqueada" in cerrada
+    assert 'href="/repositorio"' not in cerrada and 'href="/configuracion/avisos"' not in cerrada
+    assert "necesita la sesión desbloqueada" in cerrada
     assert 'href="/ayuda"' in cerrada
 
 

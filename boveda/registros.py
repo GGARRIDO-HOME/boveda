@@ -14,6 +14,7 @@
 """
 import datetime
 import json
+import logging
 import os
 import pathlib
 import re
@@ -69,6 +70,9 @@ class Auditoria:
     def __init__(self, fichero: pathlib.Path):
         self.fichero = pathlib.Path(fichero)
         self._lock = threading.Lock()
+        # 0.9.0: (acción, quién, campos) tras cada línea escrita; lo pone la app con los avisos. Lo que falle en él
+        # no cambia nada de la auditoría.
+        self.oyente = None
 
     def anotar(self, accion: str, quien: str, valores=(), **campos) -> None:
         _comprobar(campos)
@@ -79,6 +83,11 @@ class Auditoria:
             raise ValorEnRegistro("la línea de auditoría llevaba un valor: no se escribe")
         with self._lock:
             _anadir(self.fichero, linea)
+        if self.oyente is not None:
+            try:
+                self.oyente(accion, quien, campos)
+            except Exception:                       # noqa: BLE001 - un aviso que falla no tumba la petición
+                logging.getLogger("boveda").exception("aviso de %s", accion)
 
     def leer(self, n: int = 300) -> list:
         return _leer(self.fichero)[-n:]

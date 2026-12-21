@@ -643,7 +643,7 @@ destinos.ssh_usuarios:
 destinos.clave_entrada:
   titulo: "Rotar la clave de entrada"
   que: "Crea una clave nueva y la suma en cada destino por la conexión de ahora; cuando la tienen todos, entra con la nueva y quita la vieja. Mientras dura, ofrece las dos, así que nada deja de contestar."
-  dudas: "Un nodo de Proxmox recibe la nueva desde su Shell: vuelve a pegar la orden de «Nodos» y después la de retirar la vieja que sale aquí."
+  dudas: "Un nodo con receptor 0.9.0 la rota igual. Con uno anterior, pega en su Shell la orden de «Nodos» y luego la de retirar que sale aquí."
   cuidado: "Un destino que no contesta deja la rotación a medias: pulsa «Seguir» cuando vuelva."
 
 maquina.acceso_directo:

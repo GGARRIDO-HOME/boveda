@@ -89,6 +89,13 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
         # Se decide al crear la app y no cambia: escribir la marca (último paso) no pasa a modo normal a mitad.
         "instalando": instalando,
     }
+    # 0.9.0: los avisos. Los manda un hijo del motor (la web no abre conexiones) y los dispara la auditoría.
+    from . import avisos as AVI
+    avisos = AVI.Avisos(config.estado, _enviar_por_el_motor(app), reloj=reloj,
+                        en_segundo_plano=config.avisos_en_segundo_plano, origen=_sitio_de_la_peticion)
+    app.extensions["boveda"]["avisos"] = avisos
+    if not instalando:
+        app.extensions["boveda"]["auditoria"].oyente = avisos.oyente
     logging.getLogger("werkzeug").setLevel(logging.ERROR)   # su log lleva la URL con la query
     _registrar(app)
     if not sin_bóveda and not instalando:
@@ -96,7 +103,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
             _barrido_seguro(todas=False)
     # La API de agentes y sus pantallas van en módulos aparte (paso 6): dependen de los
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
-    from . import agentes_web, destinos_web, nodos_web, repositorio_web, versiones_web, vistas_web
+    from . import agentes_web, avisos_web, destinos_web, nodos_web, repositorio_web, versiones_web, vistas_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
         from .acceso_web import bp as bp_acceso
@@ -112,7 +119,43 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(repositorio_web.bp)   # 0.6.0: dónde se guarda la copia remota
     app.register_blueprint(vistas_web.bp)        # 0.8: Buscar, Claves SSH, Dependencias, Operaciones…
     app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
+    app.register_blueprint(avisos_web.bp)        # 0.9.0: Configuración › Avisos
     return app
+
+
+def _enviar_por_el_motor(app):
+    """0.9.0: (carga) -> (ok, motivo), por el hijo `boveda.motor.avisos` del motor que haya en ese momento (puede
+    cambiar al aceptar otra versión). Sin motor que sepa mandar (modo instalación): no sale."""
+    def enviar(carga: bytes) -> tuple[bool, str]:
+        m = app.extensions["boveda"]["motor"]
+        if not hasattr(m, "enviar_aviso"):
+            return False, "no hay motor que mande avisos"
+        r = m.enviar_aviso(carga)
+        try:
+            d = json.loads((r.texto or "").splitlines()[0])
+        except (ValueError, IndexError):
+            return False, f"el envío no contestó bien (código {r.rc})"
+        if not isinstance(d, dict):
+            return False, "el envío no contestó bien"
+        return bool(d.get("ok")) and r.ok, str(d.get("motivo") or "")[:200]
+    return enviar
+
+
+_NAVEGADOR = (("Firefox", "Firefox"), ("Edg/", "Edge"), ("Chrome", "Chrome"), ("Safari", "Safari"))
+_SISTEMA = (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"),
+            ("Mac OS X", "macOS"), ("Linux", "Linux"))
+
+
+def _sitio_de_la_peticion() -> str:
+    """0.9.0: desde dónde entra alguien, para «un sitio nuevo»: la dirección y el navegador con su sistema. Detrás de
+    `tailscale serve` la dirección es siempre la de la máquina, así que lo que cambia es el navegador."""
+    try:
+        ua = request.headers.get("User-Agent", "")
+        nav = next((n for k, n in _NAVEGADOR if k in ua), "otro navegador")
+        so = next((n for k, n in _SISTEMA if k in ua), "otro sistema")
+        return f"{request.remote_addr or '?'}, {nav} en {so}"
+    except RuntimeError:                                  # sin petición (el hilo de la nocturna)
+        return "?"
 
 
 def ext(nombre):
@@ -1344,6 +1387,12 @@ def _registrar(app: Flask) -> None:
         g.sesion = None
         if ext("instalando"):
             return INS.antes()                   # modo instalación: 403 sin cabecera, o solo /instalar
+        if request.method == "POST":
+            g.abiertas_antes = None
+            try:
+                g.abiertas_antes = set(ext("diario").abiertas())     # 0.9.0: para avisar si una queda a medias
+            except Exception:                                         # noqa: BLE001
+                log.exception("diario")
         if request.environ.get("boveda.canal") == "agentes":
             # El canal de agentes lo pone el envoltorio (boveda/canal_agentes.py) tras identificar el nodo.
             # Segunda barrera, en la propia app: el envoltorio solo mira el prefijo de la ruta cruda, y una
@@ -1445,8 +1494,26 @@ def _registrar(app: Flask) -> None:
         except Exception:                                   # noqa: BLE001 - publicar no tumba lo ya hecho
             log.exception("publicar solo")
 
+    def _avisar_a_medias() -> None:
+        """0.9.0: una operación que se abrió en esta petición y no se cerró (se cortó un paso, un destino no
+        contestó) sale por los canales de aviso."""
+        antes = g.get("abiertas_antes")
+        if antes is None:
+            return
+        try:
+            for op, o in sorted(ext("diario").abiertas().items()):
+                # Una entrega de derivada se queda abierta a propósito hasta que caduca (TIPO_ENTREGA): no avisa.
+                if op not in antes and o.get("tipo") != TIPO_ENTREGA:
+                    ext("avisos").avisar("a-medias", f"Quedó a medias una operación «{o.get('tipo', '?')}»"
+                                         + (f" de {o['secreto']}" if o.get("secreto") else "")
+                                         + f", de {g.get('quien') or '?'}. Reanúdala o márcala como resuelta en "
+                                           "el Resumen.")
+        except Exception:                                             # noqa: BLE001
+            log.exception("avisar a medias")
+
     @app.after_request
     def despues(resp):
+        _avisar_a_medias()
         _publicar_solo(resp)
         if g.get("sesion") is not None and (g.get("cookie_nueva") or g.get("cookie_rotada")):
             resp.set_cookie(COOKIE, g.sesion.sid, httponly=True, samesite="Strict", secure=cfg().cookie_segura,

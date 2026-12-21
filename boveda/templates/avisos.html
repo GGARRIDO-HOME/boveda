@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block titulo %}Avisos{% endblock %}
+{% block contenido %}
+{# 0.9.0: canales de aviso que da de alta esta instalación (boveda/avisos.py) y la comprobación nocturna (A10). #}
+<h1 id="avisos">Avisos</h1>
+<p class="suave">La bóveda te avisa cuando algo se mueve: alguien entra desde un sitio nuevo, una passkey nueva, una
+  operación a medias, la clave de entrada de los nodos, o lo que encuentre la comprobación nocturna. Son
+  recomendables, no obligatorios. Un aviso nunca lleva un valor.</p>
+
+{% if mensaje %}<div class="aviso exito" role="status">{{ mensaje }}</div>{% endif %}
+{% if error %}<div class="aviso grave" role="alert">{{ error }}</div>{% endif %}
+
+<section class="caja" id="canales">
+  <h2>Canales</h2>
+  {% if not canales %}
+  <p class="ojo" id="sin-canales">No hay ningún canal: los avisos solo quedan en la lista de abajo. Da de alta uno.</p>
+  {% else %}
+  <ul class="filas">
+  {% for c in canales %}
+    <li data-canal="{{ c.id }}"><div class="fila">
+      <span class="crece"><strong>{{ c.nombre }}</strong>
+        <small>{{ tipos[c.tipo] }} · {{ c.destino }} ·
+          {% if c.comprobado %}<span class="ok">comprobado</span>{% else %}<span class="mal">sin comprobar: aún no se usa</span>{% endif %}</small></span>
+      {% if not c.comprobado %}
+      <form method="post" action="{{ url_for('avisos_web.comprobar') }}" class="enlinea">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="canal" value="{{ c.id }}">
+        <label>Código <input name="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" size="7" required{% if esperando == c.id %} autofocus{% endif %}></label>
+        <button type="submit">Comprobar</button>
+      </form>
+      <form method="post" action="{{ url_for('avisos_web.codigo') }}" class="enlinea">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="canal" value="{{ c.id }}">
+        <button type="submit" class="secundario">Otro código</button>
+      </form>
+      {% else %}
+      <form method="post" action="{{ url_for('avisos_web.probar') }}" class="enlinea">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="canal" value="{{ c.id }}">
+        <button type="submit" class="secundario">Enviar prueba</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('avisos_web.quitar') }}" class="enlinea" data-confirmar="¿Quitar «{{ c.nombre }}»? Se avisará por todos los canales, también por este.">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="canal" value="{{ c.id }}">
+        <button type="submit" class="peligro">Quitar</button>
+      </form>
+    </div></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+
+  <details id="alta-canal"{% if not canales or tipo_elegido %} open{% endif %}>
+    <summary>Dar de alta un canal</summary>
+    <p class="suave">Al guardarlo, la bóveda manda un código por él; escríbelo aquí y desde entonces lo usa. La
+      contraseña, el token o la dirección del webhook se guardan en el estado de la bóveda (solo los lee ella) y
+      no se vuelven a enseñar.</p>
+    {% for t, nombre_tipo in tipos.items() %}
+    <form method="post" action="{{ url_for('avisos_web.alta') }}" class="formulario" id="alta-{{ t }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tipo" value="{{ t }}">
+      <fieldset><legend>{{ nombre_tipo }}</legend>
+      {% if t == "telegram" %}
+      <p class="suave">Habla con <code>@BotFather</code> en Telegram, crea un bot con <code>/newbot</code> y copia su
+        token. Escribe algo a tu bot y abre <code>https://api.telegram.org/bot&lt;token&gt;/getUpdates</code>: el
+        número de <code>"chat":{"id": …}</code> es el chat. Para un grupo, añade el bot y su número empieza por «-».</p>
+      {% elif t == "webhook" %}
+      <p class="suave">Un POST con un JSON fijo (<code>origen</code>, <code>evento</code>, <code>asunto</code>,
+        <code>texto</code>, <code>cuando</code>): vale para ntfy, Gotify, Discord, Slack, Matrix o lo tuyo. Sin
+        redirecciones. Si hace falta, una cabecera (por ejemplo <code>Authorization</code>).</p>
+      {% endif %}
+      <label>Nombre <input name="nombre" maxlength="40" required placeholder="{{ {'correo': 'Mi correo', 'telegram': 'Telegram', 'webhook': 'ntfy'}[t] }}"></label>
+      {% if t == "correo" %}
+      <label>Servidor SMTP <input name="servidor" required placeholder="smtp.ejemplo.org" autocomplete="off"></label>
+      <label>Puerto <input name="puerto" inputmode="numeric" required value="587" size="6"></label>
+      <label>Seguridad <select name="seguridad"><option value="starttls">STARTTLS (587)</option><option value="ssl">TLS directo (465)</option></select></label>
+      <label>Usuario <input name="usuario" autocomplete="off"></label>
+      <label>Contraseña <input name="contrasena" type="password" autocomplete="new-password"></label>
+      <label>Remitente <input name="remitente" type="email" required></label>
+      <label>Destinatario <input name="destinatario" type="email" required></label>
+      {% elif t == "telegram" %}
+      <label>Token del bot <input name="token" type="password" required autocomplete="off"></label>
+      <label>Chat <input name="chat" required placeholder="123456789" autocomplete="off"></label>
+      {% else %}
+      <label>Dirección <input name="url" type="password" required placeholder="https://ntfy.sh/mi-tema" autocomplete="off"></label>
+      <label>Cabecera (opcional) <input name="cabecera" placeholder="Authorization" autocomplete="off"></label>
+      <label>Valor de la cabecera <input name="valor_cabecera" type="password" autocomplete="off"></label>
+      {% endif %}
+      <button type="submit">Guardar y mandar el código</button>
+      </fieldset>
+    </form>
+    {% endfor %}
+  </details>
+</section>
+
+<section class="caja" id="nocturna">
+  <h2>Comprobación nocturna</h2>
+  <p>Cada noche, sin abrir la identidad ni leer ningún valor, mira si los nodos y destinos contestan, si su receptor
+    está al día, si algún fichero que entrega la bóveda cambió fuera de ella, si queda alguna operación a medias y si
+    hay personas o passkeys nuevas. Si algo se movió, avisa.</p>
+  <form method="post" action="{{ url_for('avisos_web.hora') }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label>Hora <input name="hora" value="{{ hora }}" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="03:30" size="6"></label>
+    <button type="submit" class="secundario">Guardar</button> <small class="suave">Vacía: no se hace.</small>
+  </form>
+  <form method="post" action="{{ url_for('avisos_web.nocturna_ahora') }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Comprobar ahora</button>
+  </form>
+  {% if nocturna %}
+  <p id="ultima-nocturna">Última: {{ nocturna.cuando }} · {{ nocturna.mirado.nodos|default(0) }} nodo(s),
+    {{ nocturna.mirado.destinos|default(0) }} destino(s), {{ nocturna.mirado.ficheros|default(0) }} fichero(s) en
+    {{ nocturna.mirado.maquinas|default(0) }} máquina(s).
+    {% if nocturna.hallazgos %}Encontró:{% else %}<span class="ok">Todo en orden.</span>{% endif %}</p>
+  {% if nocturna.hallazgos %}<ul id="hallazgos">{% for h in nocturna.hallazgos %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+</section>
+
+<section class="caja" id="enviados">
+  <h2>Últimos avisos</h2>
+  {% if not registro %}<p class="suave">Aún no se ha avisado de nada.</p>{% else %}
+  <ul class="filas">
+  {% for r in registro %}
+    <li><div class="fila"><span class="crece"><strong>{{ eventos.get(r.evento, r.evento) }}</strong> <small>{{ r.cuando }}</small>
+      <small>{{ r.texto }}</small>
+      <small>{% for cid, res in (r.canales or {}).items() %}{% if res[0] %}<span class="ok">llegó</span>{% else %}<span class="mal">no salió: {{ res[1] }}</span>{% endif %}{% if not loop.last %} · {% endif %}{% else %}sin canales{% endfor %}</small></span></div></li>
+  {% endfor %}
+  </ul>{% endif %}
+</section>
+{% endblock %}

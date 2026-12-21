@@ -463,6 +463,14 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
   (lo pone `static/confirmar.js`; la web no manda Referer).
 - A12: «Nueva clave» con el tipo elegido; «Añadir servicio» desde una máquina o un fichero ya llegaba relleno.
 
+## Hecho en la 0.9.0
+
+- Avisos en Configuración (`boveda/avisos.py`, `avisos_web.py`, `templates/avisos.html`): canales de correo,
+  Telegram y webhook, comprobados con un código; los envía `boveda.motor.avisos`.
+- A10 (`avisos_web.comprobacion_nocturna`, `boveda.motor.nocturna`): nodos y destinos, receptor, fechas de los
+  ficheros entregados, operaciones a medias y personas nuevas, sin la identidad. Corre en el hilo de `servidor.py`
+  una vez al día, pasada su hora.
+
 ## Siguiente paso
 
-La 0.9.0: Avisos (ya en Configuración) y A10, la comprobación nocturna.
+La 0.9.1: niveles en los límites y `claves_listar` (docs/DISENO-0.9.md §6).
