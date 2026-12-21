@@ -19,7 +19,12 @@ def _raiz():
 
 
 def _pagina(codigo: int = 200, **extra):
-    return render_template("repositorio.html", info=REM.estado(A.cfg(), _raiz()), **extra), codigo
+    try:
+        datos = A.motor().estado_motor()          # 0.8.14 (I2): los datos aceptados, antes en Diagnóstico
+    except Exception:                               # noqa: BLE001 - la página no se cae por esto
+        datos = None
+    return render_template("repositorio.html", info=REM.estado(A.cfg(), _raiz()), datos=datos,
+                           migas=[("Configuración", url_for("vistas_web.configuracion"))], **extra), codigo
 
 
 @bp.get("/repositorio")

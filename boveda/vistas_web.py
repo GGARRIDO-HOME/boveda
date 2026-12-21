@@ -6,7 +6,7 @@ Ninguna enseña un valor: de un secreto salen su nombre, su tipo, sus destinos y
 """
 from __future__ import annotations
 
-from flask import Blueprint, g, render_template, request, url_for
+from flask import Blueprint, g, redirect, render_template, request, url_for
 
 from . import app as A
 from . import infra as INF
@@ -77,6 +77,136 @@ def diagrama(s: dict, arbol: dict, mini: bool = False) -> dict:
     return {"alto": int(alto), "ancho": round(ANCHO * k), "cajas": cajas, "lineas": lineas, "filas": servicios}
 
 
+# ── 0.8.14 (I2): el mapa de tres columnas de Infraestructura, Servicios y Claves SSH ─────────────────────────────
+RH, BH, W3, X3, ANCHO3 = 62, 48, 232, (12, 322, 632), 880
+
+
+def grafo3(cols: list, aristas: list, sel: str = "") -> dict:
+    """Tres columnas de cajas unidas por cables. Cada caja: {key, t, sub, est (grave | leve | ok), url}. Cada columna se
+    centra en el alto de la más larga. -> {alto, ancho, cajas: [...], lineas: [d]}"""
+    filas = max([len(c) for c in cols] + [1])
+    pos, cajas = {}, []
+    for i, col in enumerate(cols):
+        for j, n in enumerate(col):
+            y = 14 + (j + (filas - len(col)) / 2) * RH + BH / 2
+            pos[n["key"]] = (X3[i], y)
+            cajas.append({**n, "x": X3[i], "y": round(y - BH / 2, 1), "w": W3, "h": BH, "cy": round(y, 1),
+                          "titulo": _corto(n["t"], 19), "subt": _corto(n.get("sub") or "", 26),
+                          "sel": n["key"] == sel})
+    lineas = []
+    for a_, b_ in aristas:
+        if a_ in pos and b_ in pos:
+            (x1, y1), (x2, y2) = pos[a_], pos[b_]
+            lineas.append(f"M{x1 + W3} {round(y1, 1)} C {x1 + W3 + 40} {round(y1, 1)} {x2 - 40} {round(y2, 1)} {x2} {round(y2, 1)}")
+    return {"alto": int(filas * RH + 22), "ancho": ANCHO3, "cajas": cajas, "lineas": lineas}
+
+
+def mapa_infra(arbol: dict, nv: dict, sel: str = "", url_sel=None) -> dict:
+    """Nodo (o «SSH directo») → máquina → servicio, con el color de lo peor de cada rama. Y el mismo árbol en lista
+    para el móvil. `url_sel(key)` da el enlace de cada caja (marcarla y ver su detalle)."""
+    url_sel = url_sel or (lambda k: url_for("infraestructura", vista="mapa", sel=k))
+    raices, maquinas, servicios, aristas, arbol_lista = [], [], [], [], []
+    grupos = [(f"nodo:{n['nombre']}", n["nombre"], "Proxmox" if n["conectado"] else "sin conectar", n["maquinas"])
+              for n in arbol["nodos"]]
+    sueltas = arbol["sin_nodo"] + arbol["otras"]
+    if sueltas:
+        grupos.append(("nodo:", "SSH directo", "sin Proxmox", sueltas))
+    for key, texto, sub, ms in grupos:
+        est = nv.get(key, "ok") if key != "nodo:" else _peor3([nv.get(f"maq:{m['clave']}", "ok") for m in ms])
+        raices.append({"key": key, "t": texto, "sub": sub, "est": est, "url": url_sel(key)})
+        hijos = []
+        for m in ms:
+            mk = f"maq:{m['clave']}"
+            maquinas.append({"key": mk, "t": m["texto"], "sub": m.get("nombre") or m.get("host") or "",
+                             "est": nv.get(mk, "ok"), "url": url_sel(mk)})
+            aristas.append((key, mk))
+            nietos = []
+            for p in m["programas"]:
+                sk = f"svc:{p['svc']}"
+                if sk not in [s["key"] for s in servicios]:
+                    servicios.append({"key": sk, "t": p["svc"], "sub": f"{len(p['secretos'])} secreto(s)",
+                                      "est": nv.get(sk, "ok"), "url": url_sel(sk)})
+                aristas.append((mk, sk))
+                nietos.append({"key": sk, "t": p["svc"], "sub": "servicio", "est": nv.get(sk, "ok"), "url": url_sel(sk)})
+            hijos.append({**maquinas[-1], "hijos": nietos})
+        arbol_lista.append({**raices[-1], "hijos": hijos})
+    return {**grafo3([raices, maquinas, servicios], aristas, sel), "lista": arbol_lista,
+            "pies": ["Nodo o SSH directo", "Máquina", "Servicio"]}
+
+
+def mapa_servicios(arbol: dict, progs: list, nv: dict, secretos: list) -> dict:
+    """0.8.14 (I2): Servicios › Ver como mapa. Máquina → servicio → secretos que recibe; un secreto compartido sale una
+    vez, con un cable a cada servicio. Cada caja abre su ficha. En el móvil, árbol servicio → secretos."""
+    import datetime
+    from . import pendiente as PEN
+    hoy = datetime.date.fromtimestamp(A.ahora())
+    por_nombre = {s["nombre"]: s for s in secretos}
+    de_svc = {p["svc"]: p["secretos"] for m in arbol["maquinas"].values() for p in m["programas"]}
+    maqs, svcs, secs, aristas, lista = [], [], [], [], []
+    vistos_m, vistos_s = set(), set()
+    for p in progs:
+        ct = str(p["ct"])
+        mk, sk = f"maq:{ct}", f"svc:{p['servicio']}"
+        if mk not in vistos_m:
+            vistos_m.add(mk)
+            m = arbol["maquinas"].get(ct)
+            maqs.append({"key": mk, "t": m["texto"] if m else ct, "sub": (m or {}).get("nombre") or "",
+                         "est": nv.get(mk, "ok"), "url": url_for("maquina", destino=ct) if m else "#"})
+        svcs.append({"key": sk, "t": p["servicio"], "sub": f"{p['secretos']} secreto(s)", "est": p["nivel"],
+                     "url": url_for("ver_programa", svc=p["servicio"])})
+        aristas.append((mk, sk))
+        hijos = []
+        for n in de_svc.get(p["servicio"], []):
+            k = f"sec:{n}"
+            s = por_nombre.get(n)
+            est = PEN.nivel_secreto(s, hoy) if s else "grave"
+            if k not in vistos_s:
+                vistos_s.add(k)
+                secs.append({"key": k, "t": n, "sub": f"{len(s['destinos'])} destino(s)" if s else "no existe",
+                             "est": est, "url": url_for("ver_secreto", nombre=n)})
+            aristas.append((sk, k))
+            hijos.append({"key": k, "t": n, "sub": "secreto", "est": est, "url": url_for("ver_secreto", nombre=n)})
+        lista.append({**svcs[-1], "sub": maqs[-1]["t"] if maqs else "", "hijos": hijos})
+    return {**grafo3([maqs, svcs, secs], aristas), "lista": lista, "pies": ["Máquina", "Servicio", "Secretos"]}
+
+
+def detalle_caja(arbol: dict, sel: str, nv: dict, todo: list) -> dict | None:
+    """El detalle de una caja del mapa: qué es, su estado, lo pendiente suyo y lo que tiene dentro."""
+    from . import pendiente as PEN
+    tipo, _, clave = sel.partition(":")
+    items = [x for x in todo if x["en"] == sel]
+    if tipo == "maq" and clave in arbol["maquinas"]:
+        m = arbol["maquinas"][clave]
+        return {"titulo": m["texto"] + (f" · {m['nombre']}" if m.get("nombre") else ""), "est": nv.get(sel, "ok"),
+                "estado": INF.ESTADOS.get(m["estado"], ("", ""))[0], "pend": PEN.visibles(items),
+                "abrir": url_for("maquina", destino=clave), "abrir_texto": "Abrir la máquina",
+                "dentro": [{"t": p["svc"], "url": url_for("ver_programa", svc=p["svc"]),
+                            "est": nv.get(f"svc:{p['svc']}", "ok")} for p in m["programas"]]}
+    if tipo == "svc" and clave in A.despliegues():
+        ct = str(A.despliegues()[clave]["ct"])
+        m = arbol["maquinas"].get(ct) or {}
+        return {"titulo": clave, "est": nv.get(sel, "ok"), "estado": f"en {m.get('texto', ct)}",
+                "pend": PEN.visibles(items) + [x for x in items if x["clave"] == "svc_sin_simular"],
+                "abrir": url_for("ver_programa", svc=clave), "abrir_texto": "Abrir el servicio",
+                "dentro": [{"t": n, "url": url_for("ver_secreto", nombre=n), "est": "ok"}
+                           for p in m.get("programas", []) if p["svc"] == clave for n in p["secretos"]]}
+    if tipo == "nodo":
+        n = INF.buscar_nodo(arbol, clave) if clave else None
+        ms = n["maquinas"] if n else arbol["sin_nodo"] + arbol["otras"]
+        return {"titulo": n["nombre"] if n else "SSH directo",
+                "est": nv.get(sel, "ok") if n else _peor3([nv.get(f"maq:{m['clave']}", "ok") for m in ms]),
+                "estado": ("conectado" if n["conectado"] else "sin conectar") if n else "máquinas sin Proxmox",
+                "pend": [], "abrir": url_for("nodos_web.nodo", nodo=n["nombre"]) if n else "",
+                "abrir_texto": "Abrir el nodo",
+                "dentro": [{"t": m["texto"], "url": url_for("infraestructura", vista="mapa", sel=f"maq:{m['clave']}"),
+                            "est": nv.get(f"maq:{m['clave']}", "ok")} for m in ms]}
+    return None
+
+
+def _peor3(niveles: list) -> str:
+    return "grave" if "grave" in niveles else "leve" if "leve" in niveles else "ok"
+
+
 def secreto_mas_compartido(secretos: list) -> dict | None:
     con_destinos = [s for s in secretos if s["destinos"]]
     if not con_destinos:
@@ -108,46 +238,113 @@ def buscar():
 
 @bp.get("/claves-ssh")
 def claves_ssh():
-    """Las claves que guarda la bóveda (SSH y WireGuard): su pública, su huella y a dónde van. Y la clave con la que
-    entra la propia bóveda, que se rota en Destinos."""
+    """Las claves que guarda la bóveda (SSH y WireGuard). 0.8.14 (I2): como Infraestructura, con las pestañas de
+    estado y «Ver como lista / mapa». La lista va por la máquina en la que entra cada clave (o donde está su privada);
+    el mapa es: dónde está la privada → clave → dónde entra y como quién. La clave de entrada de la bóveda tiene su
+    página (destinos_web.clave_entrada_pagina)."""
+    import datetime
+    from . import pendiente as PEN
+    hoy = datetime.date.fromtimestamp(A.ahora())
     claves = [s for s in A.secretos() if s["tipo"] in TIPOS_CLAVE]
-    accesos = []
-    for s in claves:
+    nv = {s["nombre"]: PEN.nivel_secreto(s, hoy) for s in claves}
+    nivel = PEN.estado_valido(request.args.get("nivel", ""))
+    vista = "mapa" if request.args.get("vista") == "mapa" else "lista"
+    sel = request.args.get("sel", "")[:120]
+    cuentas = PEN.cuentas(claves, lambda s: nv[s["nombre"]])
+    vis = [s for s in claves if not nivel or nv[s["nombre"]] == nivel]
+    maquinas = A.arbol()["maquinas"]
+    texto = lambda k: maquinas[k]["texto"] if k in maquinas else k           # noqa: E731
+    grupos: dict = {}
+    sin = []
+    for s in vis:
+        if not s["destinos"]:
+            sin.append(s)
         for d in s["destinos"]:
-            accesos.append({"secreto": s["nombre"], "ct": str(d.get("ct") or ""), "servicio": d.get("servicio") or "",
-                            "formato": str(d.get("formato") or ""), "usuario": str(d.get("usuario") or ""),
-                            "ruta": str(d.get("ruta") or d.get("env") or "")})
-    return render_template("claves_ssh.html", claves=claves, accesos=accesos)
+            ct = str(d.get("ct") or "")
+            grupos.setdefault(ct, []).append({"secreto": s["nombre"], "est": nv[s["nombre"]], "como": _como(d),
+                                              "servicio": d.get("servicio") or "", "huella": s.get("huella_publica")})
+    lista = [{"clave": k, "texto": texto(k), "conocida": k in maquinas, "accesos": v}
+             for k, v in sorted(grupos.items(), key=lambda kv: (len(kv[0]), kv[0]))]
+    mapa = detalle = None
+    if vista == "mapa":
+        mapa = _mapa_claves(vis, nv, texto, sel)
+        nombre = sel.partition(":")[2] if sel.startswith("clave:") else ""
+        s = next((x for x in claves if x["nombre"] == nombre), None)
+        if s:
+            detalle = {"titulo": s["nombre"], "est": nv[s["nombre"]], "s": s,
+                       "accesos": [{"maquina": texto(str(d.get("ct") or "")), "ct": str(d.get("ct") or ""),
+                                    "como": _como(d)} for d in s["destinos"]]}
+    return render_template("claves_ssh.html", claves=claves, lista=lista, sin=sin, nivel=nivel, vista=vista,
+                           cuentas=cuentas, mapa=mapa, detalle=detalle, sel=sel)
+
+
+PRIVADA = ("clave_ssh", "wireguard")
+
+
+def _como(d: dict) -> str:
+    f, u, r = str(d.get("formato") or ""), str(d.get("usuario") or ""), str(d.get("ruta") or d.get("env") or "")
+    if f in ("authorized_keys", "authorized_keys_anadir"):
+        return "autoriza la pública" + (f" a {u}" if u else "")
+    if f == "clave_ssh":
+        return f"la privada en {r}" if r else "la privada"
+    if f == "wireguard_par":
+        return "la pública en un [Peer]"
+    if f == "wireguard":
+        return "la privada del [Interface]"
+    return f or "en el fichero del servicio"
+
+
+def _mapa_claves(claves: list, nv: dict, texto, sel: str) -> dict:
+    """Dónde está la privada (o «solo en la bóveda») → clave → dónde entra, y como quién."""
+    izq, centro, der, aristas, arbol_lista = [], [], [], [], []
+    url = lambda k: url_for("vistas_web.claves_ssh", vista="mapa", sel=k)         # noqa: E731
+    for s in claves:
+        ck = f"clave:{s['nombre']}"
+        est = nv[s["nombre"]]
+        privadas = [d for d in s["destinos"] if str(d.get("formato") or "") in PRIVADA]
+        entradas = [d for d in s["destinos"] if str(d.get("formato") or "") not in PRIVADA]
+        centro.append({"key": ck, "t": s["nombre"], "sub": "WireGuard" if s["tipo"] == "wireguard" else "SSH",
+                       "est": est, "url": url(ck)})
+        origen = [f"p:{d.get('ct')}" for d in privadas] or ["p:"]
+        for o in origen:
+            if o not in [x["key"] for x in izq]:
+                izq.append({"key": o, "t": texto(o[2:]) if o != "p:" else "Solo en la bóveda",
+                            "sub": "la privada" if o != "p:" else "no se entrega", "est": "ok", "url": url(ck)})
+            aristas.append((o, ck))
+        hijos = []
+        for d in entradas:
+            ek = f"e:{d.get('ct')}"
+            if ek not in [x["key"] for x in der]:
+                der.append({"key": ek, "t": texto(str(d.get("ct") or "")), "sub": str(d.get("usuario") or ""),
+                            "est": "ok", "url": url_for("maquina", destino=str(d.get("ct") or "")) if d.get("ct") else url(ck)})
+            aristas.append((ck, ek))
+            hijos.append({"key": ek, "t": texto(str(d.get("ct") or "")), "sub": _como(d), "est": est, "url": der[-1]["url"]})
+        arbol_lista.append({**centro[-1], "hijos": hijos})
+    # el color de cada máquina, el peor de las claves que tocan
+    peor: dict = {}
+    for a_, b_ in aristas:
+        c = a_ if a_.startswith("clave:") else b_
+        o = b_ if c == a_ else a_
+        peor[o] = _peor3([peor.get(o, "ok"), nv[c.partition(":")[2]]])
+    for x in izq + der:
+        x["est"] = peor.get(x["key"], "ok")
+    return {**grafo3([izq, centro, der], aristas, sel), "lista": arbol_lista,
+            "pies": ["Dónde está la privada", "Clave", "Dónde entra"]}
 
 
 @bp.get("/dependencias")
 def dependencias():
-    lista = A.secretos()
-    con_destinos = [s for s in lista if s["destinos"]]
+    """0.8.14 (I2): el mapa de cada secreto está en su ficha. `/dependencias?secreto=X` lleva a ella."""
     elegido = request.args.get("secreto", "")
-    s = next((x for x in con_destinos if x["nombre"] == elegido), None) or secreto_mas_compartido(lista)
-    mapa = diagrama(s, A.arbol()) if s else None
-    orden = sorted(con_destinos, key=lambda x: (-len(x["destinos"]), x["nombre"]))
-    return render_template("dependencias.html", s=s, mapa=mapa, opciones=orden)
+    if elegido and any(s["nombre"] == elegido for s in A.secretos()):
+        return redirect(url_for("ver_secreto", nombre=elegido))
+    return redirect(url_for("lista_secretos"))
 
 
 @bp.get("/operaciones")
 def operaciones():
-    """Qué cambios llegaron a cada máquina, por fases: lo que está a medias, las diferencias detectadas, lo que nunca
-    se comprobó y la última verificación. El detalle técnico (versión, huellas, listas) sigue en Diagnóstico."""
-    a = A.arbol()
-    abiertas = A.ext("diario").abiertas()
-    maquinas = list(a["maquinas"].values())
-    diferencias = [m for m in maquinas if m["estado"] in ("cambios", "error")]
-    sin_comprobar = [m for m in maquinas if m["estado"] == "sin_ensayar"]
-    al_dia = [m for m in maquinas if m["estado"] in ("al_dia", "entregado")]
-    pendientes = []
-    if A.desbloqueada():
-        pendientes = [p for p in A.ext("agentes").propuestas() if p["estado"] == "pendiente"]
-    return render_template("operaciones.html", abiertas=abiertas, diferencias=diferencias,
-                           sin_comprobar=sin_comprobar, al_dia=al_dia, total=len(maquinas),
-                           verificacion=A.ext("verificacion").get("todo"), ocupado=A.motor().ocupado(),
-                           avisos=A.avisos_rapidos(a), pendientes=pendientes, ESTADOS=INF.ESTADOS)
+    """0.8.14 (I2): Operaciones se fusiona con el Resumen."""
+    return redirect(url_for("inicio") + "#pendiente")
 
 
 @bp.get("/miembros")

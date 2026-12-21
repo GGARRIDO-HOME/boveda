@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block titulo %}Destinos{% endblock %}
+{% block titulo %}Conectar una máquina por SSH{% endblock %}
 {% block contenido %}
-<h1>Destinos{{ ayuda("destinos.que_es") }}</h1>
+<h1>Conectar una máquina por SSH{{ ayuda("destinos.que_es") }}</h1>
 <p class="suave">Máquinas a las que la bóveda entra por SSH con su propia clave, sin Proxmox: un VPS, un servidor, una
-VM con <code>sshd</code>. Para los CT y las VM de un nodo de Proxmox, usa <a href="{{ url_for('nodos_web.pagina') }}">Nodos</a>.</p>
+VM con <code>sshd</code>. Para los CT y las VM de un nodo de Proxmox, <a href="{{ url_for('nodos_web.pagina') }}">conecta su nodo</a>.</p>
 
 {% if fallo %}<div class="aviso grave" role="alert">No puedo leer los destinos: {{ fallo }}</div>{% endif %}
 {% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
@@ -24,33 +24,10 @@ VM con <code>sshd</code>. Para los CT y las VM de un nodo de Proxmox, usa <a hre
   </form></div>
 {% endif %}
 
-<h2>Dados de alta{{ ayuda("destinos.dados") }}</h2>
-<div class="tabla"><table><caption class="solo-lector">Destinos dados de alta</caption>
-<thead><tr><th scope="col">Destino</th><th scope="col">Dirección</th><th scope="col">Modo{{ ayuda("destinos.modo") }}</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
-<tbody>
-{% for nombre, d in destinos.items() %}
-<tr>
-  <td><code>{{ nombre }}</code></td>
-  <td><code>{{ d.usuario }}@{{ d.host }}</code>{% if d.puerto != 22 %}:{{ d.puerto }}{% endif %}</td>
-  <td>{% if d.modo == "libre" %}<strong class="peligro-texto">libre: la clave abre una shell</strong>{% else %}restringido{% endif %}</td>
-  <td class="acciones">
-    <form method="post" action="{{ url_for('destinos_web.comprobar', nombre=nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Comprobar</button>
-    </form>
-    {% if d.modo == "restringido" %}
-    <form method="post" action="{{ url_for('destinos_web.configurar', nombre=nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Enviar configuración</button>
-    </form>
-    {% endif %}
-    <form method="post" action="{{ url_for('destinos_web.quitar', nombre=nombre) }}" class="enlinea" data-confirmar="¿Quitar {{ nombre }}? La bóveda deja de escribir en esa máquina.">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button>
-    </form>
-  </td>
-</tr>
-{% else %}
-<tr><td colspan="4" class="suave">Ningún destino todavía. Añade uno con el formulario de abajo.</td></tr>
-{% endfor %}
-</tbody></table></div>
+{# 0.8.14 (I2): los destinos dados de alta se ven en Infraestructura (grupo «SSH directo») y se gestionan en la ficha
+   de cada máquina (Comprobar, Enviar configuración, Quitar). Aquí queda el alta. #}
+{% if destinos %}<p class="suave" id="dados">Ya dados de alta: {% for nombre in destinos %}<a href="{{ url_for('maquina', destino=nombre) }}"><code>{{ nombre }}</code></a>{% if not loop.last %}, {% endif %}{% endfor %}.
+  Se gestionan en <a href="{{ url_for('infraestructura') }}">Infraestructura</a>.</p>{% endif %}
 
 {% if por_migrar %}
 <h2 id="por-migrar">Por migrar{{ ayuda("destinos.migrar") }}</h2>
@@ -93,47 +70,5 @@ dalas de alta aquí con el <strong>mismo nombre</strong>: el mapa no cambia.</di
   <input id="ip" type="text" name="ip" placeholder="automática">
   <button type="submit">Preparar el alta</button>
 </form>
-{% if huella_pub %}
-<h2 id="clave-entrada">Clave de entrada{{ ayuda("destinos.clave_entrada") }}</h2>
-<p>La bóveda entra en sus nodos y destinos con la clave <code>{{ huella_pub }}</code>.</p>
-{% if clave_resultado %}
-  {% if clave_resultado.error %}
-  <div class="aviso grave" role="alert">✗ {{ clave_resultado.error }}</div>
-  {% else %}
-  <div class="aviso {{ 'exito' if clave_resultado.fase == 'ninguna' else '' }}" role="status">{{ clave_resultado.texto }}</div>
-  {% if clave_resultado.sitios %}
-  <div class="tabla"><table>
-  <caption class="solo-lector">Cómo está la clave en cada sitio</caption>
-  <thead><tr><th scope="col">Sitio</th><th scope="col">Clase</th><th scope="col">Estado</th></tr></thead>
-  <tbody>
-  {% for s in clave_resultado.sitios %}
-    <tr><td><code>{{ s.nombre }}</code></td><td>{{ s.clase }}</td>
-        <td><span class="etiqueta {{ 'ok' if s.estado == 'hecho' else 'mal' if s.estado == 'error' else '' }}">{{ s.estado }}</span>{% if s.motivo %} {{ s.motivo }}{% endif %}</td></tr>
-  {% endfor %}
-  </tbody>
-  </table></div>
-  {% endif %}
-  {% if clave_resultado.retirar_en_nodos %}
-  <p>En cada nodo de Proxmox, cuando ya entre con la nueva, quita la vieja desde su Shell:</p>
-  <pre class="orden">{{ clave_resultado.retirar_en_nodos }}</pre>
-  {% endif %}
-  {% endif %}
-{% endif %}
-{% if fase_clave == "ninguna" %}
-<form method="post" action="/destinos/clave-entrada/empezar">
-  <input type="hidden" name="_csrf" value="{{ csrf }}">
-  <button type="submit" class="secundario">Rotar la clave de entrada</button>
-</form>
-{% else %}
-<p class="aviso" role="status">Hay una rotación de la clave de entrada a medias ({{ "añadiendo la nueva" if fase_clave == "anadiendo" else "retirando la vieja" }}): mientras dure, la bóveda ofrece las dos.</p>
-<form method="post" action="/destinos/clave-entrada/seguir" class="enlinea">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Seguir</button>
-</form>
-{% if fase_clave == "anadiendo" %}
-<form method="post" action="/destinos/clave-entrada/cancelar" class="enlinea">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Cancelar</button>
-</form>
-{% endif %}
-{% endif %}
-{% endif %}
+{% if huella_pub %}<p class="suave">La bóveda entra en sus nodos y destinos con la clave <code>{{ huella_pub }}</code>: se rota en <a href="{{ url_for('destinos_web.clave_entrada_pagina') }}">Claves SSH › Clave de entrada</a>.</p>{% endif %}
 {% endblock %}

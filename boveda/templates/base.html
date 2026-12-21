@@ -23,33 +23,33 @@
 {# 0.8 (prototipo «Bóveda 4»): menú lateral fijo, sin «Más». Resumen · Gestión · Supervisión · Miembros y Configuración. #}
 {% set ep = request.endpoint or "" %}
 {% set grupos = {
-  "inicio": ["inicio"],
-  "infraestructura": ["infraestructura", "maquina", "importar_env", "nodos_web.nodo"],
+  "inicio": ["inicio", "aceptar", "vistas_web.operaciones", "agentes_web.propuesta_ver", "vault_sobrantes",
+      "sobrante_ensayo", "sobrante_aplicar"],
+  "infraestructura": ["infraestructura", "maquina", "importar_env", "nodos_web.nodo", "nodos_web.pagina",
+      "destinos_web.pagina", "conectar", "adoptar_lista", "adoptar", "entornos", "revelar_entorno",
+      "revelar_entorno_post"],
   "lista_programas": ["lista_programas", "ver_programa", "nuevo_programa", "programa_destino_nuevo", "programa_destino_editar"],
-  "lista_secretos": ["lista_secretos", "ver_secreto", "nuevo_secreto", "rotar", "revelar", "cambiar_valor", "retirar"],
-  "vistas_web.claves_ssh": ["vistas_web.claves_ssh"],
-  "vistas_web.dependencias": ["vistas_web.dependencias"],
-  "vistas_web.operaciones": ["vistas_web.operaciones", "salud", "vault_sobrantes", "sobrante_ensayo", "sobrante_aplicar"],
+  "lista_secretos": ["lista_secretos", "ver_secreto", "nuevo_secreto", "rotar", "revelar", "cambiar_valor", "retirar",
+      "vistas_web.dependencias"],
+  "vistas_web.claves_ssh": ["vistas_web.claves_ssh", "destinos_web.clave_entrada_pagina"],
   "actividad": ["actividad"],
-  "vistas_web.miembros": ["vistas_web.miembros", "acceso.cuenta"],
-  "vistas_web.configuracion": ["vistas_web.configuracion", "nodos_web.pagina", "destinos_web.pagina",
-      "repositorio_web.pagina", "versiones_web.pagina", "agentes_web.agentes_lista", "agentes_web.propuestas_lista",
-      "agentes_web.propuesta_ver", "adoptar_lista", "adoptar", "guardar", "ayuda",
-      "entornos", "revelar_entorno", "revelar_entorno_post"],
+  "vistas_web.miembros": ["vistas_web.miembros", "acceso.cuenta", "agentes_web.agentes_lista",
+      "agentes_web.propuestas_lista"],
+  "vistas_web.configuracion": ["vistas_web.configuracion", "repositorio_web.pagina", "versiones_web.pagina", "guardar",
+      "ayuda", "salud"],
 } %}
 {% macro enlace(endpoint, texto, ic, cuenta=0) %}<a class="entrada" href="{{ url_for(endpoint) }}"{% if ep in grupos[endpoint] %} aria-current="page"{% endif %}>{{ icono(ic) }}<span>{{ texto }}</span>{% if cuenta %}<span class="num" aria-label="{{ cuenta }} por revisar">{{ cuenta }}</span>{% endif %}</a>{% endmacro %}
 <aside class="lateral" id="lateral" aria-label="Menú">
   <a class="marca" href="{{ url_for('inicio') }}"><span class="logo">{{ icono("boveda") }}</span>Bóveda<span class="version">{{ version_boveda }}</span></a>
   <nav aria-label="Principal" class="menu">
-    {{ enlace("inicio", "Resumen", "inicio") }}
+    {# 0.8.14 (I2): el Resumen absorbe Operaciones, y lleva la cuenta de lo pendiente; Dependencias va a cada secreto. #}
+    {{ enlace("inicio", "Resumen", "inicio", n_avisos) }}
     <p class="grupo" aria-hidden="true">Gestión</p>
     {{ enlace("infraestructura", "Infraestructura", "servidor") }}
     {{ enlace("lista_programas", "Servicios", "rejilla") }}
     {{ enlace("lista_secretos", "Secretos", "llave") }}
     {{ enlace("vistas_web.claves_ssh", "Claves SSH", "ssh") }}
-    {{ enlace("vistas_web.dependencias", "Dependencias", "mapa") }}
     <p class="grupo" aria-hidden="true">Supervisión</p>
-    {{ enlace("vistas_web.operaciones", "Operaciones", "actividad", n_avisos) }}
     {{ enlace("actividad", "Actividad", "reloj") }}
     <span class="hueco"></span>
     {{ enlace("vistas_web.miembros", "Miembros", "personas") }}
@@ -100,7 +100,9 @@
   </details>
   {% endif %}
   {% if con_menu %}
-  <a class="ico avisos" href="{{ url_for('vistas_web.operaciones') }}">{{ icono("campana") }}<span class="solo-lector">Avisos: {{ n_avisos }} por revisar</span>{% if n_avisos %}<i aria-hidden="true"></i>{% endif %}</a>
+  {% if cerrojo %}<details class="cerrojo"><summary class="ico" title="Operación en curso">{{ icono("candado") }}<span class="solo-lector">Operación en curso</span><i aria-hidden="true"></i></summary>
+    <div class="caja" role="status"><strong>Operación en curso</strong><p>{{ cerrojo }}</p><p class="suave">Hasta que termine no se puede aplicar nada.</p></div></details>{% endif %}
+  <a class="ico avisos" href="{{ url_for('inicio') }}#pendiente">{{ icono("campana") }}<span class="solo-lector">Avisos: {{ n_avisos }} por revisar</span>{% if n_avisos %}<i aria-hidden="true"></i>{% endif %}</a>
   {% endif %}
   {% if not acceso_clave or con_acceso %}
   <div class="sesion">
@@ -122,7 +124,7 @@
 {% if arranque_pendiente %}
 <div class="aviso grave">Todavía no hay bóveda. <a href="{{ url_for('arranque') }}">Créala en Arranque</a>: una frase de al menos 16 caracteres y una clave de rescate que guardas tú.</div>
 {% elif solo_lectura %}
-<div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('salud') }}#motor">Revisar la versión y los datos</a></div>
+<div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('aceptar') }}">Revisar la versión y los datos</a></div>
 {% endif %}
 {% if n_por_migrar and request.endpoint != "destinos_web.pagina" %}
 <div class="aviso">{{ n_por_migrar }} máquina{{ "s" if n_por_migrar != 1 }} de boveda.yaml {{ "van" if n_por_migrar != 1 else "va" }} todavía por el SSH del sistema, que se retira. <a href="{{ url_for('destinos_web.pagina') }}#por-migrar">Dala{{ "s" if n_por_migrar != 1 }} de alta en Destinos</a> con el mismo nombre (una línea por máquina).</div>

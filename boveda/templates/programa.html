@@ -17,6 +17,8 @@
 </section>
 {% endif %}
 
+{% if mapa %}{% from "_grafo.html" import grafo %}<section class="caja" aria-label="Mapa">{{ grafo(mapa, "Dónde corre " ~ svc ~ " y qué secretos recibe") }}</section>{% endif %}
+
 <details class="cabe"><summary>Cómo se entrega: <code>{{ d.env }}</code> · reinicio: {{ NOMBRE_REINICIO.get(reinicio, reinicio) }}</summary>{{ ayuda("programa.como_se_entrega") }}
 <div class="caja"><dl>
   <dt>Dónde{{ ayuda("glosario.ct") }}</dt><dd>{{ donde }}</dd><dt>Fichero{{ ayuda("programa.fichero") }}</dt><dd><code>{{ d.env }}</code></dd>

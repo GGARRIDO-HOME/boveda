@@ -59,8 +59,11 @@ def test_necesita_la_sesion_abierta(nav, doble, monkeypatch):
     assert nav.post("/entornos/revelar", {"ruta": "development/panel/.env", "frase": FRASE}).status_code == 403
 
 
-def test_configuracion_lo_enlaza(abierto):
-    assert 'href="/entornos"' in abierto.get("/configuracion").get_data(as_text=True)
+def test_infraestructura_enlaza_los_que_no_tienen_maquina(abierto, doble, monkeypatch):
+    """0.8.14: salen de Configuración; los que el fichero no dice de qué máquina son, desde Infraestructura."""
+    _con_ficheros(doble, monkeypatch)
+    assert 'href="/entornos"' not in abierto.get("/configuracion").get_data(as_text=True)
+    assert 'id="enteros-sueltos"' in abierto.get("/infraestructura").get_data(as_text=True)
 
 
 # ── revelar ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -129,3 +132,44 @@ def test_un_fichero_que_no_es_de_sops(tmp_path):
     assert m.entornos()["error"] and m.entornos()["rutas"] == []
     m.raiz = tmp_path / "otro"
     assert m.entornos() is None
+
+
+# ── 0.8.14: por máquina ────────────────────────────────────────────────────────────────────────────────────────────
+
+def _por_maquina(doble, monkeypatch):
+    doble.ficheros_enteros = {"201": {"development/panel/.env": CONTENIDO}, "suelto/.env": "Y=2\n"}
+    monkeypatch.setattr(A, "_publicas_de", lambda clave: {"age1destinatariodeprueba"})
+
+
+def test_el_formato_por_maquina_se_lee_sin_descifrar():
+    from boveda.motor.contrato import rutas_entornos
+    datos = {"sops": {}, "111": {"a/.env": "ENC[x]", "b/.env": "ENC[y]"}, "viejo/.env": "ENC[z]"}
+    assert rutas_entornos(datos) == {"rutas": ["viejo/.env"], "por_maquina": {"111": ["a/.env", "b/.env"]}}
+
+
+def test_la_ficha_de_la_maquina_los_lista_y_los_revela(abierto, doble, monkeypatch):
+    _por_maquina(doble, monkeypatch)
+    html = abierto.get("/maquinas/201").get_data(as_text=True)
+    sec = html.split('id="ficheros-enteros"', 1)[1]
+    assert "development/panel/.env" in sec and "valor-entero-de-prueba-789" not in html
+    assert 'href="/entornos/revelar?ruta=development/panel/.env&amp;maquina=201"' in sec
+    assert 'id="ficheros-enteros"' not in abierto.get("/maquinas/202").get_data(as_text=True)
+    assert "1 fichero(s) entero(s)" in abierto.get("/infraestructura").get_data(as_text=True)
+    # la ruta tiene que ser de esa máquina
+    assert abierto.get("/entornos/revelar?ruta=development/panel/.env").status_code == 404
+    assert abierto.get("/entornos/revelar?ruta=development/panel/.env&maquina=202").status_code == 404
+    html = abierto.get("/entornos/revelar?ruta=development/panel/.env&maquina=201").get_data(as_text=True)
+    assert '<input type="hidden" name="maquina" value="201">' in html
+    r = abierto.post("/entornos/revelar", {"ruta": "development/panel/.env", "maquina": "201", "frase": FRASE})
+    assert r.status_code == 200 and "valor-entero-de-prueba-789" in r.get_data(as_text=True)
+    assert 'href="/maquinas/201#ficheros-enteros"' in r.get_data(as_text=True)
+
+
+def test_entornos_agrupa_por_maquina_y_deja_los_sueltos(abierto, doble, monkeypatch):
+    _por_maquina(doble, monkeypatch)
+    html = abierto.get("/entornos").get_data(as_text=True)
+    assert 'id="enteros-por-maquina"' in html and 'href="/maquinas/201"' in html
+    assert 'id="sin-maquina"' in html and "suelto/.env" in html
+    doble.ficheros_enteros = {"201": {"development/panel/.env": CONTENIDO}}
+    r = abierto.get("/entornos")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/maquinas/201#ficheros-enteros")

@@ -59,7 +59,7 @@ def lista(hoy, abierto, doble, estado):
 
 
 def nombres(html: str) -> list:
-    return re.findall(r'<tr data-buscar="[^"]*"><td><a href="/secretos/([a-z0-9_]+)"', html)
+    return re.findall(r'<tr data-buscar="[^"]*"><td>(?:<span class="punto p-[a-z]+" aria-hidden="true"></span> )?<a href="/secretos/([a-z0-9_]+)"', html)
 
 
 # ── I1 ────────────────────────────────────────────────────────────────────────
@@ -97,12 +97,15 @@ def test_el_buscador_lleva_el_filtro_en_vivo_y_la_tecla():
 
 
 # ── I2 ────────────────────────────────────────────────────────────────────────
-def test_accesos_rapidos_con_contador(lista):
+def test_el_tipo_es_un_desplegable_con_contador(lista):
+    """0.8.14 (I2): las categorías de los accesos rápidos pasan al desplegable «Tipo»; encima, las pestañas de estado."""
     html = lista.get("/secretos").get_data(as_text=True)
-    for texto, n in [("Todos", 4), ("De servicios", 3), ("De infraestructura", 1), ("Falta en la bóveda", 1),
+    tipo = html.split('<select name="tipo">', 1)[1].split("</select>", 1)[0]
+    for texto, n in [("De servicios", 3), ("De infraestructura", 1), ("Falta en la bóveda", 1),
                      ("Sin destinos", 2), ("Sin cambiar hace más de un año", 2)]:
-        assert re.search(rf'>{texto} <span class="cuenta">\({n}\)</span>', html), texto
-    assert '<details class="mas-filtros">' in html and 'name="seccion"' not in html.split("</details>")[0]
+        assert f">{texto} ({n})</option>" in tipo, texto
+    assert 'class="rapidos"' not in html and '<nav class="pestanas" aria-label="Filtrar por estado">' in html
+    assert re.search(r'>Todos <span class="cuenta">4</span>', html)
 
 
 @pytest.mark.parametrize("args, esperado", [
@@ -117,12 +120,19 @@ def test_filtro_estado(lista, args, esperado):
     assert nombres(lista.get(f"/secretos?{args}").get_data(as_text=True)) == esperado
 
 
-def test_el_acceso_rapido_activo_y_los_contadores_siguen_a_la_busqueda(lista):
-    html = lista.get("/secretos?estado=falta&q=tienda").get_data(as_text=True)
-    assert re.search(r'aria-current="true"\s+class="aviso-rapido">Falta en la bóveda', html)
-    assert re.search(r'>Todos <span class="cuenta">\(2\)</span>', html)
-    assert 'name="estado" value="falta"' in html                    # «Filtrar» no pierde el acceso rápido
-    assert "q=tienda" in re.search(r'href="([^"]+)"[^>]*>Sin destinos', html).group(1)
+def test_el_tipo_y_las_pestanas_siguen_a_la_busqueda(lista):
+    html = lista.get("/secretos?tipo=falta&q=tienda").get_data(as_text=True)
+    assert '<option value="falta" selected>' in html and nombres(html) == ["tienda_db"]
+    assert re.search(r'>Todos <span class="cuenta">1</span>', html)            # las pestañas cuentan lo del tipo
+    hay_que = re.search(r'href="([^"]+)"[^>]*><span class="punto p-grave"', html).group(1)
+    assert "q=tienda" in hay_que and "tipo=falta" in hay_que and "nivel=grave" in hay_que
+
+
+def test_las_pestanas_de_estado_de_secretos(lista):
+    """Hay que actuar: falta en el vault; por revisar: sin destinos o viejo; al día, lo demás."""
+    assert nombres(lista.get("/secretos?nivel=grave").get_data(as_text=True)) == ["tienda_db"]
+    assert nombres(lista.get("/secretos?nivel=leve").get_data(as_text=True)) == ["cert_key", "libre_jwt"]
+    assert nombres(lista.get("/secretos?nivel=ok").get_data(as_text=True)) == ["api_token"]
 
 
 def test_viejo_cuenta_sin_fecha_y_mas_de_un_anio():

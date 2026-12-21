@@ -8,7 +8,7 @@
   <h2>Clave de rescate</h2>
   <p>Imprímela o cópiala <strong>ahora</strong>. Es la única vez que se muestra: la bóveda no la guarda, ni en la auditoría, ni en ningún log. Sirve para abrir el repo de datos si pierdes la frase.</p>
   <pre class="rescate">{{ rescate }}</pre>
-  <p>Siguiente paso: <a href="{{ url_for('desbloquear') }}">desbloquea con tu frase</a>. Después, en Salud, acepta el repo de datos antes de escribir nada.</p>
+  <p>Siguiente paso: <a href="{{ url_for('desbloquear') }}">desbloquea con tu frase</a>. Después, en el Resumen, «Revisar y aceptar» el repo de datos antes de escribir nada.</p>
 {% else %}
 <form method="post" action="{{ url_for('arranque_post') }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">

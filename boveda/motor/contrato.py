@@ -145,10 +145,10 @@ class Motor(abc.ABC):
     def revelar(self, nombre: str, seccion: str, clave: str) -> bytearray: ...
 
     @abc.abstractmethod
-    def entornos(self) -> dict | None: ...           # 0.8.4: {"rutas", "destinatarios"} sin descifrar; None si no hay
+    def entornos(self) -> dict | None: ...           # 0.8.4: {"rutas", "por_maquina" (0.8.14), "destinatarios"} sin descifrar; None si no hay
 
     @abc.abstractmethod
-    def revelar_entorno(self, ruta: str, clave: str) -> bytearray: ...
+    def revelar_entorno(self, ruta: str, clave: str, maquina: str | None = None) -> bytearray: ...
 
     @abc.abstractmethod
     def capturar(self, ct: int, clave: str) -> Resultado: ...
@@ -240,3 +240,17 @@ class Motor(abc.ABC):
 
     @abc.abstractmethod
     def editar_plantilla(self, servicio: str, funcion, crear: bool = False) -> None: ...
+
+
+def rutas_entornos(datos: dict) -> dict:
+    """0.8.14: el fichero de ficheros enteros admite una clave de primer nivel por máquina (`"111": {ruta: valor}`)
+    además del formato de la 0.8.4 (rutas sueltas, sin máquina). -> {"rutas": [sueltas], "por_maquina": {m: [rutas]}}."""
+    sueltas, por = [], {}
+    for k, v in datos.items():
+        if k == "sops":
+            continue
+        if isinstance(v, dict):
+            por[str(k)] = sorted(str(r) for r in v)
+        else:
+            sueltas.append(str(k))
+    return {"rutas": sorted(sueltas), "por_maquina": dict(sorted(por.items()))}

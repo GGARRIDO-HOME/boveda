@@ -175,13 +175,13 @@ def escritura(libre: bool = True):
         def envoltura(*a, **kw):
             motivo = solo_lectura_motivo()
             if motivo:
-                return error(f"Solo lectura: {motivo}. Se revisa al desbloquear (o en Salud).", 409)
+                return error(f"Solo lectura: {motivo}. Se revisa al desbloquear (o en Resumen › Revisar y aceptar).", 409)
             if libre:
                 ocupado = motor().ocupado()
                 if ocupado:
                     return error(f"La bóveda está ocupada ({ocupado}). Espera a que termine.", 409)
                 if any(o.get("tipo") != TIPO_ENTREGA for o in ext("diario").abiertas().values()):
-                    return error("Hay una operación a medias en el diario. Resuélvela en Salud antes de empezar otra.",
+                    return error("Hay una operación a medias en el diario. Resuélvela en el Resumen antes de empezar otra.",
                                  409)
             return f(*a, **kw)
         return envoltura
@@ -326,16 +326,11 @@ VERSION = _version()
 
 
 def n_avisos() -> int:
-    """0.8: cuántas cosas hay por revisar, para la campana, sin preguntar al motor ni a ningún nodo (cada página la
-    pinta): operaciones sin terminar, la última verificación y las máquinas cuya última simulación no cuadró."""
+    """0.8.14: cuántas cosas hay que hacer o revisar (la campana y el número del Resumen): las mismas que lista el
+    Resumen (boveda/pendiente.py), sin las huellas, que piden al motor. Ningún nodo, nada descifrado."""
+    from . import pendiente as PEN
     try:
-        n = len(ext("diario").abiertas())
-        v = ext("verificacion").get("todo")
-        n += 1 if v and not v.get("ok") else 0
-        for e in ext("ensayos").leer().values():
-            if INF.estado_de(e.get("bloques"), bool(e.get("entregado"))) in ("cambios", "error"):
-                n += 1
-        return n
+        return PEN.contar(PEN.calcular(arbol()))
     except Exception:                                   # noqa: BLE001 - la campana no tumba ninguna página
         log.exception("contar avisos")
         return 0
@@ -1384,7 +1379,26 @@ def _registrar(app: Flask) -> None:
                 "n_avisos": n_avisos() if not cfg().instalacion and (cfg().acceso != "clave" or g.get("acceso")) else 0,
                 # 0.8.3: «Guardar (N)» / «Subir (N)» en la cabecera; solo con la sesión abierta (la página lo pide).
                 "pendiente": pendiente_guardar() if desbloqueada() and not cfg().instalacion else {"sin_guardar": 0, "sin_subir": 0},
+                # 0.8.14 (I2): el candado de la cabecera, solo mientras alguien tiene el cerrojo; y lo que bloquea
+                # «Aplicar» (el cerrojo o una operación a medias).
+                **_cerrojo(),
                 "version_boveda": VERSION}
+
+    def _cerrojo() -> dict:
+        if cfg().instalacion or (cfg().acceso == "clave" and not g.get("acceso")):
+            return {"cerrojo": None, "bloqueo_aplicar": None}
+        try:
+            quien = motor().ocupado()
+        except Exception:                                      # noqa: BLE001
+            quien = None
+        try:
+            medias = len(ext("diario").abiertas())
+        except Exception:                                      # noqa: BLE001
+            medias = 0
+        bloqueo = (f"Hay una operación en curso ({quien}): espera a que termine." if quien else
+                   f"Hay {medias} operación(es) a medias: reanúdala o márcala como resuelta en el Resumen."
+                   if medias else None)
+        return {"cerrojo": quien, "bloqueo_aplicar": bloqueo}
 
     def _cuantas_por_migrar() -> int:
         from . import destinos as DS
@@ -1441,24 +1455,60 @@ def _registrar(app: Flask) -> None:
     # ── Sin desbloquear ──────────────────────────────────────────────────────
     @app.get("/")
     def inicio():
-        """0.8: la portada es el Resumen (prototipo «Bóveda 4»): cifras, lo que hay que revisar, el mapa del secreto
-        más compartido y los servicios. La infraestructura (0.4.15) pasa a /infraestructura."""
+        """0.8.14 (I2): el Resumen absorbe Operaciones (y lo que hacía Diagnóstico): las cuatro cifras, cada una con
+        cuántas hay que actuar y cuántas revisar, y debajo todo lo pendiente con su botón (boveda/pendiente.py)."""
+        from . import pendiente as PEN
         from . import vistas_web as VW
         a = arbol()
         lista = secretos()
-        s = VW.secreto_mas_compartido(lista)
-        servicios = [{"m": m, "p": p} for m in a["maquinas"].values() for p in m["programas"]]
-        servicios.sort(key=lambda x: ({"error": 0, "cambios": 1}.get(x["p"]["estado"], 2), x["p"]["svc"]))
-        return render_template("inicio.html", arbol=a, avisos=avisos_rapidos(a), ESTADOS=INF.ESTADOS,
-                               n_maquinas=len(a["maquinas"]), n_servicios=len(servicios), n_secretos=len(lista),
-                               n_claves=sum(1 for x in lista if x["tipo"] in VW.TIPOS_CLAVE),
-                               mapa=VW.diagrama(s, a, mini=True) if s else None, s=s, servicios=servicios[:6])
+        todo = PEN.calcular(a, completo=True)
+        nv = PEN.niveles(a, todo)
+        hoy = datetime.date.fromtimestamp(ahora())
+        servicios = sorted({p["svc"] for m in a["maquinas"].values() for p in m["programas"]})
+        claves = [s for s in lista if s["tipo"] in VW.TIPOS_CLAVE]
+        cifras = [
+            ("infraestructura", "azul", "servidor", "Equipos",
+             PEN.cuentas(a["maquinas"], lambda k: nv.get(f"maq:{k}", "ok"))),
+            ("lista_programas", "verde", "rejilla", "Servicios",
+             PEN.cuentas(servicios, lambda s: nv.get(f"svc:{s}", "ok"))),
+            ("lista_secretos", "violeta", "llave", "Secretos", PEN.cuentas(lista, lambda s: PEN.nivel_secreto(s, hoy))),
+            ("vistas_web.claves_ssh", "naranja", "ssh", "Claves SSH",
+             PEN.cuentas(claves, lambda s: PEN.nivel_secreto(s, hoy))),
+        ]
+        return render_template("inicio.html", arbol=a, pendientes=PEN.visibles(todo), cifras=cifras,
+                               verificacion=ext("verificacion").get("todo"), ocupado=motor().ocupado())
 
     @app.get("/infraestructura")
     def infraestructura():
-        """0.4.15: nodo → máquina → programas. 0.8: con el árbol a la izquierda (prototipo «Bóveda 4»)."""
+        """0.8.14 (I2): absorbe Nodos y Destinos. Una lista por nodo (con sus acciones en la cabecera) y el grupo «SSH
+        directo», con las pestañas de estado; o el mapa nodo → máquina → servicio, coloreado por lo pendiente, con el
+        detalle de la caja marcada (`sel`)."""
+        from . import pendiente as PEN
+        from . import vistas_web as VW
         a = arbol()
-        return render_template("infraestructura.html", arbol=a, avisos=avisos_rapidos(a), ESTADOS=INF.ESTADOS)
+        todo = PEN.calcular(a)
+        nv = PEN.niveles(a, todo)
+        nivel = PEN.estado_valido(request.args.get("nivel", ""))
+        vista = "mapa" if request.args.get("vista") == "mapa" else "lista"
+        sel = request.args.get("sel", "")[:120]
+        cuentas = PEN.cuentas(a["maquinas"], lambda k: nv.get(f"maq:{k}", "ok"))
+        visibles = {k for k in a["maquinas"] if not nivel or nv.get(f"maq:{k}", "ok") == nivel}
+        detalle = VW.detalle_caja(a, sel, nv, todo) if vista == "mapa" and sel else None
+        mapa = VW.mapa_infra(a, nv, sel) if vista == "mapa" else None
+        try:
+            e = motor().entornos() or {}
+        except Exception:                                   # noqa: BLE001
+            e = {}
+        enteros = {k: len(v) for k, v in (e.get("por_maquina") or {}).items()}
+        return render_template("infraestructura.html", arbol=a, nv=nv, nivel=nivel, vista=vista, cuentas=cuentas,
+                               visibles=visibles, mapa=mapa, detalle=detalle, sel=sel, ESTADOS=INF.ESTADOS,
+                               enteros=enteros, enteros_sueltos=len(e.get("rutas") or []))
+
+    @app.get("/conectar")
+    def conectar():
+        """0.8.14 (I2): un solo «Conectar equipo». Pregunta qué conectar y lleva al alta que toca, que sigue siendo
+        una página (hay que pegar una orden en otra consola y esperar)."""
+        return render_template("conectar.html", migas=[("Infraestructura", url_for("infraestructura"))])
 
     @app.get("/maquinas/<destino>")
     def maquina(destino):
@@ -1474,8 +1524,20 @@ def _registrar(app: Flask) -> None:
     def _pagina_maquina(destino, m, codigo=200, **extra):
         bloques = (ext("ensayos").leer().get(destino) or {}).get("bloques", [])
         usados = {d["env"] for d in despliegues().values() if str(d["ct"]) == destino}
+        enteros = enteros_de(destino)
+        abre = False
+        if enteros and desbloqueada():
+            e = motor().entornos() or {}
+            abre = bool(_publicas_de(g.sesion.clave()) & set(e.get("destinatarios", [])))
+        from . import pendiente as PEN
+        try:
+            pend = [x for x in PEN.visibles(PEN.calcular(arbol())) if x.get("en") == f"maq:{destino}"]
+        except Exception:                                   # noqa: BLE001 - la ficha no se cae por lo pendiente
+            log.exception("pendiente de la máquina")
+            pend = []
         return render_template("maquina.html", m=m, bloques=bloques, ESTADOS=INF.ESTADOS, usados=usados,
-                               migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), **extra), codigo
+                               migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), enteros=enteros,
+                               enteros_abre=abre, pendientes=pend, **extra), codigo
 
     def _ruta_buena(r: str) -> bool:
         try:
@@ -1689,6 +1751,15 @@ def _registrar(app: Flask) -> None:
                                deriva=deriva, abiertas=ext("diario").abiertas(), ocupado=m.ocupado(),
                                verificacion=ext("verificacion").get("todo"))
 
+    @app.get("/aceptar")
+    def aceptar():
+        """0.8.14 (I2): aceptar una versión o unos datos que no escribió esta bóveda tiene su página (antes, dentro de
+        Diagnóstico): es la pantalla que más hay que leer antes de decidir, así que no va en una hoja."""
+        m = motor()
+        e = m.estado_motor()
+        return render_template("aceptar.html", motor=e, parche=m.diff_motor() if not e.anclado else "",
+                               migas=[("Resumen", url_for("inicio"))])
+
     @app.post("/salud/huellas")
     @requiere_desbloqueo
     @escritura()
@@ -1701,7 +1772,7 @@ def _registrar(app: Flask) -> None:
         auditar("huellas-regenerar", resultado="fallo" if aviso else "ok")
         if aviso:
             raise Conflicto(aviso)
-        return redirect(url_for("salud"))
+        return redirect(url_for("inicio"))
 
     @app.post("/salud/simular")
     @requiere_desbloqueo
@@ -1725,7 +1796,7 @@ def _registrar(app: Flask) -> None:
         for ct in cts:
             ensayar(ct)
         auditar("ensayo-pendientes", cts=[str(c) for c in cts])
-        return redirect(url_for("salud") + "#deriva")
+        return redirect(url_for("inicio") + "#pendiente")
 
     @app.post("/salud/verificar")
     def verificar():
@@ -1736,7 +1807,7 @@ def _registrar(app: Flask) -> None:
         ext("verificacion")["todo"] = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"),
                                        "ok": r.ok, "filas": filas}
         auditar("verificar", resultado="ok" if r.ok else "fallo")
-        return redirect(url_for("salud"))
+        return redirect(url_for("inicio"))
 
     @app.get("/secretos")
     def lista_secretos():
@@ -1744,8 +1815,13 @@ def _registrar(app: Flask) -> None:
         su contador sobre lo que dejan los demás filtros; `orden` ordena la tabla (I4). Todo por GET, sin JS."""
         q = request.args.get("q", "").strip()[:100]
         seccion, modo, prog = (request.args.get(k, "") for k in ("seccion", "modo", "programa"))
-        seccion = seccion if seccion in S.SECCIONES else ""
         estado = request.args.get("estado", "")
+        tipo = request.args.get("tipo", "")             # 0.8.14 (I2): el desplegable «Tipo» une sección y estado
+        if tipo in S.SECCIONES:
+            seccion = tipo
+        elif tipo in ESTADOS_SECRETO:
+            estado, seccion = tipo, ""
+        seccion = seccion if seccion in S.SECCIONES else ""
         estado = estado if estado in ESTADOS_SECRETO and not seccion else ""
         orden = request.args.get("orden", "nombre")
         orden = orden if orden in ORDENES_SECRETO else "nombre"
@@ -1762,10 +1838,17 @@ def _registrar(app: Flask) -> None:
                 and (not prog or prog in s["servicios"])]
         cuentas = {"todos": len(base), **{x: sum(s["seccion"] == x for s in base) for x in S.SECCIONES},
                    **{x: sum(en_estado(s, x, hoy) for s in base) for x in ESTADOS_SECRETO}}
-        filtrados = ordenar_secretos([s for s in base if (not seccion or s["seccion"] == seccion)
-                                      and (not estado or en_estado(s, estado, hoy))], orden)
+        from . import pendiente as PEN
+        nivel = PEN.estado_valido(request.args.get("nivel", ""))
+        del_tipo = [s for s in base if (not seccion or s["seccion"] == seccion)
+                    and (not estado or en_estado(s, estado, hoy))]
+        for s in del_tipo:
+            s["nivel"] = PEN.nivel_secreto(s, hoy)
+        niveles = PEN.cuentas(del_tipo, lambda s: s["nivel"])
+        filtrados = ordenar_secretos([s for s in del_tipo if not nivel or s["nivel"] == nivel], orden)
         return render_template("secretos.html", secretos=filtrados, total=len(todos), q=q, seccion=seccion,
                                modo=modo, programa=prog, estado=estado, orden=orden, cuentas=cuentas,
+                               nivel=nivel, niveles=niveles, tipo=seccion or estado,
                                modos=sorted({s["modo"] for s in todos}), programas=sorted(despliegues()))
 
     @app.get("/secretos/<nombre>")
@@ -1777,8 +1860,11 @@ def _registrar(app: Flask) -> None:
                                 and x["var"] == d.get("var")), "sin verificar")
         ops = {e["op"] for e in ext("diario").leer() if e.get("evento") == "abrir" and e.get("secreto") == nombre}
         historia = [e for e in ext("diario").leer() if e.get("op") in ops]
+        from . import vistas_web as VW
+        # 0.8.14 (I2): el mapa de Dependencias (secreto → servicios → máquinas), aquí, encima de su tabla.
+        mapa = VW.diagrama(f, arbol()) if f["destinos"] else None
         return render_template("secreto.html", s=f, historia=historia, pendientes_bd=copias_pendientes(nombre),
-                               nombre=nombre, migas=[("Secretos", url_for("lista_secretos"))])
+                               nombre=nombre, mapa=mapa, migas=[("Secretos", url_for("lista_secretos"))])
 
     @app.get("/programas")
     def lista_programas():
@@ -1796,15 +1882,21 @@ def _registrar(app: Flask) -> None:
                           "secretos": len(next((p["secretos"] for p in (m or {}).get("programas", [])
                                                 if p["svc"] == svc), []))})
         progs.sort(key=lambda p: p["servicio"])
-        cuentas = {"todos": len(progs), "error": sum(p["estado"] == "error" for p in progs),
-                   "cambios": sum(p["estado"] == "cambios" for p in progs),
-                   "sin_ensayar": sum(p["estado"] == "sin_ensayar" for p in progs)}
-        filtro = request.args.get("estado", "")
-        filtro = filtro if filtro in ("error", "cambios", "sin_ensayar") else ""
-        vista = "lista" if request.args.get("vista") == "lista" else "tarjetas"
-        return render_template("programas.html", programas=[p for p in progs if not filtro or p["estado"] == filtro],
-                               cuentas=cuentas, filtro=filtro, vista=vista, ESTADOS=INF.ESTADOS,
-                               n_maquinas=len({str(p["ct"]) for p in progs}))
+        # 0.8.14 (I2): las pestañas de estado comunes (las de Infraestructura) y «Ver como mapa».
+        from . import pendiente as PEN
+        from . import vistas_web as VW
+        nv = PEN.niveles(a, PEN.calcular(a))
+        for p in progs:
+            p["nivel"] = nv.get(f"svc:{p['servicio']}", PEN.NIVEL_ESTADO.get(p["estado"], "ok"))
+        nivel = PEN.estado_valido(request.args.get("nivel", ""))
+        cuentas = PEN.cuentas(progs, lambda p: p["nivel"])
+        vista = request.args.get("vista", "")
+        vista = vista if vista in ("lista", "mapa") else "tarjetas"
+        vis = [p for p in progs if not nivel or p["nivel"] == nivel]
+        mapa = VW.mapa_servicios(a, vis, nv, secretos()) if vista == "mapa" else None
+        return render_template("programas.html", programas=vis, cuentas=cuentas, nivel=nivel, vista=vista,
+                               ESTADOS=INF.ESTADOS, mapa=mapa, n_maquinas=len({str(p["ct"]) for p in progs}),
+                               total=len(progs))
 
     @app.get("/programas/<svc>")
     def ver_programa(svc):
@@ -1815,7 +1907,19 @@ def _registrar(app: Flask) -> None:
         bloques = [b for b in (ext("ensayos").leer().get(str(d["ct"])) or {}).get("bloques", [])
                    if b.get("servicio") == svc]
         pf = d.get("prueba_funcional")
-        return render_template("programa.html", svc=svc, maquinas=sorted(maquinas()), d=d, variables=variables, tiene_plantilla=tpl is not None,
+        # 0.8.14 (I2): el mapa de la ficha, el inverso del del secreto: máquina → servicio → secretos.
+        from . import pendiente as PEN
+        from . import vistas_web as VW
+        try:
+            a = arbol()
+            nv = PEN.niveles(a, PEN.calcular(a))
+            suyos = next((p["secretos"] for m in a["maquinas"].values() for p in m["programas"] if p["svc"] == svc), [])
+            mapa = VW.mapa_servicios(a, [{"servicio": svc, "ct": d["ct"], "secretos": len(suyos),
+                                          "nivel": nv.get(f"svc:{svc}", "ok")}], nv, secretos()) if suyos else None
+        except Exception:                                   # noqa: BLE001 - la ficha no se cae por el mapa
+            log.exception("mapa del servicio")
+            mapa = None
+        return render_template("programa.html", svc=svc, mapa=mapa, maquinas=sorted(maquinas()), d=d, variables=variables, tiene_plantilla=tpl is not None,
                                nombres=nombres, bloques=bloques, agentes=d.get("mundo") == "desarrollo",
                                alfabetos=sorted(S.ALFABETOS), valores=_valores_visibles(tpl),
                                otros=_destinos_formateados(svc), reinicio=d.get("reinicio") or "compose",
@@ -1934,7 +2038,7 @@ def _registrar(app: Flask) -> None:
                 nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))
             except (CambiadoPorOtro, ErrorMotor, OSError) as err:
                 auditar("aceptar-motor-fallido", motivo=str(err)[:200])
-                return redirect(url_for("salud"))
+                return redirect(url_for("aceptar"))      # 0.8.14: a revisar lo que hay por aceptar
             auditar("aceptar-motor", antes=e.ancla, ahora=nuevo)
         from . import versiones_web as VW
         VW.buscar_en_segundo_plano(current_app._get_current_object())
@@ -1965,7 +2069,7 @@ def _registrar(app: Flask) -> None:
         _barrido_seguro(todas=True)                     # al bloquear, ninguna contraseña entregada queda fuera
         g.sesion.bloquear()
         auditar("bloqueo")
-        return redirect(url_for("salud"))
+        return redirect(url_for("inicio"))
 
     @app.post("/motor/aceptar")
     @requiere_desbloqueo
@@ -1982,14 +2086,15 @@ def _registrar(app: Flask) -> None:
         # revisión y el clic no se cuela (CambiadoPorOtro -> 409).
         nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))
         auditar("aceptar-motor", antes=e.ancla, ahora=nuevo)
-        return redirect(url_for("salud"))
+        return redirect(url_for("inicio"))
 
     # ── Alta ─────────────────────────────────────────────────────────────────
     @app.get("/secretos/nuevo")
     @requiere_desbloqueo
     def nuevo_secreto():
+        tipo = request.args.get("tipo", "")             # 0.8.14 (A12): «Nueva clave» llega con el tipo elegido
         return render_template("nuevo_secreto.html", modos=S.MODOS, alfabetos=sorted(S.ALFABETOS),
-                               tipos=CL.TIPOS, NOMBRE_TIPO=CL.NOMBRE_TIPO)
+                               tipos=CL.TIPOS, NOMBRE_TIPO=CL.NOMBRE_TIPO, tipo=tipo if tipo in CL.TIPOS else "")
 
     def _alta(nombre: str, seccion: str, modo: str, valor: bytearray, destinos: list, extra: dict) -> list:
         """Mapa + vault (+ huellas). Bajo el escritor. Devuelve avisos."""
@@ -2156,7 +2261,7 @@ def _registrar(app: Flask) -> None:
                                texto="" if ok else "La entrega falló: la operación queda ABIERTA en el diario.",
                                volver=url_for("maquina", destino=str(p.datos["cts"][0]))
                                if len(p.datos["cts"]) == 1 and str(p.datos["cts"][0]) in arbol()["maquinas"]
-                               else url_for("salud"))
+                               else url_for("inicio"))
 
     # ── Programa nuevo ───────────────────────────────────────────────────────
     @app.get("/programas/nuevo")
@@ -2658,7 +2763,7 @@ def _registrar(app: Flask) -> None:
             texto = (f"Rotado. La operación sigue ABIERTA: falta marcar {len(pendientes)} copia(s) en bases de "
                      "datos. Márcalas aquí, con la huella del valor nuevo.")
         else:
-            texto = "" if ok else "La rotación no terminó bien: revisa la operación en Salud."
+            texto = "" if ok else "La rotación no terminó bien: revisa la operación en el Resumen."
         conocidas = {_huella_del_valor_nuevo(x["op"]) for x in pendientes}
         resultados = [{**x, "texto": _sin_huella(x["texto"], conocidas)} for x in resultados]
         return render_template("resultado.html", titulo=f"Rotar {nombre}", ok=ok or bool(pendientes and rotado),
@@ -2833,7 +2938,7 @@ def _registrar(app: Flask) -> None:
             rv, filas = motor().verificar(nombre)
             ok = rv.ok
         auditar("valor-cambiado", secreto=nombre, resultado="ok" if ok else ("vault" if escrito else "fallo"))
-        texto = "" if ok else ("El valor está en el vault, pero algún destino falló: revisa la operación en Salud."
+        texto = "" if ok else ("El valor está en el vault, pero algún destino falló: revisa la operación en el Resumen."
                                if escrito else "No se cambió nada: el vault no aceptó el valor.")
         return render_template("resultado.html", titulo=f"Cambiar el valor de {nombre}", ok=ok, resultados=resultados,
                                avisos=avisos, filas=filas, revocar=False, s=f, texto=texto,
@@ -2876,29 +2981,45 @@ def _registrar(app: Flask) -> None:
             abort(404)
         return e
 
+    def _entorno_pedido(datos) -> tuple:
+        """(ruta, máquina o None) de un enlace o formulario, si existe en el fichero; si no, 404."""
+        e, ruta, maq = _entornos(), datos.get("ruta", ""), datos.get("maquina", "") or None
+        if (maq is None and ruta not in e["rutas"]) or (maq is not None and ruta not in e["por_maquina"].get(maq, [])):
+            abort(404)
+        return ruta, maq
+
+    def enteros_de(destino: str) -> list:
+        """0.8.14: los ficheros enteros de una máquina, sin descifrar (para su ficha)."""
+        try:
+            e = motor().entornos()
+        except Exception:                                   # noqa: BLE001 - la ficha no se cae por esto
+            return []
+        return list((e or {}).get("por_maquina", {}).get(destino, []))
+
     @app.get("/entornos")
     @requiere_desbloqueo
     def entornos():
+        """0.8.14: los ficheros enteros van en la ficha de su máquina. Esta página queda para los que el fichero aún
+        no dice de qué máquina son (el formato de la 0.8.4) y como índice."""
         e = motor().entornos()
+        if e and not e.get("error") and not e["rutas"] and len(e.get("por_maquina", {})) == 1:
+            return redirect(url_for("maquina", destino=next(iter(e["por_maquina"]))) + "#ficheros-enteros")
         publicas = _publicas_de(g.sesion.clave()) if e else set()
         abre = bool(e and publicas & set(e["destinatarios"]))
-        return render_template("entornos.html", e=e, abre=abre, publicas=sorted(publicas))
+        return render_template("entornos.html", e=e, abre=abre, publicas=sorted(publicas),
+                               maquinas=arbol()["maquinas"])
 
     @app.get("/entornos/revelar")
     @requiere_desbloqueo
     def revelar_entorno():
-        ruta = request.args.get("ruta", "")
-        if ruta not in _entornos()["rutas"]:
-            abort(404)
-        return render_template("revelar_entorno.html", ruta=ruta)
+        ruta, maq = _entorno_pedido(request.args)
+        return render_template("revelar_entorno.html", ruta=ruta, maquina=maq)
 
     @app.post("/entornos/revelar")
     def revelar_entorno_post():
         if not desbloqueada():
             return error("Revelar necesita la sesión desbloqueada.", 403)
-        ruta = request.form.get("ruta", "")
-        if ruta not in _entornos()["rutas"]:
-            abort(404)
+        ruta, maq = _entorno_pedido(request.form)
         if not request.form.get("frase"):
             auditar("revelar-entorno-sin-frase", fichero=ruta)
             return error("Revelar vuelve a pedir la frase.", 403)
@@ -2910,14 +3031,15 @@ def _registrar(app: Flask) -> None:
             return error("Frase incorrecta.", 403)
         S.borrar(ident)
         try:
-            valor = motor().revelar_entorno(ruta, g.sesion.clave())
+            valor = motor().revelar_entorno(ruta, g.sesion.clave(), maq)
         except ErrorMotor as e:
             auditar("revelar-entorno-fallido", fichero=ruta, motivo="no se descifra")
             return error(str(e), 409)
         g.sesion.recordar(valor)
-        auditar("revelar-entorno", fichero=ruta)
+        auditar("revelar-entorno", fichero=ruta, **({"maquina": maq} if maq else {}))
         try:
-            return render_template("revelado_entorno.html", ruta=ruta, valor=bytes(valor).decode(errors="replace"))
+            return render_template("revelado_entorno.html", ruta=ruta, maquina=maq,
+                                   valor=bytes(valor).decode(errors="replace"))
         finally:
             S.borrar(valor)
 
@@ -3170,7 +3292,7 @@ def _registrar(app: Flask) -> None:
             aviso = regenerar_huellas() if r.ok else ""
         auditar("reanudar", resultado="ok" if r.ok else "fallo")
         return render_template("resultado.html", titulo="Reanudar", ok=r.ok, salida=r.texto,
-                               avisos=[aviso] if aviso else [], volver=url_for("salud"))
+                               avisos=[aviso] if aviso else [], volver=url_for("inicio"))
 
     @app.post("/operaciones/<op>/cerrar")
     @requiere_desbloqueo
@@ -3180,4 +3302,4 @@ def _registrar(app: Flask) -> None:
             abort(404)
         ext("diario").cerrar(op, "cerrada-a-mano-desde-la-web")
         auditar("cerrar-operacion", op=op)
-        return redirect(url_for("salud"))
+        return redirect(url_for("inicio"))

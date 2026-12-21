@@ -298,8 +298,8 @@ def test_la_pagina_enseña_la_orden_con_el_ct(abierto, monkeypatch):
     original = APP.cfg
     monkeypatch.setattr(APP, "cfg", lambda: dataclasses.replace(original(), firmantes=FIRMANTES_PUBLICADOS))
     html = abierto.get("/nodos?ct=140").get_data(as_text=True)
-    assert "CT=140" in html and "--solo-nodo" in html and "Ningún nodo todavía" in html
-    assert 'href="/nodos"' in abierto.get("/configuracion").get_data(as_text=True), "Configuración lleva a Nodos"
+    assert "CT=140" in html and "--solo-nodo" in html and 'id="conectados"' not in html
+    assert 'href="/nodos"' in abierto.get("/conectar").get_data(as_text=True), "«Conectar equipo» lleva a Nodos"
     assert "tres cifras" in abierto.get("/nodos?ct=1;x").get_data(as_text=True)
 
 

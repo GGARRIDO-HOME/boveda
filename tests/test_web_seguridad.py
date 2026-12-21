@@ -122,7 +122,7 @@ def test_tailscale_login_fuera_de_la_lista_403(app_ts):
 def test_cookie_de_otro_login_no_vale(app_ts):
     c = app_ts.test_client()
     h = {"Tailscale-User-Login": "dueno@github"}
-    html = c.get("/salud", headers=h).get_data(as_text=True)
+    html = c.get("/", headers=h).get_data(as_text=True)
     tok = re.search(r'name="_csrf" value="([^"]+)"', html).group(1)
     assert c.post("/desbloquear", data={"_csrf": tok, "frase": FRASE}, headers=h).status_code == 302
 
@@ -361,9 +361,9 @@ def test_motor_desanclado_409(abierto, doble, ruta, datos):
     assert doble.texto_mapa == antes
 
 
-def test_salud_ensena_el_diff_y_aceptar_mueve_el_ancla(abierto, doble, estado):
+def test_aceptar_ensena_el_diff_y_mueve_el_ancla(abierto, doble, estado):
     doble.anclado = False
-    html = abierto.get("/salud").get_data(as_text=True)
+    html = abierto.get("/aceptar").get_data(as_text=True)               # 0.8.14: su página, antes en Salud
     assert "ops/rotar.py" in html and "Aceptar esta versión y estos datos" in html
     assert "diff --git a/ops/rotar.py" in html, "el parche completo se enseña, no solo el --stat"
     head = doble.estado_motor().head

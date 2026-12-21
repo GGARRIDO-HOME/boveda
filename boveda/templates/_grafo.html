@@ -1,0 +1,27 @@
+{# 0.8.14 (I2): el mapa de tres columnas (vistas_web.grafo3), coloreado por estado, y su árbol en lista para el móvil.
+   Cada caja es un enlace (sin JS): marca la caja y enseña su detalle encima del mapa. #}
+{% macro grafo(m, titulo) -%}
+<figure class="mapa mapa-infra solo-ancho">
+<div class="mapa-lienzo">
+<svg viewBox="0 0 {{ m.ancho }} {{ m.alto }}" role="img" aria-label="{{ titulo }}" preserveAspectRatio="xMinYMin meet">
+  <g class="cables">{% for d in m.lineas %}<path d="{{ d }}"/>{% endfor %}</g>
+  {% for c in m.cajas %}
+  <a href="{{ c.url }}" aria-label="{{ c.t }}{% if c.est != 'ok' %} ({{ 'hay que actuar' if c.est == 'grave' else 'por revisar' }}){% endif %}">
+  <g class="caja-mapa est-{{ c.est }}{{ ' sel' if c.sel }}">
+    <rect x="{{ c.x }}" y="{{ c.y }}" width="{{ c.w }}" height="{{ c.h }}" rx="10"/>
+    <circle class="punto" cx="{{ c.x + 15 }}" cy="{{ c.cy }}" r="5"/>
+    <text x="{{ c.x + 28 }}" y="{{ c.cy - 3 }}" class="t">{{ c.titulo }}</text>
+    <text x="{{ c.x + 28 }}" y="{{ c.cy + 14 }}" class="s">{{ c.subt }}</text>
+  </g></a>
+  {% endfor %}
+</svg>
+</div>
+<figcaption class="mapa-pie">{% for p in m.pies %}<span>{{ p }}</span>{% endfor %}</figcaption>
+</figure>
+<ul class="arbol-lista solo-estrecho" aria-label="{{ titulo }}">{% for n in m.lista %}{{ rama(n) }}{% endfor %}</ul>
+{%- endmacro %}
+
+{% macro rama(n) -%}
+<li><a class="nodo-arbol est-{{ n.est }}" href="{{ n.url }}"><span class="punto" aria-hidden="true"></span><span class="crece"><strong>{{ n.t }}</strong><small>{{ n.sub }}</small></span></a>
+{% if n.hijos %}<ul>{% for h in n.hijos %}{{ rama(h) }}{% endfor %}</ul>{% endif %}</li>
+{%- endmacro %}

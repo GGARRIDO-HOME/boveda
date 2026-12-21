@@ -5,10 +5,10 @@
 <p>Se enseña el fichero entero, una vez, y queda anotado en la auditoría (quién, cuándo y cuál; nunca el contenido).</p>
 <form method="post" action="{{ url_for('revelar_entorno_post') }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
-  <input type="hidden" name="ruta" value="{{ ruta }}">
+  <input type="hidden" name="ruta" value="{{ ruta }}">{% if maquina %}<input type="hidden" name="maquina" value="{{ maquina }}">{% endif %}
   <label for="frase">Tu frase otra vez</label>
   <input id="frase" type="password" name="frase" autocomplete="current-password" required>
   <button type="submit" class="peligro">Revelar</button>
 </form>
-<p><a href="{{ url_for('entornos') }}">Volver a Ficheros enteros</a></p>
+<p>{% if maquina %}<a href="{{ url_for('maquina', destino=maquina) }}#ficheros-enteros">Volver a la máquina</a>{% else %}<a href="{{ url_for('entornos') }}">Volver a Ficheros enteros</a>{% endif %}</p>
 {% endblock %}

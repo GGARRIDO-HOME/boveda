@@ -17,6 +17,17 @@ por si se pierde la máquina. La lista sale sin descifrar nada.</p>
   {% if publicas %}<p>Clave pública de la bóveda: {% for p in publicas %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 </div>
 {% endif %}
+{% if e.por_maquina %}
+<h2>Por máquina</h2>
+<ul class="filas" id="enteros-por-maquina">{% for mq, rs in e.por_maquina.items() %}
+  <li><a href="{{ url_for('maquina', destino=mq) if mq in maquinas else '#' }}"><span class="crece"><strong>{{ maquinas[mq].texto if mq in maquinas else mq }}</strong><small>{{ rs|length }} fichero(s){% if mq not in maquinas %} · esa máquina no está en la infraestructura{% endif %}</small></span></a></li>
+{% endfor %}</ul>
+{% endif %}
+{% if e.rutas %}
+<h2 id="sin-maquina">Sin máquina</h2>
+<p class="suave">El fichero no dice de qué máquina son (formato anterior a la 0.8.14). Para que salgan en la ficha de su
+máquina, pon cada ruta bajo una clave con el número o el nombre de la máquina (<code>"111": {ruta: …}</code>), desde una
+máquina que abre el fichero: <code>sops vault/sops/entornos-locales.sops.yaml</code>.</p>
 <div class="tabla"><table id="tabla-entornos"><caption class="solo-lector">Ficheros guardados enteros</caption>
   <thead><tr><th scope="col">Fichero</th><th scope="col"><span class="solo-lector">Acción</span></th></tr></thead>
   <tbody>
@@ -28,6 +39,7 @@ por si se pierde la máquina. La lista sale sin descifrar nada.</p>
   {% endfor %}
   </tbody>
 </table></div>
-<p class="suave">{{ e.rutas|length }} {{ "fichero" if e.rutas|length == 1 else "ficheros" }}. Cifrado para {{ e.destinatarios|length }} {{ "destinatario" if e.destinatarios|length == 1 else "destinatarios" }}.</p>
+{% endif %}
+<p class="suave">{{ e.rutas|length + e.por_maquina.values()|map("length")|sum }} fichero(s). Cifrado para {{ e.destinatarios|length }} {{ "destinatario" if e.destinatarios|length == 1 else "destinatarios" }}.</p>
 {% endif %}
 {% endblock %}

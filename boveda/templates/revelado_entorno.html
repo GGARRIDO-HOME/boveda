@@ -11,7 +11,7 @@
   <button type="button" id="mas-tiempo" class="secundario">30 s más</button>
 </div>
 <p id="copiar-estado" role="status"></p>
-<p id="ya-no" tabindex="-1" hidden>Ya no se enseña: <a href="{{ url_for('revelar_entorno', ruta=ruta) }}">vuelve a Revelar</a> (pide la frase otra vez).</p>
+<p id="ya-no" tabindex="-1" hidden>Ya no se enseña: <a href="{{ url_for('revelar_entorno', ruta=ruta, maquina=maquina) }}">vuelve a Revelar</a> (pide la frase otra vez).</p>
 <p id="portapapeles" role="status"></p>
-<p><a href="{{ url_for('entornos') }}">Volver a Ficheros enteros</a></p>
+<p>{% if maquina %}<a href="{{ url_for('maquina', destino=maquina) }}#ficheros-enteros">Volver a la máquina</a>{% else %}<a href="{{ url_for('entornos') }}">Volver a Ficheros enteros</a>{% endif %}</p>
 {% endblock %}

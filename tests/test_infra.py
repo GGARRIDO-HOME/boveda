@@ -1,5 +1,6 @@
 """0.4.15: la infraestructura como árbol (boveda/infra.py), la portada, /nodos/<nodo>, /maquinas/<destino> y las
 migas de pan."""
+import re
 import pytest
 
 from boveda import infra as INF
@@ -54,11 +55,13 @@ def test_la_infraestructura(abierto):
     html = abierto.get("/infraestructura").get_data(as_text=True)
     assert "<h1>Infraestructura" in html
     assert 'href="/maquinas/201"' in html and 'href="/programas/tienda"' in html and 'href="/programas/notas"' in html
-    assert "Sin nodo" in html                    # el doble no tiene topología ni nodos conectados
-    assert "Añadir servicio" in html
+    assert "SSH directo" in html                 # el doble no tiene topología ni nodos conectados
+    assert 'href="/conectar"' in html             # 0.8.14: un solo «Conectar equipo»
     # revisión de diseño: «Todo en orden» no puede salir encima de máquinas que nunca se ensayaron
-    assert "Todo en orden" not in html and "2 máquina(s) aún sin comprobar" in html
-    assert "Conectar un nodo" in html                  # ningún nodo conectado todavía
+    assert "Todo en orden" not in html and "2 máquina(s) con servicios sin comprobar" in html
+    assert re.search(r'Por revisar <span class="cuenta">2</span>', html)
+    mapa = abierto.get("/infraestructura?vista=mapa&sel=maq:201").get_data(as_text=True)
+    assert 'id="detalle"' in mapa and 'href="/maquinas/201"' in mapa and '<g class="cables">' in mapa
 
 
 def _menu(html):
@@ -68,20 +71,20 @@ def _menu(html):
 def test_el_menu_lateral_del_prototipo(abierto):
     """0.8: Resumen · Gestión · Supervisión · Miembros y Configuración, sin «Más»; lo demás cuelga de Configuración."""
     menu = _menu(abierto.get("/").get_data(as_text=True))
-    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/claves-ssh", "/dependencias", "/operaciones",
-             "/actividad", "/miembros", "/configuracion"]
-    import re
+    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/claves-ssh", "/actividad", "/miembros",
+             "/configuracion"]                     # 0.8.14: sin Dependencias ni Operaciones
     assert re.findall(r'href="([^"]+)"', menu) == rutas
     assert menu.count('aria-current="page"') == 1 and 'href="/" aria-current="page"' in menu
     assert ">Servicios<" in menu and "Programas" not in menu and "menu-mas" not in menu
     conf = abierto.get("/configuracion").get_data(as_text=True)
-    for ruta in ("/nodos", "/destinos", "/propuestas", "/agentes", "/adoptar", "/versiones", "/repositorio",
-                 "/salud"):
+    for ruta in ("/versiones", "/repositorio", "/ayuda"):
         assert f'href="{ruta}"' in conf, ruta
     # cada página marca su sección del menú
     for ruta, seccion in (("/guardar", "/configuracion"), ("/maquinas/201", "/infraestructura"),
                           ("/programas/tienda", "/programas"), ("/secretos/api_token", "/secretos"),
-                          ("/salud", "/operaciones")):
+                          ("/salud", "/configuracion"), ("/nodos", "/infraestructura"),
+                          ("/destinos", "/infraestructura"), ("/agentes", "/miembros"), ("/aceptar", "/"),
+                          ("/claves-ssh/entrada", "/claves-ssh")):
         assert f'href="{seccion}" aria-current="page"' in _menu(abierto.get(ruta).get_data(as_text=True)), ruta
 
 
@@ -99,7 +102,8 @@ def test_la_maquina_dice_lo_que_dio_el_ultimo_ensayo(abierto):
     assert "Sin comprobar" in abierto.get("/maquinas/201").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
     assert "Diferencias detectadas" in abierto.get("/maquinas/201").get_data(as_text=True)
-    assert "1 máquina(s) con cambios sin entregar" in abierto.get("/infraestructura").get_data(as_text=True)
+    html = abierto.get("/infraestructura").get_data(as_text=True)
+    assert re.search(r'<span class="punto p-leve" aria-hidden="true"></span><a href="/maquinas/201">', html)
 
 
 def test_sin_desbloquear_se_ve_el_arbol_pero_no_las_acciones(nav):

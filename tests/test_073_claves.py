@@ -1002,8 +1002,10 @@ def test_la_web_rota_la_clave_de_entrada(abierto, doble, estado):
     from boveda import nodos_conexion as NC
     (estado / ".ssh").mkdir(exist_ok=True)
     (estado / NC.CLAVE).with_suffix(".pub").write_text(_linea(C.generar("ssh")) + " boveda\n")
-    html = abierto.get("/destinos").get_data(as_text=True)
+    html = abierto.get("/claves-ssh/entrada").get_data(as_text=True)        # 0.8.14: bajo Claves SSH
     assert "Rotar la clave de entrada" in html and 'action="/destinos/clave-entrada/empezar"' in html
+    assert 'href="/claves-ssh/entrada"' in abierto.get("/claves-ssh").get_data(as_text=True)
+    assert 'action="/destinos/clave-entrada/empezar"' not in abierto.get("/destinos").get_data(as_text=True)
     doble.sitios_clave = [{"nombre": "vps-web", "clase": "restringido", "estado": "error", "motivo": "no contesta"}]
     r = abierto.post("/destinos/clave-entrada/empezar", {})
     assert r.status_code == 502 and "no contesta" in r.get_data(as_text=True)

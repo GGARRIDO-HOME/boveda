@@ -97,8 +97,10 @@ def test_guardar_sin_jerga_de_git(abierto):
     assert "Nada se publica solo" in html                  # 0.8.5: Guardar y Subir son un solo paso, «Publicar»
 
 
-def test_salud_con_boton_claro(abierto):
-    assert "Comprobar los destinos ahora</button>" in abierto.get("/salud").get_data(as_text=True)
+def test_comprobar_los_destinos_con_boton_claro(abierto):
+    """0.8.14: en el Resumen; el informe técnico (/salud) ya no tiene botones."""
+    assert "Comprobar los destinos ahora</button>" in abierto.get("/").get_data(as_text=True)
+    assert "</button>" not in abierto.get("/salud").get_data(as_text=True).split('<main', 1)[1].split("</main>", 1)[0]
 
 
 def test_secretos_pliega_los_filtros_menos_buscar(abierto):

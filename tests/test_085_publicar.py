@@ -97,4 +97,4 @@ def test_solo_cuenta_lo_que_la_boveda_guarda(abierto, doble, monkeypatch):
     pagina = abierto.get("/guardar").get_data(as_text=True)
     assert 'id="otros-cambios"' in pagina and "vault/nota-ajena.txt" in pagina and 'id="nada-que-publicar"' in pagina
     doble.sucios.add("ops/vault-mapa.yaml")
-    assert re.search(r'id="pendiente-guardar"[^>]*>.*?Publicar \(1\)', abierto.get("/salud").get_data(as_text=True), re.S)
+    assert re.search(r'id="pendiente-guardar"[^>]*>.*?Publicar (?:</span>)?\(1\)', abierto.get("/salud").get_data(as_text=True), re.S)

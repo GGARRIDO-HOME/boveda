@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% set hoja = true %}
+{% from "_iconos.html" import icono %}
+{% block titulo %}Conectar equipo{% endblock %}
+{% block contenido %}
+{# 0.8.14 (I2): el único «Conectar equipo» (antes salía en el Resumen, dos veces en Infraestructura y en Nodos). #}
+<h1>Conectar equipo</h1>
+<p>¿Qué quieres conectar? Cada uno sigue en su página: hay que pegar una orden en otra consola y volver.</p>
+<ul class="filas elegir">
+  <li><a href="{{ url_for('nodos_web.pagina') }}" data-fuera>{{ icono("servidor") }}<span class="crece"><strong>Un nodo de Proxmox</strong><small>La bóveda escribe en sus CT y VM a través del nodo.</small></span>{{ icono("sigue") }}</a></li>
+  <li><a href="{{ url_for('destinos_web.pagina') }}#anadir" data-fuera>{{ icono("ssh") }}<span class="crece"><strong>Una máquina por SSH</strong><small>Un VPS, una Raspberry o cualquier máquina con sshd, sin Proxmox.</small></span>{{ icono("sigue") }}</a></li>
+  <li><a href="{{ url_for('infraestructura') }}" data-fuera>{{ icono("caja") }}<span class="crece"><strong>Un CT que ya está en un nodo, con acceso directo</strong><small>En su ficha (Infraestructura › la máquina), «Darle acceso directo».</small></span>{{ icono("sigue") }}</a></li>
+</ul>
+{% endblock %}

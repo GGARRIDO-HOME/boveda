@@ -97,7 +97,7 @@ def app(estado, doble, reloj, desbloqueo_simulado):
     return create_app(hacer_config(estado), motor=doble, reloj=reloj)
 
 
-def csrf_de(cliente, ruta="/salud") -> str:
+def csrf_de(cliente, ruta="/") -> str:
     html = cliente.get(ruta).get_data(as_text=True)
     m = re.search(r'name="_csrf" value="([^"]+)"', html)
     assert m, "la página no lleva token CSRF"
@@ -116,9 +116,9 @@ class Navegador:
         return self.c.get(ruta, environ_base=self.environ, **kw)
 
     def token(self):
-        return csrf_de(self.c, "/salud") if not self.environ else \
+        return csrf_de(self.c, "/") if not self.environ else \
             re.search(r'name="_csrf" value="([^"]+)"',
-                      self.get("/salud").get_data(as_text=True)).group(1)
+                      self.get("/").get_data(as_text=True)).group(1)
 
     def post(self, ruta, datos=None, csrf=True, **kw):
         datos = dict(datos or {})
@@ -133,7 +133,7 @@ class Navegador:
 @pytest.fixture
 def nav(app):
     n = Navegador(app)
-    n.get("/salud")
+    n.get("/")
     return n
 
 
@@ -166,7 +166,7 @@ def app_pimienta(estado, doble, reloj, desbloqueo_simulado):
 @pytest.fixture
 def abierto_pim(app_pimienta):
     n = Navegador(app_pimienta)
-    n.get("/salud")
+    n.get("/")
     assert n.desbloquear().status_code == 302
     return n
 

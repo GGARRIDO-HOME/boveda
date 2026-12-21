@@ -3,27 +3,18 @@
 {% block titulo %}Configuración{% endblock %}
 {% block contenido %}
 <h1>Configuración</h1>
-<p class="suave">Cómo llega la bóveda a tus máquinas, dónde guarda la copia, su versión y el mantenimiento.</p>
+<p class="suave">Dónde guarda la bóveda su copia, su versión, los avisos y la ayuda.</p>
 {% macro fila(endpoint, titulo, texto, ic, solo_abierta=false, ancla="") %}
 <li>{% if solo_abierta and not desbloqueada %}<span class="fila apagada">{{ icono(ic) }}<span class="crece"><strong>{{ titulo }}</strong><small>{{ texto }} · necesita la sesión desbloqueada</small></span></span>
 {% else %}<a href="{{ url_for(endpoint) }}{{ ancla }}">{{ icono(ic) }}<span class="crece"><strong>{{ titulo }}</strong><small>{{ texto }}</small></span>{{ icono("sigue") }}</a>{% endif %}</li>
 {% endmacro %}
-<section class="caja"><h2>Acceso a las máquinas</h2><ul class="filas">
-  {{ fila("nodos_web.pagina", "Nodos", "Proxmox: la bóveda entra por su orden forzada e inventaría sus CT y VM", "servidor", true) }}
-  {{ fila("destinos_web.pagina", "Destinos", "Máquinas por SSH directo, sin Proxmox; y la clave de entrada de la bóveda", "ssh", true) }}
-  {{ fila("adoptar_lista", "Importar secretos detectados", "Lo que se encontró en las máquinas y aún no guarda la bóveda", "caja", true) }}
-  {{ fila("entornos", "Ficheros enteros", "Los .env de desarrollo guardados enteros, para verlos", "caja", true) }}
-</ul></section>
-<section class="caja"><h2>Copia remota y versiones</h2><ul class="filas">
-  {{ fila("repositorio_web.pagina", "Repositorio", "Dónde se sube la copia cifrada", "nube", true) }}
-  {{ fila("versiones_web.pagina", "Versiones", "Actualizar la bóveda o volver a la anterior, con su firma", "capas", true) }}
-</ul></section>
-<section class="caja"><h2>Agentes</h2><ul class="filas">
-  {{ fila("agentes_web.agentes_lista", "Tokens de agente", "Quién puede proponer cambios y hasta dónde", "personas") }}
-  {{ fila("agentes_web.propuestas_lista", "Propuestas", "Lo que han propuesto los agentes, para revisar", "actividad", true) }}
-</ul></section>
-<section class="caja"><h2>Diagnóstico</h2><ul class="filas">
-  {{ fila("salud", "Diagnóstico", "Versión y datos aceptados, operación en curso, huellas y coherencia", "bien") }}
-  {{ fila("ayuda", "Ayuda", "Qué es cada cosa, en palabras normales", "alerta") }}
+{# 0.8.14 (I2): cuatro filas. Nodos y destinos se dan de alta desde Infraestructura › Conectar equipo; importar, desde
+   cada máquina; los ficheros enteros, en la máquina de la que salieron; tokens y propuestas, en Miembros y el Resumen;
+   el diagnóstico se repartió (el informe técnico, en Ayuda). #}
+<section class="caja"><ul class="filas">
+  {{ fila("repositorio_web.pagina", "Repositorio", "Dónde se sube la copia cifrada y qué datos están aceptados", "nube", true) }}
+  {{ fila("versiones_web.pagina", "Versiones", "Actualizar la bóveda o volver a una anterior, con su firma", "capas", true) }}
+  <li><span class="fila apagada">{{ icono("campana") }}<span class="crece"><strong>Avisos</strong><small>Correo, Telegram o webhook cuando algo se mueve · llega con la 0.9.0</small></span></span></li>
+  {{ fila("ayuda", "Ayuda", "Qué es cada cosa, en palabras normales, y el informe técnico para pedir ayuda", "alerta") }}
 </ul></section>
 {% endblock %}

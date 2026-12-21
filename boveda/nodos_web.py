@@ -39,7 +39,8 @@ def _pagina(codigo: int = 200, **extra):
     pub = NC.publica(_estado())
     huella_pub = NC.huella(pub.split()[1]) if pub else ""
     return render_template("nodos.html", nodos=nodos, fallo=fallo, ct=ct, bloque=bloque, huella_pub=huella_pub,
-                           ofrecidos=NC.ofrecidos(_estado()), **extra), codigo
+                           ofrecidos=NC.ofrecidos(_estado()),
+                           migas=[("Infraestructura", url_for("infraestructura"))], **extra), codigo
 
 
 @bp.get("/nodos")
@@ -87,6 +88,11 @@ def _respuesta(nombre: str, codigo: int, **extra):
     """Tras una acción, a la página de donde vino: la del nodo (0.4.15) o la lista de «Nodos»."""
     if request.form.get("volver") == "nodo":
         return _pagina_nodo(nombre, codigo, **extra)
+    if request.form.get("volver") == "infraestructura" and "resultado" in extra:
+        # 0.8.14 (I2): desde Infraestructura (en una hoja): el resultado y volver allí.
+        _, ok, texto = extra["resultado"]
+        return render_template("resultado.html", titulo=nombre, ok=ok, texto=texto,
+                               volver=url_for("infraestructura")), codigo
     return _pagina(codigo, **extra)
 
 
@@ -216,4 +222,4 @@ def quitar(nodo):
     except NC.ErrorNodos as e:
         return _pagina(400, aviso=str(e))
     A.auditar("nodo-quitar", nodo=nombre)
-    return redirect(url_for("nodos_web.pagina"))
+    return redirect(url_for("infraestructura"))

@@ -20,6 +20,9 @@
 </section>
 <section class="caja">
   <h2>Agentes</h2>
-  <p>{{ tokens }} token(s) de agente activo(s). <a href="{{ url_for('agentes_web.agentes_lista') }}">Tokens de agente</a></p>
+  <p>Los agentes entran con un token y solo proponen: lo que proponen sale en el <a href="{{ url_for('inicio') }}#pendiente">Resumen</a> para que lo revises.</p>
+  <p>{{ tokens }} token(s) de agente activo(s).</p>
+  <div class="acciones"><a class="boton secundario" href="{{ url_for('agentes_web.agentes_lista') }}">Tokens de agente</a>
+    <a class="boton secundario" href="{{ url_for('agentes_web.propuestas_lista') }}">Historial de propuestas</a></div>
 </section>
 {% endblock %}

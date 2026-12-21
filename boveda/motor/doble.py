@@ -470,14 +470,17 @@ class MotorDoble(Motor):
     def entornos(self):
         if self.ficheros_enteros is None:
             return None
-        return {"rutas": sorted(self.ficheros_enteros), "destinatarios": list(self.destinatarios_enteros), "error": ""}
+        from .contrato import rutas_entornos as _rutas_entornos
+        return {**_rutas_entornos(self.ficheros_enteros), "destinatarios": list(self.destinatarios_enteros),
+                "error": ""}
 
-    def revelar_entorno(self, ruta, clave):
+    def revelar_entorno(self, ruta, clave, maquina=None):
         self._exigir_clave(clave)
         self._anotar("revelar_entorno", ruta)
-        if ruta not in (self.ficheros_enteros or {}):
+        sitio = (self.ficheros_enteros or {}).get(str(maquina)) if maquina else (self.ficheros_enteros or {})
+        if not isinstance(sitio, dict) or not isinstance(sitio.get(ruta), str):
             raise ErrorMotor(f"no se pudo descifrar {ruta}")
-        return bytearray(self.ficheros_enteros[ruta].encode())
+        return bytearray(sitio[ruta].encode())
 
     def revelar(self, nombre, seccion, clave):
         self._exigir_clave(clave)

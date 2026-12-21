@@ -29,7 +29,8 @@
 {% macro aplicar(url, pendiente, texto="Aplicar cambios", peligro=False, confirmar=None, volver=None, volver_texto="Cancelar") %}
 <form method="post" action="{{ url }}" class="acciones"{% if confirmar %} data-confirmar="{{ confirmar }}"{% endif %}>
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
-  <button type="submit"{% if peligro %} class="peligro"{% endif %}>{{ texto }}</button>
+  {% if bloqueo_aplicar %}<p class="aviso" role="status" id="bloqueo-aplicar">{{ bloqueo_aplicar }}</p>{% endif %}
+  <button type="submit"{% if peligro %} class="peligro"{% endif %}{% if bloqueo_aplicar %} disabled aria-describedby="bloqueo-aplicar"{% endif %}>{{ texto }}</button>
   {% if volver %}<a class="boton secundario" href="{{ volver }}">{{ volver_texto }}</a>{% endif %}
 </form>
 {% endmacro %}

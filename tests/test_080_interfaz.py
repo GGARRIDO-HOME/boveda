@@ -71,7 +71,7 @@ def test_la_cabecera_lleva_buscador_tema_avisos_y_sesion(abierto):
     cab = html.split('<header class="cabecera">', 1)[1].split("</header>", 1)[0]
     assert 'action="/buscar"' in cab and 'name="q"' in cab and "Ctrl K" in cab
     assert 'id="cambiar-tema" hidden' in cab                       # sin JS no hay botón que no hace nada
-    assert 'href="/operaciones"' in cab and "Avisos: 0 por revisar" in cab and "<i " not in cab
+    assert 'href="/#pendiente"' in cab and re.search(r"Avisos: \d+ por revisar", cab)
     assert "Bloquear" in cab and 'id="abrir-menu"' in cab
     assert html.index("tema.js") < html.index("</head>") and 'tema.js"></script>' in html   # sin defer: sin parpadeo
 
@@ -79,7 +79,8 @@ def test_la_cabecera_lleva_buscador_tema_avisos_y_sesion(abierto):
 def test_sin_estilos_ni_guiones_en_linea(abierto):
     """La CSP es default-src 'self': un style="" o un <script> en línea no se ejecutarían."""
     for ruta in ("/", "/infraestructura", "/programas", "/programas?vista=lista", "/buscar?q=tienda", "/claves-ssh",
-                 "/dependencias", "/operaciones", "/miembros", "/configuracion", "/secretos/api_token"):
+                 "/claves-ssh?vista=mapa", "/programas?vista=mapa", "/infraestructura?vista=mapa", "/conectar",
+                 "/aceptar", "/miembros", "/configuracion", "/secretos/api_token", "/programas/tienda"):
         html = abierto.get(ruta).get_data(as_text=True)
         assert not re.search(r"\sstyle=", html), ruta
         assert not re.search(r"<script(?![^>]*src=\"/static/)", html), ruta
@@ -88,17 +89,23 @@ def test_sin_estilos_ni_guiones_en_linea(abierto):
 
 
 def test_la_campana_cuenta_lo_que_hay_que_revisar(abierto):
+    """0.8.14: la campana cuenta lo mismo que lista el Resumen (lo grave y lo que hay que revisar)."""
+    html = abierto.get("/").get_data(as_text=True)
+    n = len(re.findall(r'<li class="(?:grave|leve)" data-clave=', html))
+    assert n and f"Avisos: {n} por revisar" in html and '<i aria-hidden="true"></i>' in html
+    assert f'<span class="num" aria-label="{n} por revisar">{n}</span>' in _menu(html)
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
     html = abierto.get("/").get_data(as_text=True)
-    assert "Avisos: 1 por revisar" in html and '<i aria-hidden="true"></i>' in html
-    assert '<span class="num" aria-label="1 por revisar">1</span>' in _menu(html)
+    m = len(re.findall(r'<li class="(?:grave|leve)" data-clave=', html))
+    assert f"Avisos: {m} por revisar" in html and 'data-clave="diferencias"' in html
 
 
 def test_la_campana_no_tumba_la_pagina(abierto, app, monkeypatch):
     def roto():
         raise OSError("diario ilegible")
     monkeypatch.setattr(app.extensions["boveda"]["diario"], "abiertas", roto)
-    assert "Avisos: 0 por revisar" in abierto.get("/secretos").get_data(as_text=True)
+    r = abierto.get("/secretos")
+    assert r.status_code == 200 and "Avisos: " in r.get_data(as_text=True)
 
 
 def test_sin_entrar_no_hay_menu(estado, doble, reloj, desbloqueo_simulado):
@@ -110,43 +117,49 @@ def test_sin_entrar_no_hay_menu(estado, doble, reloj, desbloqueo_simulado):
 
 # ── Resumen ───────────────────────────────────────────────────────────────────
 def test_el_resumen(abierto, doble):
+    """0.8.14 (I2): las cuatro cifras con su estado y, debajo, todo lo pendiente (absorbe Operaciones)."""
     doble.texto_mapa = MAPA_COMPARTIDO
     html = abierto.get("/").get_data(as_text=True)
     assert "<h1>Resumen</h1>" in html
     cifras = dict(re.findall(r'<span>([A-Za-zé ]+)<strong>(\d+)</strong>', html))
     assert cifras == {"Equipos": "2", "Servicios": "2", "Secretos": "4", "Claves SSH": "0"}
-    assert 'href="/dependencias?secreto=api_token"' in html            # el más compartido, en el mapa
-    assert '<svg viewBox="0 0 720 ' in html and 'href="/secretos/api_token"' in html
-    assert "Todo está al día" in html and 'href="/programas/tienda"' in html and 'href="/programas/notas"' in html
+    assert 'href="/infraestructura?nivel=leve"' in html                # la cifra abre su lista por lo más urgente
+    assert '<h2 id="pendiente">' in html and 'data-clave="sin_simular"' in html and "Simular los pendientes</button>" in html
+    assert "/dependencias" not in html and 'action="/salud/verificar"' in html
 
 
-def test_el_resumen_avisa_y_los_errores_van_primero(abierto):
+def test_el_resumen_avisa_y_los_errores_van_primero(abierto, app):
     abierto.post("/entregar/ensayo", {"ct": "201"})
+    app.extensions["boveda"]["diario"].abrir("rotar", "api_token", ["201"], "local@web")
     html = abierto.get("/").get_data(as_text=True)
-    assert "1 máquina(s) con cambios sin entregar o errores" in html and "Todo está al día" not in html
-    teselas = re.findall(r'<a class="tesela caja" href="/programas/([a-z]+)"', html)
-    assert teselas == ["tienda", "notas"]                              # la que tiene diferencias, primero
+    claves = re.findall(r'<li class="(grave|leve|info)" data-clave="([a-z_]+)"', html)
+    assert claves[0] == ("grave", "abierta") and ("leve", "diferencias") in claves
+    assert [g for g, _ in claves] == sorted([g for g, _ in claves], key=["grave", "leve", "info"].index)
+    assert "Ver en el mapa" in html and 'href="/infraestructura?vista=mapa&amp;sel=maq:201"' in html
 
 
 def test_resumen_vacio(abierto, doble):
     doble.texto_mapa = "services: {}\ninfrastructure: {}\ndespliegues: {}\n"
     html = abierto.get("/").get_data(as_text=True)
-    assert "Ningún secreto tiene destinos todavía" in html and "Todavía no hay nada" in html
+    assert "Todavía no hay nada" in html and 'data-clave="sin_simular"' not in html
 
 
 # ── Servicios ─────────────────────────────────────────────────────────────────
-def test_servicios_en_tarjetas_y_en_lista(abierto):
-    abierto.post("/entregar/ensayo", {"ct": "201"})
+def test_servicios_en_tarjetas_lista_o_mapa(abierto):
+    """0.8.14 (I2): las pestañas de estado comunes y tarjetas, lista o mapa (máquina → servicio → secretos)."""
+    abierto.post("/entregar/ensayo", {"ct": "201"})                  # tienda con diferencias; notas sin simular
     html = abierto.get("/programas").get_data(as_text=True)
     assert html.count('class="caja tarjeta"') == 2 and "visible para los agentes" in html
-    assert re.search(r'Diferencias <span class="cuenta">1</span>', html)
-    assert re.search(r'Sin comprobar <span class="cuenta">1</span>', html)
-    solo = abierto.get("/programas?estado=cambios").get_data(as_text=True)
-    assert 'href="/programas/tienda"' in solo and 'href="/programas/notas"' not in solo
-    lista = abierto.get("/programas?vista=lista&estado=sin_ensayar").get_data(as_text=True)
-    assert "<table>" in lista and 'href="/programas/notas"' in lista and 'href="/programas/tienda"' not in lista
-    assert 'href="/programas?estado=sin_ensayar"' in lista               # volver a tarjetas sin perder el filtro
-    raro = abierto.get("/programas?estado=%3Cx%3E&vista=otra").get_data(as_text=True)
+    assert re.search(r'Por revisar <span class="cuenta">2</span>', html) and re.search(r'Al día <span class="cuenta">0</span>', html)
+    assert abierto.get("/programas?nivel=ok").get_data(as_text=True).count('class="caja tarjeta"') == 0
+    lista = abierto.get("/programas?vista=lista&nivel=leve").get_data(as_text=True)
+    assert "<table>" in lista and 'href="/programas/notas"' in lista and 'href="/programas/tienda"' in lista
+    assert 'href="/programas?nivel=leve"' in lista                       # volver a tarjetas sin perder el filtro
+    mapa = abierto.get("/programas?vista=mapa").get_data(as_text=True)
+    cajas = re.findall(r'<a href="(/[a-z]+/[a-z0-9_]+)" aria-label', mapa)
+    assert {"/maquinas/201", "/programas/tienda", "/secretos/api_token"} <= set(cajas)
+    assert cajas.count("/secretos/api_token") == 1                         # un secreto compartido sale una vez
+    raro = abierto.get("/programas?nivel=%3Cx%3E&vista=otra").get_data(as_text=True)
     assert raro.count('class="caja tarjeta"') == 2 and "<x>" not in raro
 
 
@@ -204,9 +217,16 @@ infrastructure:
 """)
     html = abierto.get("/claves-ssh").get_data(as_text=True)
     assert 'href="/secretos/deploy_key"' in html and CL.huella("ssh", publica) in html
-    assert "autoriza la pública a <code>deploy</code>" in html and "la privada en <code>/home/deploy/.ssh/id_deploy</code>" in html
+    # 0.8.14 (I2): la lista va por la máquina en la que entra cada clave (o donde está su privada)
+    grupos = re.findall(r'<h2><a href="/maquinas/(\d+)">', html)
+    assert grupos == ["201", "202"]
+    assert "autoriza la pública a deploy" in html and "la privada en /home/deploy/.ssh/id_deploy" in html
     assert privada not in html and "PRIVATE KEY" not in html
-    assert 'href="/destinos#clave-entrada"' in html
+    assert 'href="/claves-ssh/entrada"' in html
+    mapa = abierto.get("/claves-ssh?vista=mapa").get_data(as_text=True)
+    assert "Dónde está la privada" in mapa and mapa.split('<g class="cables">', 1)[1].split("</g>", 1)[0].count("<path") == 2
+    detalle = abierto.get("/claves-ssh?vista=mapa&sel=clave:deploy_key").get_data(as_text=True)
+    assert 'id="detalle"' in detalle and 'href="/secretos/deploy_key"' in detalle and privada not in detalle
     assert "Claves SSH<strong>1</strong>" in abierto.get("/").get_data(as_text=True)
 
 
@@ -242,53 +262,41 @@ def test_diagrama_mini_y_nombres_largos(abierto, app, doble):
     assert d["cajas"][0]["titulo"] == "n" * 21 + "…"
 
 
-def test_la_pagina_de_dependencias(abierto, doble):
+def test_dependencias_lleva_a_la_ficha_del_secreto(abierto, doble):
+    """0.8.14 (I2): el mapa de cada secreto está en su ficha."""
     doble.texto_mapa = MAPA_COMPARTIDO
-    html = abierto.get("/dependencias").get_data(as_text=True)
-    assert '<option value="api_token" selected>' in html                       # el más compartido
+    r = abierto.get("/dependencias?secreto=tienda_db")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/secretos/tienda_db")
+    assert abierto.get("/dependencias?secreto=%3Cx%3E").headers["Location"].endswith("/secretos")
+    assert abierto.get("/dependencias").headers["Location"].endswith("/secretos")
+
+
+def test_el_secreto_lleva_su_mapa(abierto, doble):
+    doble.texto_mapa = MAPA_COMPARTIDO
+    html = abierto.get("/secretos/api_token").get_data(as_text=True)
     cables = html.split('<g class="cables">', 1)[1].split("</g>", 1)[0]
-    assert "3 servicios en 2 máquinas" in html and cables.count("<path d=\"M") == 6
-    html = abierto.get("/dependencias?secreto=tienda_db").get_data(as_text=True)
-    assert '<option value="tienda_db" selected>' in html and "1 servicio en 1 máquina" in html
-    html = abierto.get("/dependencias?secreto=libre_jwt").get_data(as_text=True)   # sin destinos: el de siempre
-    assert '<option value="api_token" selected>' in html
-    html = abierto.get("/dependencias?secreto=%3Cx%3E").get_data(as_text=True)
-    assert "<x>" not in html and '<option value="api_token" selected>' in html
+    assert "A dónde va api_token" in html and cables.count('<path d="M') == 6
+    assert '<g class="cables">' not in abierto.get("/secretos/libre_jwt").get_data(as_text=True)   # sin destinos
 
 
-def test_dependencias_sin_destinos(abierto, doble):
-    doble.texto_mapa = "services:\n  solo:\n    rotacion: interna\n    destinos: []\ninfrastructure: {}\ndespliegues: {}\n"
-    assert "Ningún secreto tiene destinos todavía" in abierto.get("/dependencias").get_data(as_text=True)
+# ── Operaciones, ya en el Resumen ─────────────────────────────────────────────
+def test_operaciones_lleva_al_resumen(abierto):
+    r = abierto.get("/operaciones")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/#pendiente")
 
 
-def test_el_secreto_enlaza_su_mapa(abierto):
-    assert 'href="/dependencias?secreto=api_token"' in abierto.get("/secretos/api_token").get_data(as_text=True)
-    assert "/dependencias?secreto=libre_jwt" not in abierto.get("/secretos/libre_jwt").get_data(as_text=True)
-
-
-# ── Operaciones ───────────────────────────────────────────────────────────────
-def test_operaciones_por_fases(abierto):
-    html = abierto.get("/operaciones").get_data(as_text=True)
-    assert "Nada a medias." in html and "Ninguna en la última simulación" in html
-    assert re.search(r"Sin comprobar<strong>2</strong>", html) and "Máquinas al día<strong>0 de 2</strong>" in html
-    assert 'action="/salud/verificar"' in html and "Ninguna pendiente." in html
-    abierto.post("/entregar/ensayo", {"ct": "201"})
-    html = abierto.get("/operaciones").get_data(as_text=True)
-    dif = html.split("Diferencias detectadas", 1)[1].split("</section>", 1)[0]
-    assert 'href="/maquinas/201"' in dif and "tienda" in dif
-    assert 'Incidencias<strong class="mal">1</strong>' in html
-
-
-def test_operaciones_con_una_operacion_a_medias(abierto, app):
+def test_una_operacion_a_medias_en_el_resumen(abierto, app):
     app.extensions["boveda"]["diario"].abrir("rotar", "api_token", ["201"], "local@web")
-    html = abierto.get("/operaciones").get_data(as_text=True)
-    assert "1 operación(es) sin terminar" in html and "<code>api_token</code>" in html
-    assert 'href="/salud#motor"' in html
+    html = abierto.get("/").get_data(as_text=True)
+    item = html.split('data-clave="abierta"', 1)[1].split("</li>", 1)[0]
+    assert "rotar de api_token a medias" in item and 'action="/operaciones/reanudar"' in item and "Marcarla como resuelta" in item
 
 
-def test_operaciones_sin_desbloquear_no_mira_propuestas(nav):
-    html = nav.get("/operaciones").get_data(as_text=True)
-    assert "Propuestas de agentes" not in html and "Diferencias detectadas" in html
+def test_sin_desbloquear_el_resumen_no_mira_propuestas_ni_ofrece_botones(nav, app):
+    app.extensions["boveda"]["diario"].abrir("rotar", "api_token", ["201"], "local@web")
+    html = nav.get("/").get_data(as_text=True)
+    assert 'data-clave="propuesta"' not in html and 'data-clave="abierta"' in html
+    assert 'action="/operaciones/reanudar"' not in html
 
 
 # ── Miembros y Configuración ──────────────────────────────────────────────────
@@ -311,27 +319,30 @@ def test_miembros_con_usuario_y_contrasena(estado, doble, reloj, desbloqueo_simu
     assert 'href="/acceso"' in lateral and 'action="/salir"' in lateral
 
 
-def test_configuracion_lleva_a_todo(abierto):
+def test_configuracion_en_cuatro_filas(abierto):
+    """0.8.14 (I2): Repositorio, Versiones, Avisos (llega con la 0.9.0) y Ayuda. Lo demás se fue a donde se usa."""
     html = abierto.get("/configuracion").get_data(as_text=True)
-    # 0.8.5: Guardar sale de Configuración: es el botón «Publicar» de la cabecera.
-    for ruta in ("/nodos", "/destinos", "/adoptar", "/repositorio", "/versiones", "/agentes",
-                 "/propuestas", "/salud", "/ayuda"):
-        assert f'href="{ruta}"' in html, ruta
+    filas = html.split('<ul class="filas">', 1)[1].split("</ul>", 1)[0]
+    assert re.findall(r'href="([^"]+)"', filas) == ["/repositorio", "/versiones", "/ayuda"] and "Avisos" in filas
+    for ruta in ("/nodos", "/destinos", "/adoptar", "/agentes", "/propuestas", "/entornos"):
+        assert f'href="{ruta}"' not in filas, ruta
+    assert 'href="/salud"' in abierto.get("/ayuda").get_data(as_text=True)        # el informe técnico, en Ayuda
+    miembros = abierto.get("/miembros").get_data(as_text=True)
+    assert 'href="/agentes"' in miembros and 'href="/propuestas"' in miembros
     abierto.post("/bloquear")
     cerrada = abierto.get("/configuracion").get_data(as_text=True)
-    assert 'href="/nodos"' not in cerrada and "necesita la sesión desbloqueada" in cerrada
-    assert 'href="/agentes"' in cerrada and 'href="/salud"' in cerrada
+    assert 'href="/repositorio"' not in cerrada and "necesita la sesión desbloqueada" in cerrada
+    assert 'href="/ayuda"' in cerrada
 
 
 # ── Secretos: Compartidos y Externos ─────────────────────────────────────────
 def test_secretos_compartidos_y_externos(abierto, doble):
     doble.texto_mapa = MAPA_COMPARTIDO
     html = abierto.get("/secretos").get_data(as_text=True)
-    assert re.search(r'>Compartidos <span class="cuenta">\(1\)</span>', html)
-    assert re.search(r'>Externos <span class="cuenta">\(1\)</span>', html)
+    assert ">Compartidos (1)</option>" in html and ">Externos (1)</option>" in html
     for estado in ("compartido", "externo"):
-        filas = re.findall(r'<tr data-buscar="[^"]*"><td><a href="/secretos/([a-z0-9_]+)"',
-                           abierto.get(f"/secretos?estado={estado}").get_data(as_text=True))
+        filas = re.findall(r'<tr data-buscar="[^"]*"><td>(?:<span class="punto p-[a-z]+" aria-hidden="true"></span> )?<a href="/secretos/([a-z0-9_]+)"',
+                           abierto.get(f"/secretos?tipo={estado}").get_data(as_text=True))
         assert filas == ["api_token"], estado
 
 

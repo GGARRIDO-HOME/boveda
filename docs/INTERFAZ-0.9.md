@@ -410,7 +410,43 @@ Decidido al revisar el prototipo; corrige lo anterior donde choque.
 - **Por estudiar:** avisar en el Resumen cuando un fichero entero repita las variables de un servicio gestionado
   («impórtalo en X y deja de guardar la copia»), comparando sin descifrar.
 
+## Hecho en la 0.8.14
+
+**I1.** `static/hoja.js` (un `<dialog>` con la URL real de respaldo; «atrás» lo cierra y se vacía al cerrar) y
+`templates/_plan.html`. Abren en hoja: cambiar valor, revelar, rotar, retirar, el resultado, el ensayo de entrega y
+el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja es una segunda pulsación.
+
+**I2.**
+- Lo pendiente sale de un solo sitio, `boveda/pendiente.py`: lo leen el Resumen, la campana, los colores del mapa,
+  las pestañas de estado y la ficha de cada máquina.
+- El Resumen lleva las cifras con su estado y todo lo pendiente. `/operaciones` lleva a `/#pendiente` y
+  `/dependencias` a la ficha del secreto. `/salud` queda como informe técnico de solo lectura, enlazado desde Ayuda.
+  Aceptar una versión o unos datos tiene su página, `/aceptar`.
+- Infraestructura absorbe Nodos y Destinos:
+  - un solo «Conectar equipo» (`/conectar`);
+  - lista por nodo con sus acciones, o mapa con detalle;
+  - `/nodos` y `/destinos` quedan para el alta.
+  - Comprobar, Enviar configuración y Quitar de un destino van a la ficha de su máquina.
+- Servicios, Secretos y Claves SSH llevan las mismas pestañas de estado:
+  - Servicios en tarjetas, lista o mapa;
+  - Secretos con el desplegable «Tipo»;
+  - Claves SSH por máquina o mapa.
+  - La clave de entrada está en `/claves-ssh/entrada`.
+- Mapas en las fichas del secreto y del servicio.
+- Ficheros enteros:
+  - van en la ficha de su máquina si el fichero dice cuál es: `"111": {ruta: …}`, leído con
+    `motor.contrato.rutas_entornos`;
+  - los del formato de antes siguen en `/entornos`, en «Sin máquina».
+- Configuración:
+  - cuatro filas: Repositorio (un cuadro, con los datos aceptados), Versiones, Avisos (apagada hasta la 0.9.0) y
+    Ayuda;
+  - en Versiones, de las nuevas solo se instala la última firmada, y hay «Volver a esta» en cada anterior firmada que
+    no baje de la mínima;
+  - tokens y propuestas, en Miembros.
+- El candado del cerrojo va en la cabecera. Con el cerrojo cogido o con una operación a medias, «Aplicar» sale
+  apagado y dice por qué.
+
 ## Siguiente paso
 
-Implementar I1 en la app real (`boveda/templates/`, `boveda/static/`): el componente de hoja y `_plan.html`,
-tomando del prototipo `hoja()`, `plan()` y `pasos()`. Luego I2 (fusiones y lo de arriba), I3 y la 0.9.0.
+I3 (automatizaciones A2, A4–A9, A11 y A12; A3, publicar solo) y después la 0.9.0 (Avisos y la comprobación
+nocturna).

@@ -1,0 +1,32 @@
+{# 0.8.14 (I2): la lista de lo pendiente (boveda/pendiente.py) y las pestañas de estado comunes. #}
+{% from "_iconos.html" import icono %}
+
+{% macro accion(a) %}
+{%- if a.post -%}
+<form method="post" action="{{ a.url }}" class="enlinea"{% if a.hoja %} data-hoja{% endif %}{% if a.confirmar %} data-confirmar="{{ a.confirmar }}"{% endif %}>
+  <input type="hidden" name="_csrf" value="{{ csrf }}">{% for k, v in a.campos.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <button type="submit" class="{{ 'peligro' if a.peligro }}{{ ' secundario' if a.secundario }}">{{ a.texto }}</button>
+</form>
+{%- else -%}
+<a class="boton{{ ' secundario' if a.secundario }}" href="{{ a.url }}"{% if a.hoja %} data-hoja{% endif %}>{{ a.texto }}</a>
+{%- endif -%}
+{% endmacro %}
+
+{% macro lista(items) %}
+{% if items %}<ol class="pendiente">{% for x in items %}
+  <li class="{{ x.g }}" data-clave="{{ x.clave }}"><div><strong>{{ x.t }}</strong>{% if x.d %}<p class="suave">{{ x.d }}</p>{% endif %}
+    {% if x.acciones or x.en %}<div class="acciones">{% for a in x.acciones %}{{ accion(a) }}{% endfor %}
+      {% if x.en %}<a href="{{ url_for('infraestructura', vista='mapa', sel=x.en) }}">Ver en el mapa</a>{% endif %}</div>{% endif %}
+  </div></li>{% endfor %}</ol>
+{% else %}<p class="vacio ok">{{ icono("bien") }} Nada pendiente <span class="suave">(según lo último comprobado)</span>.</p>{% endif %}
+{% endmacro %}
+
+{# Las cuatro pestañas de estado de Infraestructura, Servicios, Secretos y Claves SSH, con los colores del mapa. Por GET:
+   sin JS también filtran. `args` son los demás parámetros de la página, que se conservan. #}
+{% macro pestanas(endpoint, actual, cuentas, args={}) %}
+<nav class="pestanas" aria-label="Filtrar por estado">
+{% for v, texto in [("", "Todos"), ("grave", "Hay que actuar"), ("leve", "Por revisar"), ("ok", "Al día")] %}
+  <a href="{{ url_for(endpoint, nivel=v or None, **args) }}"{% if actual == v %} aria-current="true"{% endif %}>{% if v %}<span class="punto p-{{ v }}" aria-hidden="true"></span>{% endif %}{{ texto }} <span class="cuenta">{{ cuentas.get(v, 0) }}</span></a>
+{% endfor %}
+</nav>
+{% endmacro %}

@@ -2,28 +2,30 @@
 {% from "_iconos.html" import icono %}
 {% block titulo %}Servicios{% endblock %}
 {% block contenido %}
-{# 0.8 (prototipo «Bóveda 4»): tarjetas o lista, y filtros por estado de la última simulación. Todo por GET, sin JS. #}
+{# 0.8.14 (I2): tarjetas, lista o mapa (máquina → servicio → secretos), con las pestañas de estado comunes. Todo por
+   GET, sin JS. #}
+{% from "_pendiente.html" import pestanas %}
+{% from "_grafo.html" import grafo %}
 <div class="cabeza"><div><h1>Servicios</h1>
-  <p class="suave">{{ cuentas.todos }} servicio{{ "" if cuentas.todos == 1 else "s" }} en {{ n_maquinas }} máquina{{ "" if n_maquinas == 1 else "s" }}. Un servicio es un programa de una máquina y el fichero donde la bóveda deja sus secretos.</p></div>
+  <p class="suave">{{ total }} servicio{{ "" if total == 1 else "s" }} en {{ n_maquinas }} máquina{{ "" if n_maquinas == 1 else "s" }}. Un servicio es un programa de una máquina y el fichero donde la bóveda deja sus secretos.</p></div>
   {% if desbloqueada %}<a class="boton" href="{{ url_for('nuevo_programa') }}">{{ icono("mas") }}Nuevo servicio</a>{% endif %}</div>
-{% macro pestana(valor, texto, n) %}<a href="{{ url_for('lista_programas', estado=valor or None, vista=None if vista == 'tarjetas' else vista) }}"{% if filtro == valor %} aria-current="true"{% endif %}>{{ texto }} <span class="cuenta">{{ n }}</span></a>{% endmacro %}
 <div class="barra-pestanas">
-  <nav class="pestanas" aria-label="Filtrar por estado">
-    {{ pestana("", "Todos", cuentas.todos) }}
-    {{ pestana("error", "Con error", cuentas.error) }}
-    {{ pestana("cambios", "Diferencias", cuentas.cambios) }}
-    {{ pestana("sin_ensayar", "Sin comprobar", cuentas.sin_ensayar) }}
-  </nav>
-  {% if vista == "tarjetas" %}<a class="ico" href="{{ url_for('lista_programas', estado=filtro or None, vista='lista') }}" title="Ver como lista">{{ icono("menu") }}<span class="solo-lector">Ver como lista</span></a>
-  {% else %}<a class="ico" href="{{ url_for('lista_programas', estado=filtro or None) }}" title="Ver como tarjetas">{{ icono("rejilla") }}<span class="solo-lector">Ver como tarjetas</span></a>{% endif %}
+  {{ pestanas("lista_programas", nivel, cuentas, {"vista": vista} if vista != "tarjetas" else {}) }}
+  <span class="vista-como">
+  {% if vista != "lista" %}<a class="ico" href="{{ url_for('lista_programas', nivel=nivel or None, vista='lista') }}" title="Ver como lista">{{ icono("menu") }}<span class="solo-lector">Ver como lista</span></a>{% endif %}
+  {% if vista != "tarjetas" %}<a class="ico" href="{{ url_for('lista_programas', nivel=nivel or None) }}" title="Ver como tarjetas">{{ icono("rejilla") }}<span class="solo-lector">Ver como tarjetas</span></a>{% endif %}
+  {% if vista != "mapa" %}<a class="ico" href="{{ url_for('lista_programas', nivel=nivel or None, vista='mapa') }}" title="Ver como mapa">{{ icono("mapa") }}<span class="solo-lector">Ver como mapa</span></a>{% endif %}
+  </span>
 </div>
 {% if not programas %}
 <div class="caja vacio">No hay servicios en este estado. <a href="{{ url_for('lista_programas') }}">Ver todos</a></div>
+{% elif vista == "mapa" %}
+<section class="caja">{{ grafo(mapa, "Máquinas, servicios y los secretos que reciben") }}</section>
 {% elif vista == "tarjetas" %}
 <ul class="tarjetas-servicio">
   {% for p in programas %}{% set est = ESTADOS[p.estado] %}
   <li><a class="caja tarjeta" href="{{ url_for('ver_programa', svc=p.servicio) }}">
-    <span class="tarjeta-cab"><span class="glifo">{{ icono("rejilla") }}</span>
+    <span class="tarjeta-cab"><span class="punto p-{{ p.nivel }}" aria-hidden="true"></span><span class="glifo">{{ icono("rejilla") }}</span>
       <span class="crece"><strong>{{ p.servicio }}</strong><small>{{ p.maquina }} · <code>{{ p.env }}</code></small></span></span>
     <span class="tarjeta-pie">{{ icono("llave") }}<span class="crece">{{ p.secretos }} secreto{{ "" if p.secretos == 1 else "s" }}{% if not p.tiene_plantilla %} · <span class="mal">sin plantilla</span>{% endif %}</span>
       {% if p.agentes %}<span class="etiqueta ojo">visible para los agentes</span>{% endif %}

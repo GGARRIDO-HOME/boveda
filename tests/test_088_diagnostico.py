@@ -50,8 +50,9 @@ def test_el_aviso_sale_en_diagnostico_sin_ponerlo_en_rojo(abierto, doble, monkey
 
 def test_huellas_viejas_ofrecen_regenerarlas(abierto, doble):
     doble.fallar["huellas_comprobar"] = "huellas.json es de otra versión de services"
-    html = abierto.get("/salud").get_data(as_text=True)
-    assert 'action="/salud/huellas"' in html and "Regenerar las huellas</button>" in html
+    html = abierto.get("/").get_data(as_text=True)                    # 0.8.14: en el Resumen, en Pendiente
+    item = html.split('data-clave="huellas"', 1)[1].split("</li>", 1)[0]
+    assert 'action="/salud/huellas"' in item and "Regenerar las huellas</button>" in item
     r = abierto.post("/salud/huellas", {})
     assert r.status_code == 302 and ("huellas_regenerar",) in doble.llamadas
 
@@ -77,24 +78,23 @@ def test_el_ensayo_de_un_programa_retirado_no_cuenta(abierto, app):
 
 
 def test_los_programas_sin_simular_salen_como_pendientes(abierto):
-    html = abierto.get("/salud").get_data(as_text=True)
-    assert "2 programa(s) sin simular nunca" in html and "Sin simular nunca" in html
-    assert 'href="/maquinas/201"' in html and "tienda" in html
+    html = abierto.get("/").get_data(as_text=True)
+    assert "2 servicio(s) sin simular nunca" in html and "tienda (201)" in html and "notas (202)" in html
     abierto.post("/entregar/ensayo", {"ct": "201"})
     abierto.post("/entregar/ensayo", {"ct": "202"})
-    html = abierto.get("/salud").get_data(as_text=True)
+    html = abierto.get("/").get_data(as_text=True)
     assert "sin simular nunca" not in html
 
 
 # ── 0.8.10 ─────────────────────────────────────────────────────────────────────────────────────
 
 def test_simular_los_pendientes_de_una_vez(abierto, doble):
-    html = abierto.get("/salud").get_data(as_text=True)
+    html = abierto.get("/").get_data(as_text=True)
     assert "Simular los pendientes</button>" in html
     r = abierto.post("/salud/simular", {})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/salud#deriva")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/#pendiente")
     assert ("ensayo", 201) in doble.llamadas and ("ensayo", 202) in doble.llamadas
-    assert "sin simular nunca" not in abierto.get("/salud").get_data(as_text=True)
+    assert "sin simular nunca" not in abierto.get("/").get_data(as_text=True)
 
 
 def test_simular_los_pendientes_no_repite_los_ya_simulados(abierto, doble):

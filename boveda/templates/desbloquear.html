@@ -22,7 +22,7 @@
     {% if revision.diff_stat %}<details class="mas"><summary>Qué cambió en los datos</summary><pre>{{ revision.diff_stat }}</pre>
       {% if revision.parche %}<p class="suave">El parche entero (léelo antes de aceptar: los hooks y <code>ops/</code> se ejecutan con tu identidad abierta):</p><pre>{{ revision.parche }}</pre>{% endif %}</details>{% endif %}
     {% if revision.sucio %}<p class="mal">Hay cambios sin guardar en esos ficheros: no se puede aceptar desde aquí. Míralo en
-      <a href="{{ url_for('salud') }}">Salud</a>.</p>{% endif %}
+      <a href="{{ url_for('aceptar') }}">Aceptar la versión y los datos</a>.</p>{% endif %}
     {% if revision.aceptable %}
     <input type="hidden" name="head" value="{{ revision.head }}">
     <input type="hidden" name="datos" value="{{ revision.datos_head }}">

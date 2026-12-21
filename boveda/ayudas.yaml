@@ -445,7 +445,7 @@ nodos.inventario:
 
 salud.simular_pendientes:
   titulo: "Simular los pendientes"
-  que: "Hace la simulación de cada máquina con programas que nunca se han simulado o cuya última simulación no salió alineada (una simulación vieja, de antes de adoptar o de entregar), una tras otra. «Volver a simular todas» las repasa todas. Solo lee los ficheros de las máquinas: no cambia nada. Después cada una sale en «Diferencias detectadas» con su veredicto."
+  que: "Hace la simulación de cada máquina con programas que nunca se han simulado o cuya última simulación no salió alineada (una simulación vieja, de antes de adoptar o de entregar), una tras otra. «Volver a simular todas» las repasa todas. Solo lee los ficheros de las máquinas: no cambia nada. Después, lo que no cuadre sale en el Resumen, en Pendiente."
 
 salud.regenerar_huellas:
   titulo: "Regenerar las huellas"
@@ -508,7 +508,7 @@ repositorio.huella:
 
 repositorio.traer:
   titulo: "Traer de la copia remota"
-  que: "Trae lo que haya en el remoto y aquí no esté, solo si avanza (sin mezclar). Lo que no escribió esta bóveda queda en solo lectura hasta que lo aceptes en Salud."
+  que: "Trae lo que haya en el remoto y aquí no esté, solo si avanza (sin mezclar). Lo que no escribió esta bóveda queda en solo lectura hasta que lo aceptes (Resumen › Revisar y aceptar)."
 
 versiones.que_es:
   titulo: "Versiones de la bóveda"
@@ -651,6 +651,12 @@ maquina.acceso_directo:
   que: "El nodo instala en el CT el receptor, con las mismas carpetas, el mismo firmante y la misma IP de origen que el nodo ya permite, y la bóveda lo da de alta como destino con la clave de servidor que el nodo le pasa."
   dudas: "El mapa sigue llegando al CT por el nodo. Cuando lo saques de él, cambia «ct: número» por «ct: nombre»."
   cuidado: "En una VM no se puede: dala de alta con la línea de «Destinos»."
+
+maquina.enteros:
+  titulo: "Ficheros guardados enteros"
+  que: "Ficheros de esta máquina, como los .env de desarrollo, guardados enteros y cifrados en el repo de datos por si se pierde la máquina. La lista sale sin descifrar nada."
+  dudas: "Si un fichero repite las variables de un servicio que ya gestiona la bóveda, mejor importarlo en ese servicio y dejar de guardar la copia."
+  cuidado: "No se entregan ni se rotan desde aquí: si cambias el fichero en la máquina, vuelve a guardarlo."
 
 destinos.migrar:
   titulo: "Las máquinas por migrar"

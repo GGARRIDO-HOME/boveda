@@ -57,25 +57,21 @@
       <td>{% if t.firma == 'valida' %}<span class="etiqueta ok">válida</span>{% elif t.firma == 'no valida' %}<span class="etiqueta mal">no válida</span>{% else %}<span class="etiqueta ojo">sin firma</span>{% endif %}</td>
       <td>{% if t.actual %}<span class="etiqueta ok">actual</span>{% elif t.instalada %}instalada{% else %}no instalada{% endif %}{% if t.bajo_suelo %} <span class="etiqueta ojo">bajo la mínima</span>{% endif %}</td>
       <td>
-        {% if t.actual %}
-          <span class="suave">—</span>
-        {% elif t.instalada and t.bajo_suelo %}
-          <span class="suave">Por debajo de la versión mínima ({{ minima }}): solo desde la consola de root.</span>
-        {% elif t.instalada %}
-          <form method="post" action="{{ url_for('versiones_web.volver') }}" class="enlinea">
+        {% macro confirmar(t, accion, texto, clase="") %}
+          <form method="post" action="{{ url_for('versiones_web.' ~ accion) }}" class="enlinea">
             <input type="hidden" name="_csrf" value="{{ csrf }}">
             <input type="hidden" name="etiqueta" value="{{ t.nombre }}">
             <input type="text" name="confirmar" placeholder="{{ t.nombre }}" autocomplete="off" aria-label="Escribe {{ t.nombre }} para confirmar" required>
-            <button type="submit" class="secundario">Volver a esta</button>
+            <button type="submit"{% if clase %} class="{{ clase }}"{% endif %}>{{ texto }}</button>
           </form>
-        {% else %}
-          <form method="post" action="{{ url_for('versiones_web.instalar') }}" class="enlinea">
-            <input type="hidden" name="_csrf" value="{{ csrf }}">
-            <input type="hidden" name="etiqueta" value="{{ t.nombre }}">
-            <input type="text" name="confirmar" placeholder="{{ t.nombre }}" autocomplete="off" aria-label="Escribe {{ t.nombre }} para confirmar" required>
-            <button type="submit">Instalar</button>
-          </form>
-        {% endif %}
+        {% endmacro %}
+        {% if t.accion is none %}<span class="suave">—</span>
+        {% elif t.accion == "suelo" %}<span class="suave">Por debajo de la versión mínima ({{ minima }}): solo desde la consola de root.</span>
+        {% elif t.accion == "sin_firma" %}<span class="suave">Sin firma válida: no se instala.</span>
+        {% elif t.accion == "incluida" %}<span class="suave">Va incluida al instalar la última.</span>
+        {% elif t.accion == "instalar" %}{{ confirmar(t, "instalar", "Instalar " ~ t.nombre) }}
+        {% elif t.accion == "volver" %}{{ confirmar(t, "volver", "Volver a esta", "secundario") }}
+        {% else %}{{ confirmar(t, "instalar", "Volver a esta", "secundario") }}{% endif %}
       </td>
     </tr>
     {% else %}
@@ -89,6 +85,7 @@
     ayudante limpia las de un intento fallido; si una sigue, bórrala desde la consola.</p>
     <ul>{% for nombre, motivo in malas %}<li><code>{{ nombre }}</code>: {{ motivo }}</li>{% endfor %}</ul>
   {% endif %}
-  <p class="suave">Para confirmar, escribe la etiqueta exacta. Al confirmar, el ayudante cambia la versión activa y reinicia <code>boveda.service</code>: la web se corta unos segundos.</p>
+  <p class="suave">De las nuevas solo se instala la última: las intermedias van incluidas. «Volver a esta» lleva a
+  cualquier anterior firmada que no baje de la versión mínima, esté instalada o no. Para confirmar, escribe la etiqueta exacta. Al confirmar, el ayudante cambia la versión activa y reinicia <code>boveda.service</code>: la web se corta unos segundos.</p>
 </section>
 {% endblock %}

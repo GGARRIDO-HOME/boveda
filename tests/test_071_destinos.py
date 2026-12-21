@@ -526,7 +526,7 @@ def test_las_maquinas_de_la_04_salen_por_migrar(estado, doble, reloj, desbloqueo
 
 
 def test_el_menu_lleva_a_destinos(abierto):
-    assert 'href="/destinos"' in abierto.get("/configuracion").get_data(as_text=True)   # 0.8: en Configuración
+    assert 'href="/destinos#anadir"' in abierto.get("/conectar").get_data(as_text=True)   # 0.8.14: «Conectar equipo»
 
 
 def test_dos_destinos_en_la_misma_maquina_comparten_su_clave_de_servidor(tmp_path):

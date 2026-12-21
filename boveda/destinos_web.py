@@ -17,7 +17,7 @@ darlas de alta aquí con el MISMO nombre las pasa a la clave de la bóveda sin t
 """
 import re
 
-from flask import Blueprint, Response, g, render_template, request
+from flask import Blueprint, Response, g, render_template, request, url_for
 
 from . import app as A
 from . import destinos as DS
@@ -65,7 +65,8 @@ def _pagina(codigo: int = 200, **extra):
     return render_template("destinos.html", destinos=destinos, fallo=fallo, por_migrar=_por_migrar(destinos),
                            huella_pub=NC.huella(pub.split()[1]) if pub else "", previo=previo,
                            fase_clave=fase_clave(_estado()),
-                           falta_firma=not (_estado() / FIRMA_PUB).exists(), **extra), codigo
+                           falta_firma=not (_estado() / FIRMA_PUB).exists(),
+                           migas=[("Infraestructura", url_for("infraestructura"))], **extra), codigo
 
 
 @bp.get("/destinos")
@@ -294,7 +295,18 @@ def comprobar(nombre):
                      (f": {n} contenedor{'es' if n != 1 else ''} Docker" if inv.get("docker") else ": sin Docker"))
         except (ValueError, IndexError, AttributeError):
             texto = f"{nombre} contesta"
-    return _pagina(200 if r.ok else 502, resultado=(nombre, r.ok, texto))
+    return _respuesta(200 if r.ok else 502, resultado=(nombre, r.ok, texto))
+
+
+def _respuesta(codigo: int, **extra):
+    """0.8.14 (I2): desde Infraestructura o la ficha de la máquina (en una hoja), el resultado y volver allí; si no,
+    la página de Destinos, como antes."""
+    volver = request.form.get("volver", "")
+    if volver in ("infraestructura", "maquina") and "resultado" in extra:
+        nombre, ok, texto = extra["resultado"]
+        url = url_for("infraestructura") if volver == "infraestructura" else url_for("maquina", destino=nombre)
+        return render_template("resultado.html", titulo=nombre, ok=ok, texto=texto, volver=url), codigo
+    return _pagina(codigo, **extra)
 
 
 @bp.post("/destinos/<nombre>/configurar")
@@ -307,7 +319,7 @@ def configurar(nombre):
         return _pagina(400, aviso=str(e))
     r = A.motor().nodo("configurar", nombre, g.sesion.clave())
     A.auditar("destino-configurar", destino=nombre, resultado="ok" if r.ok else "fallo")
-    return _pagina(200 if r.ok else 502, resultado=(nombre, r.ok, r.texto))
+    return _respuesta(200 if r.ok else 502, resultado=(nombre, r.ok, r.texto))
 
 
 @bp.post("/destinos/<nombre>/quitar")
@@ -387,13 +399,26 @@ def fase_clave(estado) -> str:
     return "ninguna"
 
 
+def _pagina_clave(codigo: int = 200, **extra):
+    pub = NC.publica(_estado())
+    return render_template("clave_entrada.html", huella_pub=NC.huella(pub.split()[1]) if pub else "",
+                           fase_clave=fase_clave(_estado()),
+                           migas=[("Claves SSH", url_for("vistas_web.claves_ssh"))], **extra), codigo
+
+
+@bp.get("/claves-ssh/entrada")
+@A.requiere_desbloqueo
+def clave_entrada_pagina():
+    return _pagina_clave()
+
+
 @bp.post("/destinos/clave-entrada/<accion>")
 @A.requiere_desbloqueo
 @A.escritura()
 def clave_entrada(accion):
     import json
     if accion not in ("empezar", "seguir", "cancelar"):
-        return _pagina(404, aviso="esa acción no existe")
+        return _pagina_clave(404, aviso="esa acción no existe")
     with A.motor().escritor(f"web clave de entrada {accion} ({A.por()})"):      # Ocupado: 409 (app.py)
         r = A.motor().clave_entrada(accion)
     try:
@@ -403,5 +428,5 @@ def clave_entrada(accion):
     except ValueError:
         datos = {"error": "el motor no devolvió el estado de la rotación"}
     A.auditar("clave-entrada", paso=accion, resultado="ok" if r.ok else "fallo", fase=str(datos.get("fase", "?")))
-    return _pagina(200 if r.ok else 502, clave_resultado=datos)
+    return _pagina_clave(200 if r.ok else 502, clave_resultado=datos)
 

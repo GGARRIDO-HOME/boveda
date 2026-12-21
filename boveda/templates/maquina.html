@@ -6,7 +6,7 @@
 {% set donde %}{% if m.nombre %} «{{ m.nombre }}»{% endif %}{% if m.nodo %} en el nodo {{ m.nodo }}{% endif %}{% if m.encendida is false %} · apagada{% endif %}{% endset %}
 {% if m.tipo == "CT" %}<p class="suave">Contenedor de Proxmox{{ ayuda("glosario.ct") }}{{ donde }}.</p>
 {% elif m.tipo == "VM" %}<p class="suave">Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{{ donde }}.</p>
-{% elif m.tipo == "Destino" %}<p class="suave">Máquina por SSH{{ ayuda("destinos.que_es") }} ({{ m.host }}){% if m.modo == "libre" %} · <span class="etiqueta mal">modo libre</span>{% endif %}. <a href="{{ url_for('destinos_web.pagina') }}">Destinos</a></p>
+{% elif m.tipo == "Destino" %}<p class="suave">Máquina por SSH{{ ayuda("destinos.que_es") }} ({{ m.host }}){% if m.modo == "libre" %} · <span class="etiqueta mal">modo libre</span>{% endif %}.</p>
 {% else %}<p class="suave">{{ m.tipo }} declarada en boveda.yaml{{ ayuda("infra.otras") }}.</p>{% endif %}
 
 {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}
@@ -35,10 +35,23 @@
     <button type="submit" class="secundario">Explorar</button>{{ ayuda("maquina.buscar") }}
   </form>{% endif %}
 </div>
-{% if m.programas %}<details class="mas"><summary>Más acciones: adoptar lo que ya hay en la máquina</summary>
-  <p><a class="boton secundario" href="{{ url_for('adoptar', ct=m.clave) }}">Importar secretos detectados</a>{{ ayuda("adoptar.que_es") }}</p>
-</details>{% endif %}
+{% if m.tipo == "Destino" %}
+<div class="caja acciones" id="acciones-destino">
+  <form method="post" action="{{ url_for('destinos_web.comprobar', nombre=m.clave) }}" class="enlinea" data-hoja>
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="maquina">
+    <button type="submit" class="secundario">Comprobar</button></form>
+  {% if m.modo != "libre" %}<form method="post" action="{{ url_for('destinos_web.configurar', nombre=m.clave) }}" class="enlinea" data-hoja>
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="maquina">
+    <button type="submit" class="secundario">Enviar configuración</button></form>{% endif %}
+  <form method="post" action="{{ url_for('destinos_web.quitar', nombre=m.clave) }}" class="enlinea" data-confirmar="¿Quitar {{ m.clave }}? La bóveda deja de escribir en esa máquina.">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button></form>
+</div>
 {% endif %}
+{% endif %}
+{% if pendientes %}{% from "_pendiente.html" import lista with context %}
+<section class="caja" aria-labelledby="pend-maquina"><h2 id="pend-maquina">Pendiente en {{ m.texto }}</h2>{{ lista(pendientes) }}</section>
+{% endif %}
+{% if desbloqueada and m.programas %}<p class="suave">¿Hay variables en la máquina que la bóveda aún no guarda? <a href="{{ url_for('adoptar', ct=m.clave) }}">Importar de {{ m.texto }}</a>{{ ayuda("adoptar.que_es") }}</p>{% endif %}
 
 {% if encontrados is defined %}
 {% for a in avisos_exploracion or [] %}<p class="aviso">{{ a }}</p>{% endfor %}
@@ -70,7 +83,7 @@
 {% else %}<p class="suave">No hay ningún fichero con aspecto de secretos en las carpetas que la bóveda puede mirar.</p>{% endif %}
 {% endif %}
 
-<h2>Programas</h2>
+<h2>Servicios</h2>
 {% if not m.programas %}<p class="suave">Ninguno todavía.{% if desbloqueada %} Añade uno, o busca sus ficheros con secretos y crea el programa con uno de ellos.{% endif %}</p>{% else %}
 <div class="tabla"><table><caption class="solo-lector">Programas de {{ m.texto }}</caption>
 <thead><tr><th scope="col">Servicio</th><th scope="col">Fichero</th><th scope="col">Secretos</th><th scope="col">Última simulación</th></tr></thead>
@@ -83,6 +96,13 @@
 {% endfor %}
 </tbody></table></div>{% endif %}
 {% if m.cuando %}<p class="suave">Última simulación: {{ m.cuando|fecha }}.</p>{% endif %}
+
+{% if enteros %}
+<h2 id="ficheros-enteros">Ficheros guardados enteros{{ ayuda("maquina.enteros") }}</h2>
+<p class="suave">Copia cifrada de ficheros de esta máquina, por si se pierde. No son servicios: no se entregan ni se rotan.</p>
+<ul class="filas">{% for r in enteros %}<li><span class="fila"><code class="crece">{{ r }}</code>
+  {% if desbloqueada and enteros_abre %}<a class="boton secundario" href="{{ url_for('revelar_entorno', ruta=r, maquina=m.clave) }}">Revelar</a>{% endif %}</span></li>{% endfor %}</ul>
+{% endif %}
 
 {% if m.tipo == "CT" and m.nodo and desbloqueada and m.alcanzable is not false %}
 <h2 id="acceso-directo">Darle acceso directo{{ ayuda("maquina.acceso_directo") }}</h2>

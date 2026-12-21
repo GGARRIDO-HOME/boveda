@@ -33,8 +33,8 @@ def test_simular_los_pendientes_repite_las_que_no_salieron_alineadas(abierto, do
     doble.solo_ct[201] = ["SOLO_AQUI"]
     abierto.post("/entregar/ensayo", {"ct": "201"})
     abierto.post("/entregar/ensayo", {"ct": "202"})
-    html = abierto.get("/salud").get_data(as_text=True)
-    assert "Simular los pendientes</button>" in html          # 201 salió PARCIAL
+    html = abierto.get("/infraestructura").get_data(as_text=True)
+    assert 'data-clave="diferencias"' in abierto.get("/").get_data(as_text=True)   # 201 salió PARCIAL
     antes201, antes202 = doble.llamadas.count(("ensayo", 201)), doble.llamadas.count(("ensayo", 202))
     abierto.post("/salud/simular", {})
     assert doble.llamadas.count(("ensayo", 201)) == antes201 + 1
@@ -45,7 +45,7 @@ def test_volver_a_simular_todas(abierto, doble):
     doble.solo_ct = {}
     abierto.post("/entregar/ensayo", {"ct": "201"})
     abierto.post("/entregar/ensayo", {"ct": "202"})
-    html = abierto.get("/salud").get_data(as_text=True)
+    html = abierto.get("/infraestructura").get_data(as_text=True)          # 0.8.14: en Infraestructura
     assert 'name="todo" value="1"' in html and "Simular los pendientes</button>" not in html
     antes = doble.llamadas.count(("ensayo", 202))
     abierto.post("/salud/simular", {"todo": "1"})

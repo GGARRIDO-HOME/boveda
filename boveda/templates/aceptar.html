@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titulo %}Aceptar la versión y los datos{% endblock %}
+{% block contenido %}
+{# 0.8.14 (I2): sale de Diagnóstico. Se lee el parche, se escribe la frase y se acepta; vuelve al Resumen. #}
+<h1>Aceptar la versión y los datos{{ ayuda("salud.motor") }}</h1>
+{% if motor.modo == "taller" %}<p class="ojo"><strong>MODO TALLER:</strong> el programa es el código de este checkout, <strong>sin firmar</strong>. Solo para datos de juguete.</p>{% endif %}
+{% if motor.modo == "personal" %}<p class="ojo"><strong>MODO PERSONAL:</strong> el programa es el paquete instalado, del mismo usuario que la web. Protege los valores con la frase, pero no del propio usuario ni de quien controle su cuenta (docs/PERSONAL.md).</p>{% endif %}
+{% if motor.anclado %}
+  <p class="ok">No hay nada por aceptar: la configuración de los datos (<code>.sops.yaml</code>, <code>ops/</code>, hooks) es la del commit <code>{{ motor.datos_ancla[:12] }}</code> que aceptaste{% if motor.modo == "produccion" %}, y el programa es la versión firmada <code>{{ motor.ancla[:12] }}</code>{% endif %}.</p>
+  <p><a href="{{ url_for('inicio') }}">Volver al Resumen</a></p>
+{% else %}
+  <p class="mal">Solo lectura hasta que lo revises: {{ motor.motivo }}.</p>
+  <p>Su código se ejecutará con tu identidad abierta: léelo antes de aceptar.</p>
+  <div class="caja"><dl><dt>Versión aceptada</dt><dd><code>{{ motor.ancla[:12] or "—" }}</code></dd>
+      <dt>Versión instalada (firmada)</dt><dd><code>{{ motor.head[:12] or "—" }}</code></dd>
+      <dt>Datos aceptados</dt><dd><code>{{ motor.datos_ancla[:12] or "—" }}</code></dd>
+      <dt>Datos ahora</dt><dd><code>{{ motor.datos_head[:12] or "—" }}</code></dd></dl></div>
+  {% if motor.diff_stat %}<h2>Qué cambió en la configuración de los datos (<code>.sops.yaml</code>, <code>ops/</code>, hooks)</h2><pre>{{ motor.diff_stat }}</pre>{% endif %}
+  {% if parche %}<details class="avanzado"><summary>El parche completo (léelo antes de aceptar)</summary><pre>{{ parche }}</pre></details>{% endif %}
+  {% if desbloqueada %}
+  <form method="post" action="{{ url_for('aceptar_motor') }}" class="caja" data-confirmar="¿Aceptar esta versión y estos datos? Su código se ejecutará con tu identidad abierta.">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="head" value="{{ motor.head }}">
+    <input type="hidden" name="datos" value="{{ motor.datos_head }}">
+    <label for="frase-motor">Tu frase otra vez</label>
+    <input id="frase-motor" type="password" name="frase" autocomplete="current-password" required>
+    <button type="submit" class="peligro fuerte">Aceptar esta versión y estos datos</button>{{ ayuda("salud.aceptar_motor") }}
+  </form>
+  {% else %}<p class="suave">Al desbloquear se enseña lo que hay que revisar, y se acepta con la misma frase.</p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -25,7 +25,7 @@ el historial y lo sube a la copia remota en un paso.</p>
 {% else %}<p class="ok" id="nada-que-publicar">No hay nada sin publicar.</p>{% endif %}
 <h2>Copia remota</h2>
 <p class="suave">Dónde está y cómo cambiarla: <a href="{{ url_for('repositorio_web.pagina') }}">Repositorio</a>.</p>
-<form method="post" action="{{ url_for('repositorio_web.traer') }}" data-confirmar="¿Traer lo nuevo de la copia remota? Lo que no escribió esta bóveda tendrás que aceptarlo en Salud.">
+<form method="post" action="{{ url_for('repositorio_web.traer') }}" data-confirmar="¿Traer lo nuevo de la copia remota? Lo que no escribió esta bóveda tendrás que aceptarlo desde el Resumen.">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Traer de la copia remota</button>{{ ayuda("repositorio.traer") }}
 </form>
 {% endblock %}

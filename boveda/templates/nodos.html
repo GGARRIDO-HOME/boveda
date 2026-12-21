@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block titulo %}Nodos{% endblock %}
+{% block titulo %}Conectar un nodo{% endblock %}
 {% block contenido %}
-<h1>Nodos de Proxmox{{ ayuda("nodos.que_es") }}</h1>
+<h1>Conectar un nodo de Proxmox{{ ayuda("nodos.que_es") }}</h1>
 <p class="suave">Conecta cada nodo una vez para que la bóveda pueda escribir en sus CT.</p>
 
 {% if fallo %}<div class="aviso grave" role="alert">No puedo leer los nodos conectados: {{ fallo }}</div>{% endif %}
@@ -32,30 +32,10 @@
 </tbody></table></div>
 {% endif %}
 
-<h2>Conectados{{ ayuda("nodos.conectados") }}</h2>
-<div class="tabla"><table><caption class="solo-lector">Nodos conectados</caption>
-<thead><tr><th scope="col">Nodo</th><th scope="col">Dirección</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
-<tbody>
-{% for nombre, n in nodos.items() %}
-<tr>
-  <td><code>{{ nombre }}</code></td>
-  <td><code>{{ n.host }}</code>{% if n.puerto != 22 %}:{{ n.puerto }}{% endif %}</td>
-  <td class="acciones">
-    <form method="post" action="{{ url_for('nodos_web.comprobar', nodo=nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Comprobar</button>{{ ayuda("nodos.comprobar") }}
-    </form>
-    <form method="post" action="{{ url_for('nodos_web.configurar', nodo=nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Enviar configuración</button>{{ ayuda("nodos.enviar_configuracion") }}
-    </form>
-    <form method="post" action="{{ url_for('nodos_web.quitar', nodo=nombre) }}" class="enlinea" data-confirmar="¿Quitar {{ nombre }}? La bóveda deja de escribir en sus CT.">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button>
-    </form>
-  </td>
-</tr>
-{% else %}
-<tr><td colspan="3" class="suave">Ningún nodo todavía. Prepara uno con el paso de abajo.</td></tr>
-{% endfor %}
-</tbody></table></div>
+{# 0.8.14 (I2): los conectados se ven y se gestionan en Infraestructura (Comprobar, Enviar configuración) y en la
+   página de cada nodo (Quitar). Aquí solo queda el alta. #}
+{% if nodos %}<p class="suave" id="conectados">Ya conectados: {% for nombre in nodos %}<a href="{{ url_for('nodos_web.nodo', nodo=nombre) }}"><code>{{ nombre }}</code></a>{% if not loop.last %}, {% endif %}{% endfor %}.
+  Se gestionan en <a href="{{ url_for('infraestructura') }}">Infraestructura</a>.</p>{% endif %}
 
 <h2>Prepara un nodo{{ ayuda("nodos.preparar") }}</h2>
 <form method="get" action="{{ url_for('nodos_web.pagina') }}" class="caja">

@@ -46,7 +46,7 @@ from .. import seguridad as S
 from ..config import Config, ErrorConfig
 from . import interpretes as I
 from .contrato import (CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
-                       Resultado)
+                       Resultado, rutas_entornos as _rutas_entornos)
 
 LISTA_BLANCA = ("PATH", "HOME", "LANG", "SSH_AUTH_SOCK", "BOVEDA_CERROJO", "BOVEDA_DIARIO", "BOVEDA_PIMIENTA",
                 "HOMELAB_PIMIENTA")
@@ -878,12 +878,13 @@ class MotorPaquete(Motor):
         if not isinstance(datos, dict) or not isinstance(datos.get("sops"), dict):
             return {"rutas": [], "destinatarios": [], "error": "no es un fichero de SOPS"}
         age = datos["sops"].get("age") or []
-        return {"rutas": sorted(str(k) for k in datos if k != "sops"),
+        return {**_rutas_entornos(datos),
                 "destinatarios": sorted({a.get("recipient", "") for a in age if isinstance(a, dict)} - {""}),
                 "error": ""}
 
-    def revelar_entorno(self, ruta: str, clave: str) -> bytearray:
-        r = subprocess.run(["sops", "-d", "--extract", json.dumps([ruta]), ENTORNOS],
+    def revelar_entorno(self, ruta: str, clave: str, maquina: str | None = None) -> bytearray:
+        camino = [str(maquina), ruta] if maquina else [ruta]
+        r = subprocess.run(["sops", "-d", "--extract", json.dumps(camino), ENTORNOS],
                            cwd=self.raiz, env=self._entorno(clave), capture_output=True, timeout=60)
         if r.returncode != 0:
             raise ErrorMotor(f"no se pudo descifrar {ruta} (¿la bóveda es destinataria del fichero?)")
@@ -1045,3 +1046,4 @@ class MotorPaquete(Motor):
         self._exigir_escritor()
         r = REM.traer(self.cfg, self.raiz)
         return Resultado(0 if r.ok else 1, r.texto)
+

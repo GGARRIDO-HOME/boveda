@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block titulo %}Clave de entrada{% endblock %}
+{% block contenido %}
+{# 0.8.14 (I2): la clave con la que la bóveda entra en sus nodos y destinos, ahora bajo Claves SSH (antes, al pie de
+   Destinos). #}
+{% if aviso %}<div class="aviso grave" role="alert">{{ aviso }}</div>{% endif %}
+<h1 id="clave-entrada">Clave de entrada{{ ayuda("destinos.clave_entrada") }}</h1>
+{% if huella_pub %}
+<p>La bóveda entra en sus nodos y destinos con la clave <code>{{ huella_pub }}</code>.</p>
+{% if clave_resultado %}
+  {% if clave_resultado.error %}
+  <div class="aviso grave" role="alert">✗ {{ clave_resultado.error }}</div>
+  {% else %}
+  <div class="aviso {{ 'exito' if clave_resultado.fase == 'ninguna' else '' }}" role="status">{{ clave_resultado.texto }}</div>
+  {% if clave_resultado.sitios %}
+  <div class="tabla"><table>
+  <caption class="solo-lector">Cómo está la clave en cada sitio</caption>
+  <thead><tr><th scope="col">Sitio</th><th scope="col">Clase</th><th scope="col">Estado</th></tr></thead>
+  <tbody>
+  {% for s in clave_resultado.sitios %}
+    <tr><td><code>{{ s.nombre }}</code></td><td>{{ s.clase }}</td>
+        <td><span class="etiqueta {{ 'ok' if s.estado == 'hecho' else 'mal' if s.estado == 'error' else '' }}">{{ s.estado }}</span>{% if s.motivo %} {{ s.motivo }}{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+  </table></div>
+  {% endif %}
+  {% if clave_resultado.retirar_en_nodos %}
+  <p>En cada nodo de Proxmox, cuando ya entre con la nueva, quita la vieja desde su Shell:</p>
+  <pre class="orden">{{ clave_resultado.retirar_en_nodos }}</pre>
+  {% endif %}
+  {% endif %}
+{% endif %}
+{% if fase_clave == "ninguna" %}
+<form method="post" action="/destinos/clave-entrada/empezar">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button type="submit" class="secundario">Rotar la clave de entrada</button>
+</form>
+{% else %}
+<p class="aviso" role="status">Hay una rotación de la clave de entrada a medias ({{ "añadiendo la nueva" if fase_clave == "anadiendo" else "retirando la vieja" }}): mientras dure, la bóveda ofrece las dos.</p>
+<form method="post" action="/destinos/clave-entrada/seguir" class="enlinea">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Seguir</button>
+</form>
+{% if fase_clave == "anadiendo" %}
+<form method="post" action="/destinos/clave-entrada/cancelar" class="enlinea">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Cancelar</button>
+</form>
+{% endif %}
+{% endif %}
+{% endif %}
+{% if not huella_pub %}<p class="suave">Esta bóveda aún no tiene clave de entrada: se crea al conectar el primer nodo o destino.</p>{% endif %}
+{% endblock %}

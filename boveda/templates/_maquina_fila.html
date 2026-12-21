@@ -2,10 +2,11 @@
 {% set est = ESTADOS[m.estado] %}
 <li class="maquina">
   <div class="maquina-cab">
-    <a href="{{ url_for('maquina', destino=m.clave) }}"><strong>{{ m.texto }}</strong></a>{% if m.nombre %} <span class="suave">{{ m.nombre }}</span>{% endif %}
+    {% if nv is defined %}<span class="punto p-{{ nv.get('maq:' ~ m.clave, 'ok') }}" aria-hidden="true"></span>{% endif %}<a href="{{ url_for('maquina', destino=m.clave) }}"><strong>{{ m.texto }}</strong></a>{% if m.nombre %} <span class="suave">{{ m.nombre }}</span>{% endif %}
     <span class="etiqueta {{ est[1] }}">{{ est[0] }}</span>
     {% if m.encendida is false %}<span class="etiqueta">apagada</span>{% endif %}
     {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}<span class="etiqueta ojo">falta el agente</span>{% endif %}
+    {% if enteros is defined and enteros.get(m.clave) %}<a class="suave" href="{{ url_for('maquina', destino=m.clave) }}#ficheros-enteros">{{ enteros[m.clave] }} fichero(s) entero(s)</a>{% endif %}
   </div>
   {% if m.programas %}<ul class="programas">
   {% for p in m.programas %}

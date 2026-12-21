@@ -4,6 +4,8 @@
 <h1>Ayuda</h1>
 <p class="suave">Lo que significa cada palabra y cada opción de la bóveda. En las páginas, el botón
 <strong>i</strong> redondo junto a una opción abre su explicación.</p>
+<p>Si pides ayuda a alguien, copia el <a href="{{ url_for('salud') }}">informe técnico</a>: versión, datos aceptados,
+huellas y coherencia, solo con nombres y cuentas, sin ningún valor.</p>
 {% set nombres = {"glosario": "Palabras de la bóveda"} %}
 {% for seccion, entradas in secciones %}
 <h2 id="sec-{{ seccion }}">{{ nombres.get(seccion, seccion|replace("_", " ")|capitalize) }}</h2>

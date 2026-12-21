@@ -111,7 +111,7 @@ def test_desbloquear_con_la_casilla_acepta_con_una_sola_frase(nav, doble):
 def test_la_casilla_con_otra_version_no_acepta_pero_desbloquea(nav, doble):
     doble.anclado = False
     r = nav.post("/desbloquear", {"frase": FRASE, "aceptar": "1", "head": "9" * 40, "datos": "c" * 40})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/salud") and not doble.anclado
+    assert r.status_code == 302 and r.headers["Location"].endswith("/aceptar") and not doble.anclado
 
 
 def test_con_la_frase_mala_no_se_acepta_nada(nav, doble):

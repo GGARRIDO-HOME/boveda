@@ -1,7 +1,10 @@
 {% extends "base.html" %}
-{% block titulo %}Diagnóstico{% endblock %}
+{% block titulo %}Informe técnico{% endblock %}
 {% block contenido %}
-<h1>Diagnóstico{{ ayuda("inicio.estado") }}</h1>
+<h1>Informe técnico{{ ayuda("inicio.estado") }}</h1>
+{# 0.8.14 (I2): Diagnóstico deja de ser una página de trabajo. Lo que hay que hacer, con su botón, está en el Resumen;
+   aceptar versión y datos, en su página. Aquí queda el detalle técnico, de solo lectura, para entenderlo o pedir ayuda. #}
+<p class="suave">Solo lectura. Lo que hay que hacer, con su botón, está en el <a href="{{ url_for('inicio') }}#pendiente">Resumen</a>.</p>
 {# 0.4.14: una línea que dice si hay algo que mirar; el detalle se abre solo si algo falla #}
 {% set fallos = [] %}
 {% if not motor.anclado %}{% set _ = fallos.append("La bóveda está en solo lectura: revisa la versión o los datos") %}{% endif %}
@@ -19,10 +22,16 @@
   {% if fallos %}<p class="mal"><strong>{{ fallos|length }} cosa(s) que revisar:</strong> {{ fallos|join(" · ") }}.</p>
   {% else %}<p class="ok"><strong>Todo en orden.</strong></p>{% endif %}
   {% if n_sobrantes %}<p id="sobrantes"><a href="{{ url_for('vault_sobrantes') }}">Ver los valores sin secreto en el mapa</a></p>{% endif %}
-  <form method="post" action="{{ url_for('verificar') }}" class="acciones">
-    <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button type="submit">Comprobar los destinos ahora</button>{{ ayuda("salud.verificar") }}
-  </form>
+  <h2>Para pedir ayuda</h2>
+  <p class="suave">Este texto no lleva ningún valor ni nombre de secreto: cópialo tal cual al abrir una incidencia.</p>
+<pre id="informe">Bóveda {{ version_boveda }} · modo {{ motor.modo }}
+Versión y datos: {{ "aceptados" if motor.anclado else ("por aceptar: " ~ motor.motivo) }}
+Operaciones a medias: {{ abiertas|length }} · en curso: {{ "sí" if ocupado else "no" }}
+Huellas: {{ "sin comprobar" if huellas is none else ("al día" if huellas.ok else "no están al día") }}
+Coherencia: {{ "sin comprobar" if coherencia is none else ("cuadra" if coherencia.ok else (coherencia.fallos|length ~ " fallo(s)")) }}
+Comprobación de los destinos: {{ "sin hacer" if not verificacion else (("cuadró" if verificacion.ok else "diferencias") ~ " (" ~ (verificacion.filas|length) ~ " filas)") }}
+Simulaciones: {{ (deriva or [])|length }} · sin alinear {{ distintos|length }} · sin simular nunca {{ sin_simular|length }}
+Valores sin secreto en el mapa: {{ n_sobrantes }}</pre>
 </div>
 <details class="avanzado"{% if fallos %} open{% endif %}><summary>Ver el detalle</summary>
 
@@ -40,16 +49,7 @@
         <dt>Datos ahora</dt><dd><code>{{ motor.datos_head[:12] or "—" }}</code></dd></dl>
     {% if motor.diff_stat %}<h3>Qué cambió en la configuración de los datos (<code>.sops.yaml</code>, <code>ops/</code>, hooks)</h3><pre>{{ motor.diff_stat }}</pre>{% endif %}
     {% if parche %}<details><summary>El parche completo (léelo antes de aceptar)</summary><pre>{{ parche }}</pre></details>{% endif %}
-    {% if desbloqueada %}
-    <form method="post" action="{{ url_for('aceptar_motor') }}" data-confirmar="¿Aceptar esta versión y estos datos? Su código se ejecutará con tu identidad abierta.">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <input type="hidden" name="head" value="{{ motor.head }}">
-      <input type="hidden" name="datos" value="{{ motor.datos_head }}">
-      <label for="frase-motor">Tu frase otra vez</label>
-      <input id="frase-motor" type="password" name="frase" autocomplete="current-password" required>
-      <button type="submit" class="peligro fuerte">Aceptar esta versión y estos datos</button>{{ ayuda("salud.aceptar_motor") }}
-    </form>
-    {% else %}<p class="suave">Al desbloquear se enseña lo que hay que revisar, y se acepta con la misma frase.</p>{% endif %}
+    <p><a class="boton" href="{{ url_for('aceptar') }}">Revisar y aceptar</a></p>
   {% endif %}
 </section>
 
@@ -58,19 +58,13 @@
   {% if ocupado %}<p class="ojo">Cerrojo ocupado: {{ ocupado }}</p>{% else %}<p class="ok">Cerrojo libre.</p>{% endif %}
   {% if abiertas %}
     <p class="mal">{{ abiertas|length }} operación(es) abierta(s) en el diario: no se puede empezar otra.</p>
-    <div class="tabla"><table><caption class="solo-lector">Operaciones abiertas</caption><tr><th scope="col">Operación</th><th scope="col">Tipo</th><th scope="col">Secreto</th><th scope="col">Desde</th><th scope="col">Pasos hechos</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr>
+    <div class="tabla"><table><caption class="solo-lector">Operaciones abiertas</caption><tr><th scope="col">Operación</th><th scope="col">Tipo</th><th scope="col">Secreto</th><th scope="col">Desde</th><th scope="col">Pasos hechos</th></tr>
     {% for op, o in abiertas.items() %}
       <tr><td><code>{{ op }}</code></td><td>{{ o.tipo }}</td><td>{{ o.secreto }}</td><td>{{ o.abierta|fecha }}</td>
         <td>{% for d, e in o.hechos.items() %}{{ d }}={{ e }} {% else %}ninguno{% endfor %}</td>
-        <td>{% if desbloqueada %}
-          <form method="post" action="{{ url_for('cerrar_operacion', op=op) }}" data-confirmar="¿Marcarla como resuelta a mano? Solo si ya la has completado o deshecho.">
-            <input type="hidden" name="_csrf" value="{{ csrf }}"><button class="peligro" type="submit">Marcar resuelta</button></form>{{ ayuda("salud.marcar_resuelta") }}
-        {% endif %}</td></tr>
+        </tr>
     {% endfor %}</table></div>
-    {% if desbloqueada %}
-    <form method="post" action="{{ url_for('reanudar') }}" data-confirmar="¿Reanudar? Las rotaciones cortadas se completan con OTRO valor en todos sus destinos.">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Reanudar</button></form>{{ ayuda("salud.reanudar") }}
-    {% endif %}
+    <p class="suave">Reanudar o marcarla como resuelta: en el <a href="{{ url_for('inicio') }}#pendiente">Resumen</a>.</p>
   {% else %}<p class="ok">Ninguna operación abierta.</p>{% endif %}
   {% if estado and estado.despliegues is not none %}<p class="suave">Registro: {{ estado.despliegues }} despliegues (boveda.py estado).</p>{% endif %}
 </section>
@@ -80,11 +74,6 @@
   {% if huellas is none %}<p class="suave">Sin comprobar (modo solo lectura).</p>
   {% elif huellas.ok %}<p class="ok">Al día: {{ huellas.secretos }} secretos.</p>
   {% else %}<ul class="mal">{% for p in huellas.problemas %}<li>{{ p }}</li>{% else %}<li>no están al día</li>{% endfor %}</ul>
-    {% if desbloqueada %}
-    <form method="post" action="{{ url_for('regenerar_huellas_post') }}">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Regenerar las huellas</button>{{ ayuda("salud.regenerar_huellas") }}
-    </form>
-    {% else %}<p class="suave">Desbloquea para regenerarlas.</p>{% endif %}
   {% endif %}
   {% if huellas %}{% for a in huellas.avisos or [] %}<p class="suave">{{ a }}.</p>{% endfor %}{% endif %}
 </section>
@@ -125,15 +114,6 @@
   {% endif %}
   {# 0.8.12: también para las que no salieron alineadas, y «todo» para repasarlas todas. #}
   {% set desalineadas = (deriva or []) | rejectattr("veredicto", "in", ["IDENTICO", "EQUIVALENTE"]) | list %}
-  {% if sin_simular or deriva %}
-  {% if desbloqueada %}
-  <form method="post" action="{{ url_for('simular_pendientes') }}" class="acciones">
-    <input type="hidden" name="_csrf" value="{{ csrf }}">
-    {% if sin_simular or desalineadas %}<button type="submit">Simular los pendientes</button>{{ ayuda("salud.simular_pendientes") }}{% endif %}
-    <button type="submit" name="todo" value="1" class="secundario">Volver a simular todas</button>
-  </form>
-  {% else %}<p class="suave">Desbloquea para simularlos.</p>{% endif %}
-  {% endif %}
 </section>
 </details>
 {% endblock %}

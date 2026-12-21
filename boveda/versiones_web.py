@@ -549,7 +549,7 @@ def _sin_operacion_abierta() -> None:
     if ocupado:
         raise ErrorVersiones(f"La bóveda está ocupada ({ocupado}). Espera a que termine.", 409)
     if any(o.get("tipo") != A.TIPO_ENTREGA for o in A.ext("diario").abiertas().values()):
-        raise ErrorVersiones("Hay una operación a medias en el diario. Resuélvela en Salud antes de cambiar de versión.",
+        raise ErrorVersiones("Hay una operación a medias en el diario. Resuélvela en el Resumen antes de cambiar de versión.",
                              409)
 
 
@@ -589,6 +589,10 @@ def _comprobar_accion(verbo: str, ajustes: Ajustes, etiqueta: str) -> None:
     actual, disponibles = instaladas(base)
     if actual and actual["etiqueta"] == etiqueta:
         raise ErrorVersiones(f"{etiqueta} ya es la versión actual", 409)
+    minima_ = suelo()
+    if verbo == "instalar_version" and minima_ and _orden(etiqueta) < _orden(minima_):
+        raise ErrorVersiones(f"{etiqueta} está por debajo de la versión mínima ({minima_}): solo desde la consola de "
+                             "root", 409)
     if verbo == "instalar_version" and etiqueta in disponibles:
         raise ErrorVersiones(f"{etiqueta} ya está instalada: para usarla, «Volver a esta»", 409)
     if verbo == "volver_version" and etiqueta not in disponibles:
@@ -637,6 +641,25 @@ def _pagina(*, mensaje: str | None = None, error: str | None = None, codigo: int
                           "bajo_suelo": bool(minima and _orden(e) < _orden(minima))})
     except ErrorVersiones as err:
         aviso_lista = str(err)
+    # 0.8.14 (I2): de las nuevas, solo «Instalar» la última (las intermedias van incluidas); «Volver a esta» en cada
+    # anterior firmada, instalada o no, si no baja de la mínima.
+    if filas:
+        firmadas = [f["nombre"] for f in filas if f["firma"] == "valida" and not f["bajo_suelo"]]
+        ultima = max(firmadas, key=_orden) if firmadas else None
+        hoy_ = actual["etiqueta"] if actual and RE_ETIQUETA.fullmatch(str(actual.get("etiqueta", ""))) else None
+        for f in filas:
+            nueva = hoy_ is None or _orden(f["nombre"]) > _orden(hoy_)
+            if f["actual"]:
+                f["accion"] = None
+            elif f["bajo_suelo"]:
+                f["accion"] = "suelo"
+            elif f["firma"] != "valida":
+                f["accion"] = "sin_firma"
+            elif nueva:
+                f["accion"] = "instalar" if f["nombre"] == ultima else "incluida"
+            else:
+                f["accion"] = "volver" if f["instalada"] else "volver_instalar"
+        filas.sort(key=lambda f: _orden(f["nombre"]), reverse=True)
     html = render_template("versiones.html", etiquetas=filas, aviso_lista=aviso_lista, mensaje=mensaje,
                            error=error, actual=actual, origen=ajustes.origen,
                            firmantes=huellas_firmantes(ajustes.firmantes),

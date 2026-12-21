@@ -59,7 +59,7 @@ def main(argv=None) -> int:
     print(f"  la identidad vieja no abre nada: {r['mensaje_vieja'] or 'sops la rechazó'}")
     for aviso in r["avisos"]:
         print(f"  aviso: {aviso}")
-    print("Siguiente: revisa el repo y acéptalo en Salud (la bóveda no lo ancla sola).")
+    print("Siguiente: revisa el repo y acéptalo en la web, en Resumen › Revisar y aceptar (la bóveda no lo ancla sola).")
     return 0
 
 

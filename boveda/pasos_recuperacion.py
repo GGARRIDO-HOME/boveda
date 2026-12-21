@@ -515,7 +515,7 @@ def _hacer_anclar(ctx: INS.Ctx) -> INS.Resultado:
         log.exception("no se pudo anclar en la instalación")
         anclada = False
     if anclada:
-        return INS.Resultado(True, "Bóveda anclada: no hace falta aceptar nada en Salud.")
+        return INS.Resultado(True, "Bóveda anclada: no hace falta aceptar nada.")
     return INS.Resultado(True, "No la he anclado: Salud pedirá aceptar el repo de datos, como hasta ahora.")
 
 
@@ -681,7 +681,7 @@ def regenerar_huellas_consola(cfg, claves: bytearray, *, por: str = "consola") -
         head_previo = N.git_desarmado(datos, "rev-parse", "HEAD").stdout.strip()
         if not propio.head_aceptable(cfg.diario, datos, head_previo):
             raise ErrorRecuperacion("el HEAD de los datos no lo escribió la bóveda: no se regeneran sus huellas; "
-                                    "revísalo y acéptalo en Salud")
+                                    "revísalo y acéptalo en Resumen › Revisar y aceptar")
         _regenerar_huellas(cfg, claves)
         N.git_desarmado(datos, "add", "--", rel)
         if N.git_desarmado(datos, "diff", "--cached", "--quiet", "--", rel).returncode == 0:
