@@ -138,9 +138,9 @@ sin la passkey (§2). Lo que sí queda siempre es el registro de cada máquina, 
 
 | Versión | Contenido |
 |---|---|
-| 0.9.0 | Avisos: canales (correo, Telegram, webhook) con comprobación y eventos de lo que ya existe (sesiones, passkeys, entregas y rotaciones a medias) |
+| 0.9.0 | Avisos: canales (correo, Telegram, webhook) con comprobación y eventos de lo que ya existe (sesiones, passkeys, entregas y rotaciones a medias). La comprobación nocturna (A10). La clave de entrada de los nodos se rota desde la bóveda, avisando de cada cambio |
 | 0.9.1 | Niveles en los límites (`lectura`, `secretos`, `root`) y `claves_listar`: en «Claves SSH», quién entra dónde, cruzando huellas |
-| 0.9.2 | Passkeys registradas en la máquina y orden firmada por la passkey, comprobada por el receptor |
+| 0.9.2 | Passkeys registradas en la máquina y orden firmada por la passkey, comprobada por el receptor. Con passkeys registradas, cambiar la clave de entrada de un nodo también la pide |
 | 0.9.3 | El catálogo de root: claves, `authorized_keys` de cualquier usuario, ficheros, servicios, usuarios. «Clave de fuera» |
 | 0.9.4 | Guía para partir una clave que entra en todo (como `control111_key`) en claves por uso, con el catálogo |
 
@@ -163,3 +163,16 @@ y la 0.9.2 cambian el receptor: hay que volver a pegar la línea de instalación
 - **Los avisos son recomendables, no obligatorios**, tampoco para root. Una máquina en `root` sin ningún canal de aviso
   dado de alta sale con un aviso amarillo, en su ficha y en el Resumen.
 - El orden de las fases es el de la tabla: los avisos van primero porque ya sirven sin root.
+- **La bóveda rota sola la clave con la que entra en los nodos** (21-12-2026). Hasta la 0.8.14 hacía falta la consola
+  de cada nodo (la orden de «Nodos» otra vez y `--retirar-clave-ssh`). Desde la 0.9.0, como en las máquinas de la 0.7:
+  - por la conexión de ahora, `entrada anadir` y `entrada dejar` también en un nodo;
+  - la línea nueva es una copia de la de ahora con otra clave: mismas restricciones (`command=`, `restrict`, `from=`);
+    la bóveda no puede cambiarlas;
+  - como mucho dos claves de la bóveda a la vez, la de ahora y la nueva; una tercera se rechaza. Así quien tome el CT
+    no puede ir sumando claves suyas;
+  - cada cambio queda en el registro del nodo y sale por los canales de aviso;
+  - con passkeys registradas en el nodo (0.9.2), cambiarla pide además la firma de la passkey: el doble factor lo
+    comprueba el propio nodo.
+  - Hace falta pegar una última vez la orden de «Nodos» en cada nodo, para que tenga el receptor que lo permite.
+  - Riesgo aceptado: sin passkey, quien tome el CT de la bóveda con la sesión abierta puede cambiar la clave de
+    entrada (no ampliar lo que esa clave puede hacer). El aviso lo dice al momento.
