@@ -151,12 +151,15 @@ y la 0.9.2 cambian el receptor: hay que volver a pegar la línea de instalación
 
 - Catálogo de operaciones, no comandos libres.
 - Avisos con canales que da de alta cada instalación; nada del homelab del autor.
-
-## Decisiones abiertas
-
-1. **¿Root sobre el propio nodo de Proxmox?** El diseño lo permite (`--nivel nodo=root`). La propuesta es dejarlo en
-   `lectura` por defecto y que la página lo desaconseje: el root del nodo es el root de todos sus CT.
-2. **¿Dónde se genera una clave?** Propuesta: en la máquina que la usa (`clave_generar`), y la bóveda guarda solo la
-   pública. La bóveda solo guarda la privada cuando tiene que entregarla a varias máquinas o restaurarla.
-3. **¿Canal obligatorio para root, o solo recomendado?** Propuesta: obligatorio.
-4. **¿El orden de las fases?** Propuesta: el de la tabla. Los avisos van primero porque ya sirven sin root.
+- **El propio nodo, en `secretos` por defecto** (21-12-2026). Es lo de hoy: escribe los ficheros que fijan sus límites
+  (`nodo_ficheros`, como `/etc/postfix/sasl_passwd` de n5 y ser6) y nada más. Los secretos del nodo no necesitan root.
+  `--nivel nodo=root` se puede poner, pero la página lo desaconseja: el root del nodo es el root de todos sus CT.
+- **Una clave se genera en la máquina que la usa** (`clave_generar`), y la bóveda guarda solo la pública («clave de
+  fuera»). Rotarla es, por este orden: generar la nueva en esa máquina, autorizar su pública en cada máquina que debe
+  aceptarla, comprobar que entra con la nueva, y solo entonces desautorizar la vieja en todas y borrar su privada.
+  Nunca se borra antes de comprobar: así nadie se queda fuera. Si la máquina se pierde, no se restaura la privada: se
+  genera otra. La bóveda solo guarda la privada (lo de la 0.7.3) cuando la misma clave tiene que estar en varias
+  máquinas.
+- **Los avisos son recomendables, no obligatorios**, tampoco para root. Una máquina en `root` sin ningún canal de aviso
+  dado de alta sale con un aviso amarillo, en su ficha y en el Resumen.
+- El orden de las fases es el de la tabla: los avisos van primero porque ya sirven sin root.
