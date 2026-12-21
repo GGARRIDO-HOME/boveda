@@ -70,6 +70,7 @@
       <span class="crece"><code>{{ c.huella }}</code>
         {% if c.es_entrada %} <span class="etiqueta">la clave de entrada de la bóveda</span>{% endif %}
         {% for b in c.boveda %} <a href="{{ url_for('ver_secreto', nombre=b) }}"><code>{{ b }}</code></a>{% endfor %}
+        {% for f in c.fuera %} <span class="etiqueta">generada por la bóveda en {{ f.texto }}</span>{% endfor %}
         <small>{% if c.privadas %}La privada, en {% for p in c.privadas %}{{ p.texto }} ({{ p.usuario }}, <code>{{ p.ruta }}</code>){{ ", " if not loop.last }}{% endfor %}.{% elif c.boveda %}La privada, en la bóveda.{% elif not c.es_entrada %}Nadie conocido tiene la privada.{% endif %}
           {% if c.entra %}Entra en {% for e in c.entra %}{{ e.texto }} como {{ e.usuario }}{% if e.desde %} (solo desde {{ e.desde }}){% endif %}{% if e.command %} (con una orden fija){% endif %}{{ ", " if not loop.last }}{% endfor %}.{% else %}No entra en ninguna máquina mirada.{% endif %}</small>
         {% if c.sin_origen %}<small class="mal">Entra y no se sabe de quién es: si nadie la usa, quítala de esa máquina.</small>{% endif %}
@@ -77,6 +78,16 @@
   {% endfor %}</ul>
   {% endif %}
 </section>
+
+{% if fuera %}<section class="caja" id="claves-fuera">
+  <h2>Claves generadas en sus máquinas</h2>
+  <p class="suave">Las generó la bóveda con root, cada una en la máquina que la usa: la privada no ha salido de allí y aquí está solo la pública.</p>
+  <ul class="filas">{% for c in fuera %}
+    <li>{{ icono("llave") }}<span class="crece"><code>{{ c.huella }}</code> <small>{{ c.texto }}, de {{ c.usuario }}: <code>~/.ssh/{{ c.nombre }}</code> · {{ c.cuando[:16]|replace("T", " ") }}</small>
+      <details><summary>La pública</summary><pre><code>{{ c.publica }}</code></pre></details></span></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
 
 <section class="caja">
   <h2>La clave con la que entra la bóveda</h2>

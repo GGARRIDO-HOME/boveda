@@ -88,7 +88,7 @@ def cargar(estado) -> tuple[str, dict]:
     return str(d.get("cuando") or "")[:40], limpiar(d.get("lugares"))
 
 
-def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k) -> dict:
+def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k, fuera: dict | None = None) -> dict:
     """-> {"claves": [{huella, est, privadas, boveda, es_entrada, entra}], "fallos": [...]}.
 
     `secretos`: {huella: [nombre]} de las claves que guarda la bóveda; `entrada`: las huellas de la clave con la que
@@ -96,6 +96,7 @@ def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k) -> di
       - privadas: dónde está su privada [{lugar, texto, usuario, ruta}];
       - boveda: los secretos de la bóveda que son esa clave;
       - entra: dónde está autorizada [{lugar, texto, usuario, desde, command, comentario}];
+      - fuera: (0.9.3) si la generó la bóveda en una máquina (`fuera`: {huella: [clave de fuera]}, claves_fuera.py);
       - est: «leve» si entra y nadie conocido tiene su privada, o si entra en EN_TODO máquinas o más; si no, «ok».
     """
     por: dict = {}
@@ -118,9 +119,11 @@ def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k) -> di
     claves = []
     for h, c in por.items():
         c["boveda"] = sorted(secretos.get(h, []))
+        c["fuera"] = [{"lugar": f["lugar"], "texto": texto(f["lugar"]), "usuario": f["usuario"], "nombre": f["nombre"]}
+                      for f in (fuera or {}).get(h, [])]
         c["es_entrada"] = h in entrada
         maquinas = {e["lugar"] for e in c["entra"]}
-        c["sin_origen"] = bool(c["entra"]) and not c["privadas"] and not c["boveda"] and not c["es_entrada"]
+        c["sin_origen"] = bool(c["entra"]) and not (c["privadas"] or c["boveda"] or c["es_entrada"] or c["fuera"])
         c["en_todo"] = len(maquinas) >= EN_TODO and not c["es_entrada"]
         c["est"] = "leve" if c["sin_origen"] or c["en_todo"] else "ok"
         claves.append(c)

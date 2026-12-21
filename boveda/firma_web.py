@@ -24,7 +24,7 @@ from .conectores import orden_forzada as of
 bp = Blueprint("firma_web", __name__)
 
 VIDA_PENDIENTE = 300
-ACCIONES = {"clave_entrada:seguir", "clave_entrada:cancelar"}
+ACCIONES = {"clave_entrada:seguir", "clave_entrada:cancelar"} | {f"root:{o}" for o in of.OPERACIONES_DE_ROOT}
 
 
 class Pendientes:
@@ -126,11 +126,13 @@ def quitar():
 
 
 # ── Firmar un lote ───────────────────────────────────────────────────────────
-def pedir_firma(lote_b64: str, accion: str, resumen: list, volver: str):
-    """Deja el lote esperando la firma de esta sesión y lleva a la página que lo firma."""
+def pedir_firma(lote_b64: str, accion: str, resumen: list, volver: str, pedido: dict | None = None):
+    """Deja el lote esperando la firma de esta sesión y lleva a la página que lo firma. `pedido`: la orden de root
+    (0.9.3), con su contenido; se queda en memoria, con el lote."""
     if accion not in ACCIONES:
         raise ValueError("acción de firma desconocida")
-    _pendientes().poner(g.sesion.sid, {"lote": lote_b64, "accion": accion, "resumen": resumen, "volver": volver})
+    _pendientes().poner(g.sesion.sid, {"lote": lote_b64, "accion": accion, "resumen": resumen, "volver": volver,
+                                       "pedido": pedido})
     return redirect(url_for("firma_web.firmar"))
 
 
@@ -187,8 +189,12 @@ def firmar_enviar():
         A.auditar("firma-rechazada", motivo=motivo[:120])
         _avisar(f"Una firma de {A.por()} no valió: {motivo}.")
         return jsonify({"error": f"La firma no vale: {motivo}."}), 400
+    modulo, _, paso = p["accion"].partition(":")
+    if modulo == "root":
+        from . import root_web as RW
+        resultados()[g.sesion.sid] = RW.enviar_firmado(p, firma, pk)
+        return jsonify({"ir": p["volver"]})
     firmado = json.dumps({"lote": p["lote"], "firma": firma}).encode()
-    _modulo, _, paso = p["accion"].partition(":")
     with A.motor().escritor(f"web clave de entrada {paso} firmado ({A.por()})"):
         r = A.motor().clave_entrada(paso, firmado=firmado)
     A.auditar("firma-lote", para=p["accion"], passkey=pk["nombre"], resultado="ok" if r.ok else "fallo")

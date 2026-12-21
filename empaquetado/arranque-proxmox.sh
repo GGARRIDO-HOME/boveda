@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Arranque de la bóveda en un nodo Proxmox. Se ejecuta como root en el nodo (shell web o consola).
 #
-#   bash arranque-proxmox.sh --firmante allowed_signers                       CT nuevo, etiqueta v0.9.2
+#   bash arranque-proxmox.sh --firmante allowed_signers                       CT nuevo, etiqueta v0.9.3
 #   bash arranque-proxmox.sh --firmante allowed_signers --ct-existente 140   retoma un CT ya creado
 #   bash arranque-proxmox.sh --firmante allowed_signers --fuente /root/boveda --solo-nodo --ct-existente 140
 #                                                       solo el nodo, con la bóveda ya instalada dentro del CT (ruta B)
@@ -10,7 +10,7 @@
 #   --ctid N (140)                  --ip dhcp|A.B.C.D/NN (dhcp)     --gw A.B.C.D (solo con --ip fija)
 #   --puente vmbrN (vmbr0)          --almacen NOMBRE (local)        --memoria MiB (2048)
 #   --disco GiB (16)                --hostname NOMBRE (boveda)
-#   --etiqueta vX.Y.Z (v0.9.2)      --fuente URL-GIT (el repo de la bóveda)  o  --bundle FICHERO
+#   --etiqueta vX.Y.Z (v0.9.3)      --fuente URL-GIT (el repo de la bóveda)  o  --bundle FICHERO
 #   --firmante FICHERO              obligatorio: el allowed_signers que publica la release
 #   --ct-existente N                no crea el CT: retoma uno ya creado
 #   --solo-nodo                     con --ct-existente: no toca el CT; solo prepara este nodo (copias y orden forzada)
@@ -41,7 +41,7 @@ ALMACEN=local
 MEMORIA=2048
 DISCO=16
 HOST_CT=boveda
-ETIQUETA=v0.9.2
+ETIQUETA=v0.9.3
 FUENTE=https://github.com/GGARRIDO-HOME/boveda.git
 FUENTE_DADA=0
 BUNDLE=""

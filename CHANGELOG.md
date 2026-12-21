@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.9.3
+Seguridad: sí
+
+Cambia lo que la bóveda puede pedir a un nodo o una máquina: tras actualizar, pega una vez más la orden de «Conectar
+un nodo» en cada nodo (y la de alta en cada destino). Donde el nivel no es `root`, todo sigue igual.
+
+- **El catálogo de root** (docs/DISENO-0.9.md §3): en la página de una máquina o de un nodo con nivel `root`,
+  «Root (firmado)». Una lista fija, sin «ejecutar un comando»: generar una clave SSH en la máquina para un usuario
+  (la privada no sale de allí; vuelve la pública), borrarla, añadir o quitar una línea en el `authorized_keys` de
+  cualquier usuario (con `from=`, `command=`, `restrict` y comentario `boveda:NOMBRE`), leer o escribir cualquier
+  fichero (con la huella de lo que hay y copia previa), reiniciar, parar o arrancar un servicio y crear, bloquear o
+  desbloquear un usuario. Cada orden la firma tu passkey y la comprueba la máquina; cada una, hecha o no, sale por
+  los avisos. Sin un canal de aviso comprobado no se ofrece.
+- **Lo que ni root toca**: los límites, el firmante, las passkeys y el propio receptor (`/etc/boveda`,
+  `/usr/local/lib/boveda`, `/var/lib/boveda`), `/etc/pve/priv`, cualquier `authorized_keys` como fichero entero (se
+  cambian línea a línea) y la línea con la que entra la bóveda: ni se quita ni se repite su clave sin la orden
+  forzada. Las rutas se vuelven a mirar en la máquina con los enlaces resueltos. No se para `ssh` ni la interfaz de
+  Proxmox, y root no se crea ni se bloquea.
+- **Claves de fuera**: las que la bóveda hizo generar en una máquina salen en Claves SSH («Claves generadas en sus
+  máquinas», solo la pública) y, en «Quién entra dónde», como «generada por la bóveda en…».
+- **Renunciar a un nivel desde la web**: en «Cambiar el nivel», la bóveda puede quedarse por debajo de lo que le dio
+  la consola (va en la configuración firmada, que solo puede bajarlo) y volver después a lo de la consola. Se avisa.
+
 ## 0.9.2
 Seguridad: sí
 

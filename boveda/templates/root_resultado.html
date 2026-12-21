@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titulo %}Root{% endblock %}
+{% block contenido %}
+{# 0.9.3: lo que contestó la máquina a una orden de root firmada. Lo leído se enseña una vez: no se guarda. #}
+<h1 id="root-resultado">{{ "Hecho" if r.ok else "No se pudo" }}: {{ r.que }} en {{ r.donde }}</h1>
+{% if not r.ok %}<div class="aviso grave" role="alert">{{ r.error }}</div>{% endif %}
+{% if r.publica %}<p>La clave nueva (su parte pública; la privada no ha salido de la máquina):</p><pre id="root-publica"><code>{{ r.publica }}</code></pre>
+<p class="suave">Queda en Claves SSH como «generada por la bóveda». Para que entre en otro sitio, «Autorizar» allí con esta clave.</p>{% endif %}
+{% if r.leido is defined %}<p>{{ r.tamano }} bytes · huella <code id="root-huella">{{ r.huella }}</code> (la que se pone en «Huella de lo que hay» para sustituirlo).</p>
+<details><summary>Ver el contenido</summary><pre id="root-leido"><code>{{ r.leido }}</code></pre></details>{% endif %}
+{% if r.salida %}<pre id="root-salida"><code>{{ r.salida }}</code></pre>{% endif %}
+<p><a class="boton" href="{{ r.volver }}">Volver a {{ r.donde }}</a></p>
+{% endblock %}

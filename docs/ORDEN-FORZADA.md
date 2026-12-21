@@ -49,6 +49,13 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `dar_acceso` | CT, nombre del destino | sí: «tipo blob» | 0.7.4, solo en un nodo. «Darle acceso directo»: instala en el CT, con `pct exec`, el receptor de una máquina (`instalar_nodo.py --maquina`, desde la copia que el nodo tiene junto a su receptor) con las raíces de los CT de estos límites, el primer firmante del nodo y el `from=` de la línea de la bóveda en el nodo: nada que el nodo no permita ya. Devuelve `{receptor, clave_servidor}` (la ed25519 del CT). Una VM, un CT fuera de los límites o un nodo sin el instalador al lado, se niegan; si al CT le falta `python3`, `sshd`, `tar` o la clave de servidor, lo dice (3) |
 | `entrada` | `local`, `leer`, `anadir` o `dejar` | sí: «tipo blob» (vacío con `leer`) | 0.7.3, solo en modo máquina. Las claves con las que entra la bóveda: las líneas de `authorized_keys` de root con SU orden forzada. `anadir` suma otra clave con las MISMAS opciones (`command=`, `restrict`, `from=` de la que hay), nunca más de dos; `dejar` deja solo esa y quita las otras de la bóveda. No toca otras líneas ni sigue enlaces. Devuelve «tipo blob» de las que quedan. 0.9.0: en un nodo, `entrada nodo …`, con la misma regla; si `authorized_keys` de root es un enlace, solo se sigue a `/etc/pve/priv/authorized_keys` (literal). El registro guarda la huella SHA256 de la clave que entra o queda |
 | `claves_listar` | `nodo`, un CT o VM, o `local` | no | 0.9.1, nivel `lectura`. Por cada usuario de `/etc/passwd` con `~/.ssh` (sin enlaces): sus claves privadas, solo por la pública de al lado (`tipo blob`) o la huella de `ssh-keygen -lf`, nunca el contenido; y las líneas de su `authorized_keys` (tipo, blob, `from=`, si lleva `command=`, comentario). En un nodo, el `authorized_keys` de root solo se sigue si es el enlace a `/etc/pve/priv/authorized_keys`. La salida se valida línea a línea (`claves_listadas`) y otra vez en el cliente, que solo guarda huellas |
+| `root_clave_generar` | objetivo, usuario, nombre | no | 0.9.3, nivel `root` y solo dentro de `firmada`. Ed25519 en `~usuario/.ssh/NOMBRE`, generada como ese usuario; no pisa una que haya. Devuelve «tipo blob» de la pública |
+| `root_clave_borrar` | objetivo, usuario, nombre | no | 0.9.3. Borra `~usuario/.ssh/NOMBRE` y su `.pub` |
+| `root_autorizar` | objetivo, usuario, `anadir` o `quitar` | sí: JSON `{clave, from, command, restrict, comentario}` (anadir) o «tipo blob» (quitar) | 0.9.3. Una línea del `authorized_keys` de cualquier usuario, root incluido; la clave se compara campo a campo. Nunca la de la orden forzada de la bóveda (código 2) |
+| `root_fichero_leer` | objetivo, ruta | no | 0.9.3. Cualquier fichero salvo lo protegido, mirado otra vez en la máquina con los enlaces resueltos. Hasta 64 KiB |
+| `root_fichero_escribir` | objetivo, ruta, modo, previo, dueño, sello, huella | sí | 0.9.3. Como `escribir`, en cualquier ruta salvo lo protegido |
+| `root_servicio` | objetivo, unidad, `reiniciar`, `parar` o `arrancar` | no | 0.9.3. No para `ssh`, `sshd`, `pveproxy`, `pvedaemon` ni `pve-cluster` |
+| `root_usuario` | objetivo, usuario, `crear`, `bloquear` o `desbloquear` | no | 0.9.3. No borra; root no se crea ni se bloquea |
 | `firmada` | objetivo, índice | sí: el sobre `{lote, firma, contenido}` | 0.9.2. Otra operación del lote firmado por una passkey registrada en los límites (`passkeys`). Ver «Órdenes firmadas». Código 10 si la firma no vale, caducó, ya se usó o es para otra máquina |
 
 La clave de las cuatro operaciones de base de datos tiene que casar con `[A-Za-z0-9._~+-]{12,128}` y con la huella
@@ -101,6 +108,25 @@ orden y sin librerías: que la passkey está registrada; `clientDataJSON` (`weba
 `nodo` y este objetivo y no es `firmada` ni `configurar`; que el contenido es el firmado; y que (nonce, ÍNDICE) no se
 usó (`/var/lib/boveda/firmas-usadas.json`, con cerrojo). Solo entonces hace la operación, con el nivel de siempre, y
 el registro guarda el nombre de la passkey. El inventario dice las passkeys registradas (id y nombre).
+
+## El catálogo de root (0.9.3)
+
+Las operaciones `root_*` piden el nivel `root` en su objetivo y siempre llegan dentro de `firmada`: sueltas, código
+10. No hay ninguna que ejecute un comando cualquiera. Lo que ni ellas tocan, para que el techo siga en la consola:
+
+- `/etc/boveda`, `/usr/local/lib/boveda`, `/var/lib/boveda` y `/etc/pve/priv` (límites, firmante, passkeys, el
+  receptor, sus firmas usadas y el `authorized_keys` de root de Proxmox);
+- cualquier fichero llamado `authorized_keys` o `authorized_keys2`: se cambian línea a línea con `root_autorizar`;
+- la línea con la que entra la bóveda (la que lleva `/usr/local/lib/boveda/orden_forzada.py`): `root_autorizar` no
+  la quita ni añade su clave en otra línea, que sería entrar sin la orden forzada.
+
+Las rutas se comprueban dos veces: aquí por su forma (`ruta_protegida`) y en la máquina, con `readlink -f` del
+directorio y del propio enlace (`GUION_ROOT_GUARDA`), antes de leer o escribir. Las claves y los `authorized_keys`
+de un usuario que no es root se tocan como ese usuario (`runuser` o `setpriv`), como `autorizar`. El registro guarda
+cada orden con el nombre de la passkey que la firmó.
+
+La configuración firmada puede llevar `niveles` para bajar el de un objetivo: es como la bóveda renuncia a un nivel
+desde la web. Subirlo, solo `instalar_nodo.py --nivel`.
 
 ## Configuración del nodo
 

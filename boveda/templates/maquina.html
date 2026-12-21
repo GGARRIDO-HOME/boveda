@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_iconos.html" import icono %}
+{% from "_root.html" import seccion as root_firmado, renuncia with context %}
 {% block titulo %}{{ m.texto }}{% endblock %}
 {% block contenido %}
 {% set est = ESTADOS[m.estado] %}
@@ -12,8 +13,10 @@
 {% if nivel %}
 <div id="nivel">Nivel de la bóveda aquí: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">· puede {{ nivel_que[nivel] }}.</span>
   <details><summary>Cambiar el nivel</summary><p class="suave">Solo desde la consola de {{ "esta máquina" if m.tipo == "Destino" else "su nodo" }}, como root (la bóveda no puede subirse el nivel):</p>
-  {% for n in ["lectura", "secretos", "root"] if n != nivel %}<pre><code>{{ orden_nivel(n) }}</code></pre>{% endfor %}</details></div>
+  {% for n in ["lectura", "secretos", "root"] if n != nivel %}<pre><code>{{ orden_nivel(n) }}</code></pre>{% endfor %}
+  {% if m.modo != "libre" %}<p class="suave">Bajarlo sí puede la bóveda, por su cuenta: va en la configuración firmada.</p>{{ renuncia("maquina", m.clave, nivel) }}{% endif %}</details></div>
 {% if sin_canal %}<div class="aviso ojo" id="nivel-sin-canal">Esta máquina está en <strong>root</strong> y no hay ningún canal de aviso comprobado: no te enterarías de lo que se hiciera aquí. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
+{% if nivel == "root" and desbloqueada and m.modo != "libre" %}{{ root_firmado("maquina", m.clave, sin_canal) }}{% endif %}
 {% endif %}
 
 {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}

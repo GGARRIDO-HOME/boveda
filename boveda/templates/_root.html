@@ -1,0 +1,56 @@
+{# 0.9.3: «Root (firmado)». Cada orden la firma tu passkey y la comprueba la máquina; sin canal de aviso, no se ofrece. #}
+{% macro seccion(clase, nombre, sin_canal) %}
+<section class="caja" id="root-firmado">
+  <h2>Root (firmado)</h2>
+  <p class="suave">Lo que solo hace root, de una lista fija. Cada orden la firma tu passkey y la comprueba la máquina; cada una se avisa por tus canales. No toca los límites, el receptor ni la línea con la que entra la bóveda.</p>
+  {% if sin_canal %}<div class="aviso ojo" id="root-sin-canal">Sin un canal de aviso comprobado no se usa root. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
+  <form method="post" action="{{ url_for('root_web.preparar', clase=clase, nombre=nombre) }}" id="root-orden">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <fieldset{{ ' disabled' if sin_canal }}>
+      <label>Qué <select name="op" required>
+        <option value="root_clave_generar">Generar una clave SSH (la privada se queda en la máquina)</option>
+        <option value="root_clave_borrar">Borrar una clave SSH</option>
+        <option value="root_autorizar">Autorizar o quitar una clave en authorized_keys</option>
+        <option value="root_fichero_leer">Leer un fichero</option>
+        <option value="root_fichero_escribir">Escribir un fichero</option>
+        <option value="root_servicio">Reiniciar, parar o arrancar un servicio</option>
+        <option value="root_usuario">Crear, bloquear o desbloquear un usuario</option>
+      </select></label>
+      <label>Usuario <input name="usuario" autocomplete="off" placeholder="www-data"></label>
+      <label>Nombre de la clave <input name="nombre" autocomplete="off" placeholder="id_ed25519_copias"></label>
+      <label>Acción <select name="accion">
+        <option value="">—</option>
+        <option value="anadir">añadir (authorized_keys)</option><option value="quitar">quitar (authorized_keys)</option>
+        <option value="reiniciar">reiniciar</option><option value="parar">parar</option><option value="arrancar">arrancar</option>
+        <option value="crear">crear</option><option value="bloquear">bloquear</option><option value="desbloquear">desbloquear</option>
+      </select></label>
+      <label>Clave pública (tipo y clave) <input name="clave" autocomplete="off" placeholder="ssh-ed25519 AAAA…"></label>
+      <label>Desde (from=) <input name="from" autocomplete="off" placeholder="192.168.1.10"></label>
+      <label>Orden forzada (command=) <input name="command" autocomplete="off"></label>
+      <label><input type="checkbox" name="restrict" value="1" checked> restrict</label>
+      <label>Comentario <input name="comentario" autocomplete="off" placeholder="boveda:copias"></label>
+      <label>Servicio <input name="unidad" autocomplete="off" placeholder="nginx.service"></label>
+      <label>Ruta <input name="ruta" autocomplete="off" placeholder="/etc/nginx/nginx.conf"></label>
+      <label>Huella de lo que hay (o «nuevo») <input name="previo" autocomplete="off" value="nuevo"></label>
+      <label>Modo <input name="modo" autocomplete="off" value="-" size="4"></label>
+      <label>Dueño <input name="dueno" autocomplete="off" value="-" size="12"></label>
+      <label>Contenido <textarea name="contenido" rows="6" spellcheck="false"></textarea></label>
+      <button type="submit">Firmar y hacer</button>
+    </fieldset>
+  </form>
+</section>
+{% endmacro %}
+
+{# 0.9.3: la bóveda renuncia a un nivel (lo baja en la configuración firmada); subirlo, solo la consola. #}
+{% macro renuncia(clase, nombre, nivel) %}
+{% set r = renuncia_de(clase, nombre) %}
+<div id="renuncia">
+  {% if r %}<p>La bóveda renunció aquí: se queda en <strong>{{ r }}</strong> aunque la consola le dé más.</p>{% endif %}
+  {% if desbloqueada %}<form method="post" action="{{ url_for('root_web.renunciar') }}" class="enlinea">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="clase" value="{{ clase }}"><input type="hidden" name="nombre" value="{{ nombre }}">
+    {# Solo por debajo de lo que tiene ahora: pedir más que la consola haría que el receptor rechazara la configuración entera. #}
+    {% for n in ["lectura", "secretos"] if ["lectura", "secretos", "root"].index(n) < ["lectura", "secretos", "root"].index(nivel) %}<button type="submit" class="secundario" name="nivel" value="{{ n }}">Renunciar: quedarse en {{ n }}</button> {% endfor %}
+    {% if r %}<button type="submit" class="secundario" name="nivel" value="">Volver al nivel de la consola</button>{% endif %}
+  </form>{% endif %}
+</div>
+{% endmacro %}

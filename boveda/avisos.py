@@ -82,7 +82,7 @@ DE_LA_AUDITORIA = {
 EVENTOS = {"sesion": "Sesiones", "passkey": "Passkeys", "clave-entrada": "Clave de entrada", "version": "Versiones",
            "repositorio": "Copia remota", "infraestructura": "Nodos y destinos", "agentes": "Agentes",
            "a-medias": "Operaciones a medias", "nocturna": "Comprobación nocturna", "avisos": "Avisos",
-           "prueba": "Prueba", "codigo": "Código de alta", "nivel": "Niveles"}
+           "prueba": "Prueba", "codigo": "Código de alta", "nivel": "Niveles", "root": "Root"}
 
 
 class Error(Exception):

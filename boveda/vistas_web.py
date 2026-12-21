@@ -267,8 +267,12 @@ def claves_ssh():
                        "accesos": [{"maquina": texto(str(d.get("ct") or "")), "ct": str(d.get("ct") or ""),
                                     "como": _como(d)} for d in s["destinos"]]}
     cuando, cruce = _quien_entra(claves, texto)
+    from . import claves_fuera as CF
+    fuera = [{**c, "texto": f"el nodo {c['lugar'][5:]}" if c["lugar"].startswith("nodo:") else texto(c["lugar"])}
+             for c in CF.cargar(A.cfg().estado)]
     return render_template("claves_ssh.html", claves=claves, lista=lista, sin=sin, nivel=nivel, vista=vista,
-                           cuentas=cuentas, mapa=mapa, detalle=detalle, sel=sel, cruce=cruce, cruce_cuando=cuando)
+                           cuentas=cuentas, mapa=mapa, detalle=detalle, sel=sel, cruce=cruce, cruce_cuando=cuando,
+                           fuera=fuera)
 
 
 def _quien_entra(claves: list, texto) -> tuple:
@@ -286,7 +290,8 @@ def _quien_entra(claves: list, texto) -> tuple:
     pub = NC.publica(A.cfg().estado)
     entrada = {NC.huella(pub.split()[1])} if pub else set()
     nombres = lambda k: (f"el nodo {k[5:]}" if k.startswith("nodo:") else texto(k))      # noqa: E731
-    return cuando, QE.cruzar(lugares, secretos, entrada, nombres)
+    from . import claves_fuera as CF
+    return cuando, QE.cruzar(lugares, secretos, entrada, nombres, CF.por_huella(CF.cargar(A.cfg().estado)))
 
 
 @bp.post("/claves-ssh/mirar")

@@ -7,6 +7,9 @@ su inventario, para enseñarlo en su página y avisar si cambia.
 En el estado de la bóveda:
 
   niveles.json      {"version": 1, "niveles": {CLAVE: {"nivel", "cuando"}}}
+  niveles-renuncias.json  (0.9.3) {"version": 1, "renuncias": {RECEPTOR: {OBJETIVO: NIVEL}}}: lo que la bóveda deja
+                    por su cuenta (va en la configuración firmada de ese nodo o destino, que solo puede BAJAR el nivel).
+                    Es una renuncia de la bóveda, no un techo: el techo es el de la consola.
 
 CLAVE es la de la máquina en el árbol: el número de un CT o VM, el nombre de un destino, o «nodo:NOMBRE» para el propio
 nodo. No hay secretos: no importa nada del motor ni abre conexiones.
@@ -21,6 +24,9 @@ import re
 import tempfile
 
 FICHERO = "niveles.json"
+RENUNCIAS = "niveles-renuncias.json"
+RECEPTOR = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}\Z")
+OBJETIVO = re.compile(r"nodo|local|[1-9][0-9]{0,8}\Z")
 NIVELES = ("lectura", "secretos", "root")          # los de conectores/orden_forzada.NIVELES (lo comprueba un test)
 CLAVE = re.compile(r"(nodo:)?[A-Za-z0-9][A-Za-z0-9.-]{0,62}\Z")
 QUE_PUEDE = {"lectura": "ver lo que hay (inventario, servicios, claves), sin escribir nada",
@@ -74,6 +80,54 @@ def anotar(estado, vistos: dict, cuando: str | None = None) -> list:
             pass
         raise
     return cambios
+
+
+def _escribir(ruta: pathlib.Path, datos: dict) -> None:
+    ruta.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=ruta.parent, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(datos, f, indent=2, sort_keys=True)
+            f.write("\n")
+            os.fchmod(f.fileno(), 0o600)
+        os.replace(tmp, ruta)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def renuncias(estado) -> dict:
+    """0.9.3: {receptor: {objetivo: nivel}}. Sin fichero o roto: vacío (sin renuncias: lo que diga la consola)."""
+    try:
+        d = json.loads((pathlib.Path(estado) / RENUNCIAS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    r = d.get("renuncias") if isinstance(d, dict) else None
+    return {k: {o: n for o, n in v.items() if isinstance(o, str) and OBJETIVO.fullmatch(o) and n in NIVELES[:2]}
+            for k, v in (r.items() if isinstance(r, dict) else ()) if isinstance(k, str) and RECEPTOR.match(k)
+            and isinstance(v, dict)}
+
+
+def renunciar(estado, receptor: str, objetivo: str, nivel_: str) -> dict:
+    """La bóveda se queda en `nivel_` (lectura o secretos) en `objetivo` de `receptor`; con "", vuelve a lo de la
+    consola. -> las renuncias de ese receptor, que van en su configuración firmada."""
+    if not (RECEPTOR.match(receptor or "") and OBJETIVO.fullmatch(objetivo or "") and nivel_ in ("", *NIVELES[:2])):
+        raise ValueError("renuncia no válida")
+    todas = renuncias(estado)
+    suyas = {**todas.get(receptor, {})}
+    if nivel_:
+        suyas[objetivo] = nivel_
+    else:
+        suyas.pop(objetivo, None)
+    if suyas:
+        todas[receptor] = suyas
+    else:
+        todas.pop(receptor, None)
+    _escribir(pathlib.Path(estado) / RENUNCIAS, {"version": 1, "renuncias": todas})
+    return suyas
 
 
 def orden_consola(objetivo: str, nivel_: str) -> str:

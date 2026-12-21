@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_root.html" import seccion as root_firmado, renuncia with context %}
 {% block titulo %}{{ n.nombre }}{% endblock %}
 {% block contenido %}
 <h1>{{ n.nombre }} <span class="etiqueta {{ 'ok' if n.conectado else 'ojo' }}">{{ "conectado" if n.conectado else "sin conectar" }}</span>{{ ayuda("nodo.conexion") }}</h1>
@@ -8,8 +9,10 @@
 {% if nivel %}
 <div id="nivel">Nivel de la bóveda en el propio nodo: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">· puede {{ nivel_que[nivel] }}. Cada CT y VM tiene el suyo, en su página.</span>
   <details><summary>Cambiar el nivel</summary><p class="suave">Solo desde la consola del nodo, como root (la bóveda no puede subirse el nivel). El root del nodo es el root de todos sus CT: mejor no ponerlo.</p>
-  {% for x in ["lectura", "secretos", "root"] if x != nivel %}<pre><code>{{ orden_nivel(x) }}</code></pre>{% endfor %}</details></div>
+  {% for x in ["lectura", "secretos", "root"] if x != nivel %}<pre><code>{{ orden_nivel(x) }}</code></pre>{% endfor %}
+  <p class="suave">Bajarlo sí puede la bóveda, por su cuenta: va en la configuración firmada.</p>{{ renuncia("nodo", n.nombre, nivel) }}</details></div>
 {% if sin_canal %}<div class="aviso ojo" id="nivel-sin-canal">El nodo está en <strong>root</strong> y no hay ningún canal de aviso comprobado. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
+{% if nivel == "root" and desbloqueada and n.conectado %}{{ root_firmado("nodo", n.nombre, sin_canal) }}{% endif %}
 {% endif %}
 <div class="caja">
   {% if n.conectado %}

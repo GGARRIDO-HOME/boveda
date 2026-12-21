@@ -124,7 +124,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.9.2"
+VERSION_RECEPTOR = "0.9.3"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -159,6 +159,11 @@ COMENTARIO_AUT = re.compile(r"boveda:[a-z0-9_]{1,64}")
 ACCION_AUT = re.compile(r"poner|anadir")
 # 0.7.3, `entrada`: la clave con la que la bóveda entra en esta máquina (la línea de root con la orden forzada).
 ACCION_ENTRADA = re.compile(r"leer|anadir|dejar")
+# 0.9.3: el catálogo de root
+NOMBRE_CLAVE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
+ACCION_SERVICIO = re.compile(r"reiniciar|parar|arrancar")
+ACCION_USUARIO = re.compile(r"crear|bloquear|desbloquear")
+ACCION_ROOT_AUT = re.compile(r"anadir|quitar")
 PROGRAMA_REAL = "/usr/local/lib/boveda/orden_forzada.py"
 MAX_CLAVES_ENTRADA = 2          # la de ahora y la nueva, mientras dura una rotación
 # 0.9.0: en un nodo de Proxmox, /root/.ssh/authorized_keys es un enlace a este fichero (pmxcfs). Solo este destino,
@@ -373,6 +378,10 @@ VALIDOS = {
     "accion_entrada": ACCION_ENTRADA.fullmatch,
     "indice": lambda v: bool(re.fullmatch(r"(0|[1-9][0-9]{0,2})", v)),
     "destino": lambda v: bool(NODO.fullmatch(v)) and v not in ("local", "nodo"),
+    "nombre_clave": NOMBRE_CLAVE.fullmatch,
+    "accion_servicio": ACCION_SERVICIO.fullmatch,
+    "accion_usuario": ACCION_USUARIO.fullmatch,
+    "accion_root_aut": ACCION_ROOT_AUT.fullmatch,
 }
 
 # operación -> (tipos de argumento, ¿lleva contenido por stdin?)
@@ -420,6 +429,14 @@ OPERACIONES = {
     # 0.7.4: «Darle acceso directo»: instala en un CT de este nodo el receptor de una máquina, con las raíces de los CT
     # de estos límites, el mismo firmante y el mismo `from=`, y la clave de stdin. El CT pasa a ser un destino.
     "dar_acceso": (("objetivo", "destino"), True),
+    # 0.9.3: el catálogo de root (ver `ejecutar_root`). Solo con el nivel `root` y dentro de `firmada`.
+    "root_clave_generar": (("objetivo", "usuario", "nombre_clave"), False),
+    "root_clave_borrar": (("objetivo", "usuario", "nombre_clave"), False),
+    "root_autorizar": (("objetivo", "usuario", "accion_root_aut"), True),
+    "root_fichero_leer": (("objetivo", "ruta"), False),
+    "root_fichero_escribir": (("objetivo", "ruta", "modo", "previo", "dueno", "sello", "huella"), True),
+    "root_servicio": (("objetivo", "unidad", "accion_servicio"), False),
+    "root_usuario": (("objetivo", "usuario", "accion_usuario"), False),
     "cerrojo_tomar": (("objetivo", "quien"), False),
     "cerrojo_leer": (("objetivo",), False),
     "cerrojo_soltar": (("objetivo", "quien"), False),
@@ -439,8 +456,9 @@ OPERACIONES_DE_NIVEL_LECTURA = {"inventario", "buscar", "leer_adoptar", "huellas
                                 "postgres_estado", "autorizadas"}
 # Lo que no depende del nivel: el cerrojo, recibir la configuración y la propia clave de entrada (que no amplía nada).
 OPERACIONES_SIN_NIVEL = {"cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar", "configurar", "entrada", "firmada"}
-# 0.9.3: las del catálogo de root. Vacío hasta entonces.
-OPERACIONES_DE_ROOT: set = set()
+# 0.9.3: las del catálogo de root: nivel `root` y siempre con la firma de una passkey (`necesita_firma`).
+OPERACIONES_DE_ROOT = {"root_clave_generar", "root_clave_borrar", "root_autorizar", "root_fichero_leer",
+                       "root_fichero_escribir", "root_servicio", "root_usuario"}
 OPERACIONES_DE_CT = {"buscar", "leer_adoptar", "servicios", "vivo",
                      "reiniciar", "estado", "en_fallo", "contenedores", "prueba_http", "recrear",
                      "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado",
@@ -1484,6 +1502,240 @@ def verificar_firmada(limites, objetivo: str, indice: int, sobre: bytes, ruta_co
     return op, args, (contenido if OPERACIONES[op][1] else None), pk
 
 
+# ── 0.9.3: el catálogo de root (docs/DISENO-0.9.md §3) ───────────────────────────────────────────────────────────
+#
+# Operaciones fijas, con sus argumentos validados; no hay «ejecutar un comando». Solo con el nivel `root` en ese
+# objetivo y SIEMPRE dentro de `firmada` (necesita_firma): la bóveda sola no puede, le falta el dedo de la persona.
+# Lo que ni el root de la bóveda toca, para que el techo siga en la consola: los límites, el firmante, las passkeys y
+# el propio receptor (/etc/boveda, /usr/local/lib/boveda, /var/lib/boveda) y la línea con la que entra la bóveda.
+# Los ficheros authorized_keys no se escriben enteros: se cambian línea a línea con `root_autorizar`, que no deja
+# tocar esa línea ni repetir su clave. Las rutas se miran aquí y otra vez en la máquina con los enlaces ya resueltos.
+
+PROTEGIDAS_ROOT = ("/etc/boveda", "/usr/local/lib/boveda", "/var/lib/boveda", "/etc/pve/priv")
+NOMBRES_PROTEGIDOS_ROOT = ("authorized_keys", "authorized_keys2")
+NO_SE_PARAN = ("ssh", "sshd", "ssh.socket", "sshd.socket", "pveproxy", "pvedaemon", "pve-cluster")
+OPCION_FROM = re.compile(r"[0-9A-Fa-f:.,/*!-]{1,500}")
+OPCION_COMMAND = re.compile(r"[A-Za-z0-9 /._=:,@+-]{1,300}")
+COMENTARIO_ROOT = re.compile(r"boveda:[A-Za-z0-9_.-]{1,60}")
+
+
+def ruta_protegida(ruta: str) -> bool:
+    r = os.path.normpath(ruta)
+    return os.path.basename(r) in NOMBRES_PROTEGIDOS_ROOT or any(r == p or r.startswith(p + "/")
+                                                                  for p in PROTEGIDAS_ROOT)
+
+
+# Delante de leer o escribir con root: la ruta ($1), con los enlaces resueltos EN LA MÁQUINA, no cae en lo protegido
+# (9). El guion de detrás vuelve a negarse a seguir un enlace en el último tramo.
+GUION_ROOT_GUARDA = r'''
+case "$1" in /*) ;; *) exit 2 ;; esac
+rg_d=$(readlink -f -- "$(dirname -- "$1")") || exit 3
+[ -n "$rg_d" ] || exit 3
+rg_r="$rg_d/$(basename -- "$1")"
+if [ -L "$1" ]; then rg_r=$(readlink -f -- "$1") || exit 3; fi
+case "$rg_r" in */authorized_keys|*/authorized_keys2) exit 9 ;; esac
+for rg_p in /etc/boveda /usr/local/lib/boveda /var/lib/boveda /etc/pve/priv; do
+  case "$rg_r" in "$rg_p"|"$rg_p"/*) exit 9 ;; esac
+done
+'''
+
+
+def _como_usuario(dentro: str, nargs: int, leer_stdin: bool = False) -> str:
+    """Un guion que corre `dentro` como el usuario $1, con su home delante: `dentro` recibe HOME, los `nargs`
+    argumentos de detrás del usuario ($2…) y, al final, lo leído de stdin (o «-»). Como GUION_AUTORIZAR: root lo corre tal cual; otro, con runuser o setpriv."""
+    pasa = " ".join(f'"${i}"' for i in range(2, nargs + 2))
+    return (r"""
+set -u
+u=$1
+""" + ('l=$(head -c 9000) || exit 4\n' if leer_stdin else 'l=-\n') + r"""
+ent=$(getent passwd "$u") || exit 3
+h=$(printf '%s\n' "$ent" | cut -d: -f6)
+case "$h" in /?*) ;; *) exit 3 ;; esac
+g=""" + "'" + dentro.replace("'", "'\\''") + "'" + f"""
+if [ "$(id -u "$u")" = 0 ]; then
+  sh -c "$g" _ "$h" {pasa} "$l"
+elif command -v runuser >/dev/null 2>&1; then
+  runuser -u "$u" -- sh -c "$g" _ "$h" {pasa} "$l"
+elif command -v setpriv >/dev/null 2>&1; then
+  setpriv --reuid="$(id -u "$u")" --regid="$(id -g "$u")" --init-groups -- sh -c "$g" _ "$h" {pasa} "$l"
+else
+  exit 5
+fi
+""")
+
+
+# Genera una Ed25519 en ~U/.ssh/NOMBRE, como ese usuario: la privada no sale de la máquina. Sale «tipo blob».
+# 7: ya hay algo con ese nombre (no se pisa), 9: ~/.ssh es un enlace, 5: falta ssh-keygen.
+GUION_ROOT_CLAVE_GENERAR = _como_usuario(r'''
+set -u
+umask 077
+d="$1/.ssh"
+[ -L "$d" ] && exit 9
+[ -d "$d" ] || mkdir -m 700 -- "$d" || exit 4
+f="$d/$2"
+if [ -e "$f" ] || [ -L "$f" ] || [ -e "$f.pub" ] || [ -L "$f.pub" ]; then exit 7; fi
+command -v ssh-keygen >/dev/null 2>&1 || exit 5
+ssh-keygen -q -t ed25519 -N "" -C "boveda:$2" -f "$f" </dev/null >/dev/null 2>&1 || exit 4
+head -n 1 -- "$f.pub" | cut -d" " -f1,2
+''', 1)
+
+# Borra ~U/.ssh/NOMBRE y su .pub. 3: no está.
+GUION_ROOT_CLAVE_BORRAR = _como_usuario(r'''
+set -u
+d="$1/.ssh"
+[ -L "$d" ] && exit 9
+f="$d/$2"
+[ -f "$f" ] && [ ! -L "$f" ] || exit 3
+[ -L "$f.pub" ] && exit 9
+rm -f -- "$f" "$f.pub" || exit 4
+echo borrada
+''', 1)
+
+# authorized_keys de un usuario (root también; en Proxmox, el de root es un enlace a /etc/pve/priv y se sigue solo a
+# ese). $2 anadir|quitar, $3 la línea entera (anadir) o «tipo blob» (quitar). La clave se compara campo a campo, nunca
+# por trozos. 8: es la clave de una línea de la orden forzada (la de la bóveda): ni se quita ni se repite.
+GUION_ROOT_AUTORIZAR = _como_usuario(r'''
+set -u
+umask 077
+d="$1/.ssh"; f="$d/authorized_keys"; a=$2; l=$3
+[ -L "$d" ] && exit 9
+[ -d "$d" ] || mkdir -m 700 -- "$d" || exit 4
+if [ -L "$f" ]; then
+  [ "$(readlink -- "$f")" = /etc/pve/priv/authorized_keys ] || exit 9
+  f=/etc/pve/priv/authorized_keys
+fi
+if [ -e "$f" ]; then [ -f "$f" ] || exit 9; else : > "$f" || exit 4; fi
+b=$(printf '%s\n' "$l" | awk '{for (i = 1; i < NF; i++) if ($i ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/) {print $(i + 1); exit}}')
+[ -n "$b" ] || exit 2
+tiene() { awk -v b="$b" -v s="$1" '(s == "" || index($0, s)) {for (i = 1; i <= NF; i++) if ($i == b) e = 1} END {exit !e}' "$f"; }
+if tiene /usr/local/lib/boveda/orden_forzada.py; then exit 8; fi
+if [ "$a" = anadir ] && tiene ""; then echo ya; exit 0; fi
+if [ "$a" = quitar ] && ! tiene ""; then exit 3; fi
+t=$(mktemp -- "$d/.boveda-XXXXXX") || exit 4
+if [ "$a" = anadir ]; then
+  { cat -- "$f"; if [ -s "$f" ] && [ -n "$(tail -c 1 -- "$f")" ]; then echo; fi; printf '%s\n' "$l"; } > "$t" || { rm -f -- "$t"; exit 4; }
+else
+  awk -v b="$b" '{k = 1; for (i = 1; i <= NF; i++) if ($i == b) k = 0} k' "$f" > "$t" || { rm -f -- "$t"; exit 4; }
+fi
+cat -- "$t" > "$f" && chmod 600 -- "$f" && rm -f -- "$t" || { rm -f -- "$t"; exit 4; }
+echo hecho
+''', 1, leer_stdin=True)
+
+GUION_ROOT_SERVICIO = r'''
+set -u
+command -v systemctl >/dev/null 2>&1 || exit 5
+case "$2" in reiniciar) v=restart ;; parar) v=stop ;; arrancar) v=start ;; *) exit 2 ;; esac
+systemctl cat -- "$1" >/dev/null 2>&1 || exit 3
+systemctl "$v" -- "$1" || exit 4
+systemctl is-active -- "$1" 2>/dev/null || true
+'''
+
+GUION_ROOT_USUARIO = r'''
+set -u
+u=$1
+case "$2" in
+  crear)
+    getent passwd "$u" >/dev/null 2>&1 && exit 7
+    command -v useradd >/dev/null 2>&1 || exit 5
+    useradd --create-home --shell /bin/bash -- "$u" || exit 4 ;;
+  bloquear)
+    getent passwd "$u" >/dev/null 2>&1 || exit 3
+    usermod --lock --expiredate 1 -- "$u" || exit 4 ;;
+  desbloquear)
+    getent passwd "$u" >/dev/null 2>&1 || exit 3
+    usermod --unlock --expiredate "" -- "$u" || exit 4 ;;
+  *) exit 2 ;;
+esac
+echo hecho
+'''
+
+
+def linea_root_autorizar(datos: bytes) -> bytes:
+    """El stdin de `root_autorizar … anadir`: JSON {"clave": "tipo blob", "comentario": "boveda:NOMBRE", "from",
+    "command", "restrict"} -> la línea de authorized_keys, armada aquí con lo validado."""
+    try:
+        d = json.loads((datos or b"").decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise Parada(RECHAZO, "root_autorizar: el contenido no es JSON")
+    if not isinstance(d, dict) or set(d) - {"clave", "comentario", "from", "command", "restrict"}:
+        raise Parada(RECHAZO, "root_autorizar: campos no válidos")
+    clave = " ".join(str(d.get("clave") or "").split()[:2])
+    if not linea_autorizable(clave.encode()):
+        raise Parada(RECHAZO, "root_autorizar: eso no es una clave pública «tipo blob»")
+    opciones = ["restrict"] if d.get("restrict") is True else []
+    if d.get("from"):
+        if not isinstance(d["from"], str) or not OPCION_FROM.fullmatch(d["from"]):
+            raise Parada(RECHAZO, "root_autorizar: from no válido (IP o redes separadas por comas)")
+        opciones.append(f'from="{d["from"]}"')
+    if d.get("command"):
+        if not isinstance(d["command"], str) or not OPCION_COMMAND.fullmatch(d["command"]) \
+                or PROGRAMA_REAL in d["command"]:
+            raise Parada(RECHAZO, "root_autorizar: command no válido (sin comillas ni saltos, y no el receptor)")
+        opciones.append(f'command="{d["command"]}"')
+    comentario = d.get("comentario") or ""
+    if comentario and (not isinstance(comentario, str) or not COMENTARIO_ROOT.fullmatch(comentario)):
+        raise Parada(RECHAZO, "root_autorizar: el comentario es «boveda:NOMBRE»")
+    return " ".join(([",".join(opciones)] if opciones else []) + [clave] + ([comentario] if comentario else [])).encode()
+
+
+MOTIVOS_ROOT = {2: (RECHAZO, "argumentos no válidos"), 3: (NO_EXISTE, "no existe"),
+                5: (FALLO, "falta una herramienta en la máquina (ssh-keygen, runuser, systemctl o useradd)"),
+                7: (CAMBIO, "ya existe: no se pisa"),
+                8: (RECHAZO, "es la clave con la que entra la bóveda: esa se cambia con la rotación de la clave de "
+                             "entrada"),
+                9: (RECHAZO, "ni el root de la bóveda toca eso (los límites, el receptor, authorized_keys o un enlace)")}
+
+
+def ejecutar_root(cfg, limites, op, args, entrada):
+    """Las operaciones del catálogo de root, con el nivel y la firma ya comprobados en `ejecutar`."""
+    tipo = None if args[0] in ("nodo", OBJETIVO_LOCAL) else tipo_de_guest(limites, args[0])
+    traduce = None
+    if op in ("root_fichero_leer", "root_fichero_escribir"):
+        if ruta_protegida(args[1]):
+            raise Parada(RECHAZO, f"{args[1]}: {MOTIVOS_ROOT[9][1]}")
+        if op == "root_fichero_leer":
+            guion, gargs, ent, traduce = GUION_ROOT_GUARDA + GUION_LEER, [args[1]], None, "leer"
+        else:
+            if not entrada:
+                raise Parada(RECHAZO, "contenido vacío")
+            if hashlib.sha256(entrada).hexdigest() != args[-1]:
+                raise Parada(RECHAZO, "el contenido no es el anunciado (cortado o alterado)")
+            guion, gargs, ent, traduce = GUION_ROOT_GUARDA + GUION_ESCRIBIR, args[1:7], entrada, "escribir"
+    elif op == "root_clave_generar":
+        guion, gargs, ent = GUION_ROOT_CLAVE_GENERAR, [args[1], args[2]], None
+    elif op == "root_clave_borrar":
+        guion, gargs, ent = GUION_ROOT_CLAVE_BORRAR, [args[1], args[2]], None
+    elif op == "root_autorizar":
+        if args[2] == "anadir":
+            ent = linea_root_autorizar(entrada)
+        else:
+            ent = " ".join((entrada or b"").decode("ascii", "replace").split()[:2]).encode()
+            if not linea_autorizable(ent):
+                raise Parada(RECHAZO, "root_autorizar quitar: la clave va como «tipo blob»")
+        guion, gargs = GUION_ROOT_AUTORIZAR, [args[1], args[2]]
+    elif op == "root_servicio":
+        if args[2] == "parar" and args[1].removesuffix(".service") in NO_SE_PARAN:
+            raise Parada(RECHAZO, f"{args[1]} no se para desde la bóveda: te quedarías sin entrar")
+        guion, gargs, ent = GUION_ROOT_SERVICIO, [args[1], args[2]], None
+    elif op == "root_usuario":
+        if args[1] == "root":
+            raise Parada(RECHAZO, "root no se crea ni se bloquea desde la bóveda")
+        guion, gargs, ent = GUION_ROOT_USUARIO, [args[1], args[2]], None
+    else:
+        raise Parada(RECHAZO, "operación desconocida")
+    rc, salida = _correr(cfg, args[0], guion, gargs, ent, TOPE_SALIDA_TEXTO, tipo=tipo)
+    if rc == 9 or (rc == 2 and traduce):
+        raise Parada(*MOTIVOS_ROOT[9 if rc == 9 else 2])
+    if traduce:
+        return traducir(traduce, rc, salida, ent)
+    if rc != 0:
+        codigo, texto = MOTIVOS_ROOT.get(rc, (FALLO, f"falló (código {rc})"))
+        raise Parada(codigo, f"{op}: {texto}")
+    if op == "root_clave_generar" and not linea_autorizable(salida.strip()):
+        raise Parada(FALLO, "la clave se generó pero su parte pública no tiene la forma esperada")
+    return salida
+
+
 def es_maquina(l) -> bool:
     """¿Son los límites de una máquina (0.7.1) y no los de un nodo de Proxmox?"""
     return isinstance(l, dict) and l.get("modo") == MODO_MAQUINA
@@ -2461,6 +2713,8 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO, firmada=None):
     exigir_nivel(limites, cfg, op, args[0])           # 0.9.1
     if necesita_firma(op, args, limites) and firmada is None:
         raise Parada(FIRMA, f"{op} necesita la firma de tu passkey en esta máquina (orden firmada desde la web)")
+    if op in OPERACIONES_DE_ROOT:
+        return ejecutar_root(cfg, limites, op, args, entrada)
     if op in OPERACIONES_DE_LECTURA_LIBRE:
         return lectura_libre(op, args, cfg, entrada, limites)
     permisos(cfg, op, args)

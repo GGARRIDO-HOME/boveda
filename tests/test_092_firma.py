@@ -334,6 +334,9 @@ def test_la_pagina_da_la_orden_de_consola(con_url, estado, llave):
     r = con_url.post("/configuracion/firma/quitar", {"id": llave.id})
     assert r.status_code == 200 and "--quitar-passkey " + llave.id in r.get_data(as_text=True)
     assert PF.cargar(estado) == []
+    # Una guardada que no vale (otro algoritmo, un punto que no es de la curva) no se carga ni se ofrece.
+    PF._guardar(estado, [{**llave.pk, "alg": -8}, {**llave.pk, "id": b64u(b"otra" * 4), "y": llave.pk["x"]}])
+    assert PF.cargar(estado) == []
 
 
 def test_registrar_una_passkey_de_firma(con_url, estado, monkeypatch, llave):

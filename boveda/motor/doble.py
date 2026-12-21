@@ -90,6 +90,8 @@ class MotorDoble(Motor):
         self.respuesta_nocturna = None
         self.respuesta_quien_entra = {"lugares": {}}        # 0.9.1
         self.firmados = []                                   # 0.9.2: lo que llegó con «--firmado»
+        self.root_enviados = []                              # 0.9.3: las órdenes de root que se mandaron
+        self.respuesta_root = None                           # None: «hecho» (o una pública, al generar)
 
     # ── utilidades ───────────────────────────────────────────────────────────
     def _anotar(self, metodo, *args):
@@ -629,6 +631,37 @@ class MotorDoble(Motor):
         if f:
             return f
         return Resultado(0, json.dumps(self.respuesta_quien_entra))
+
+    def root(self, accion, pedido):
+        """0.9.3: como motor/root.py, sin red. El sitio: un nodo es él mismo; un número, un CT de «nodo5»; otro nombre,
+        un destino (`local`). `preparar` arma un lote de verdad."""
+        self._exigir_anclado()
+        if accion not in ("preparar", "enviar"):
+            raise ErrorMotor("orden de root no válida")
+        if accion == "enviar":
+            self._exigir_escritor()
+        p = json.loads(pedido)
+        self._anotar("root", accion, p["op"])
+        f = self._fallo("root")
+        if f:
+            return f
+        import base64 as _b64
+        from ..conectores import operaciones as _op
+        s = p["sitio"]
+        nodo, objetivo = ((s["nombre"], "nodo") if s["clase"] == "nodo" else ("nodo5", s["nombre"])
+                          if s["nombre"].isdigit() else (s["nombre"], "local"))
+        if accion == "preparar":
+            lote = _op.armar_lote([(nodo, p["op"], [objetivo, *p["args"]], _b64.b64decode(p["contenido"]))],
+                                  int(__import__("time").time()))
+            return Resultado(0, json.dumps({"lote": _b64.b64encode(lote).decode(), "nodo": nodo, "objetivo": objetivo}))
+        self.root_enviados.append(p)
+        if self.respuesta_root is not None:
+            return Resultado(0 if self.respuesta_root.get("ok") else 1, json.dumps(self.respuesta_root))
+        salida = "hecho\n"
+        if p["op"] == "root_clave_generar":
+            salida = "ssh-ed25519 " + _b64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
+                                                     + bytes(range(32))).decode() + "\n"
+        return Resultado(0, json.dumps({"ok": True, "salida": salida}))
 
     def clave_entrada(self, accion, firmado=None):
         self._exigir_anclado()

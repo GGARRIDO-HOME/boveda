@@ -84,6 +84,7 @@ M_NODOS = "boveda.motor.nodos"
 M_CLAVE_ENTRADA = "boveda.motor.clave_entrada"
 M_AVISOS = "boveda.motor.avisos"          # 0.9.0: manda un aviso (la web no abre conexiones)
 M_NOCTURNA = "boveda.motor.nocturna"      # 0.9.0 (A10): la comprobación nocturna, de solo lectura
+M_ROOT = "boveda.motor.root"                # 0.9.3: el catálogo de root, firmado
 M_QUIEN_ENTRA = "boveda.motor.quien_entra"  # 0.9.1: las claves SSH de cada máquina, de solo lectura
 FIRMAR_SI_CAMBIA = "si-cambia"          # el mismo valor que conectores/elegir.MODO_SI_CAMBIA (lo comprueba un test)
 M_ROTAR_BD = "boveda.motor.rotacion.rotar_clave_bd"
@@ -958,6 +959,15 @@ class MotorPaquete(Motor):
     def quien_entra(self) -> Resultado:
         """0.9.1: las claves SSH (privadas por su huella, authorized_keys) de cada máquina (motor/quien_entra.py)."""
         return self._correr(self._mod(M_QUIEN_ENTRA), tiempo=900)
+
+    def root(self, accion: str, pedido: bytes) -> Resultado:
+        """0.9.3: una orden del catálogo de root (motor/root.py). `preparar` arma el lote; `enviar` (con la firma) la
+        manda: eso va con el cerrojo de escritura, como cualquier cambio desde la web."""
+        if accion not in ("preparar", "enviar") or not isinstance(pedido, bytes) or len(pedido) > 2 << 20:
+            raise ErrorMotor("orden de root no válida")
+        if accion == "enviar":
+            self._exigir_escritor()
+        return self._correr(self._mod(M_ROOT, accion), entrada=pedido, tiempo=300)
 
     def clave_entrada(self, accion: str, firmado: bytes | None = None) -> Resultado:
         """0.7.3: la rotación de la clave de entrada (motor/clave_entrada.py). El hijo toma el cerrojo por su cuenta.

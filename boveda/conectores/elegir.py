@@ -87,9 +87,13 @@ MODO_SI_CAMBIA = "si-cambia"
 ENVIADAS = "nodos-config-enviada.json"
 
 
-def huella_registro(d: _datos.Datos, nodo: str, maquina: bool = False) -> str:
-    """La huella de la configuración de `nodo` que sale del registro de ahora, sin serie (la serie cambia siempre)."""
-    return hashlib.sha256(op.serializar(op.configuracion_nodo(d, nodo, maquina=maquina)).encode("utf-8")).hexdigest()
+def huella_registro(d: _datos.Datos, nodo: str, maquina: bool = False, niveles: dict | None = None) -> str:
+    """La huella de la configuración de `nodo` que sale del registro de ahora, sin serie (la serie cambia siempre).
+    0.9.3: con las renuncias de nivel, si las hay (una renuncia nueva es una configuración nueva)."""
+    cfg = op.configuracion_nodo(d, nodo, maquina=maquina)
+    if niveles:
+        cfg = {**cfg, "niveles": dict(niveles)}
+    return hashlib.sha256(op.serializar(cfg).encode("utf-8")).hexdigest()
 
 
 def enviadas(estado: pathlib.Path) -> dict:
@@ -171,8 +175,11 @@ class OrdenFirmada(op.Orden):
         d = _datos.datos()
         d = dataclasses.replace(d, topologia=self.topologia)
         maquina = nodo in self.maquinas
+        from .. import niveles as _niveles
+        renuncias = _niveles.renuncias(self.ruta_estado).get(nodo) or None
         try:
-            huella_reg = huella_registro(d, nodo, maquina) if maquina else huella_registro(d, nodo)
+            extra = (renuncias,) if renuncias else ()
+            huella_reg = huella_registro(d, nodo, maquina, *extra) if maquina or extra else huella_registro(d, nodo)
         except (op.ErrorOrden, _datos.ErrorDatos, _registro.ErrorRegistro) as e:
             raise op.ConfiguracionNoValida(f"no pude preparar la configuración de {nodo}: {e}") from None
         if modo == MODO_SI_CAMBIA and enviadas(self.ruta_estado).get(nodo) == huella_reg:
@@ -185,7 +192,8 @@ class OrdenFirmada(op.Orden):
             raise op.ConfiguracionNoValida("la identidad del motor no es válida: no se firma") from None
         try:
             serie = NCfg.serie_siguiente(self.ruta_estado, nodo)
-            contenido = NCfg.generar(d, nodo, serie, maquina=True) if maquina else NCfg.generar(d, nodo, serie)
+            kw = {"niveles": renuncias} if renuncias else {}
+            contenido = NCfg.generar(d, nodo, serie, maquina=True, **kw) if maquina else NCfg.generar(d, nodo, serie, **kw)
             confirmacion = NCfg.firmar_y_enviar(self.ruta_estado, nodo, contenido, identidad, self.conexiones[nodo])
         except (NCfg.ErrorNodos, op.ErrorOrden, _datos.ErrorDatos, _registro.ErrorRegistro) as e:
             raise op.ConfiguracionNoValida(f"no pude mandar la configuración firmada a {nodo}: {e}") from None

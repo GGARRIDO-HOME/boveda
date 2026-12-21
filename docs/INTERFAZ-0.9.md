@@ -484,6 +484,16 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
   `static/firma.js`): alta y baja de passkeys de firma y la orden de consola de cada una.
 - `/firmar`: la página que firma un lote pendiente de la sesión; la clave de entrada la usa cuando un sitio pide firma.
 
+## Hecho en la 0.9.3
+
+- «Root (firmado)» en la ficha de una máquina y en la de un nodo con nivel `root` (`boveda/root_web.py`,
+  `templates/_root.html`, `boveda.motor.root`): el formulario arma la orden, `/firmar` la firma y
+  `/root/resultado` enseña una vez lo que contestó la máquina. Sin canal de aviso comprobado, el formulario sale
+  apagado.
+- «Claves generadas en sus máquinas» en Claves SSH (`boveda/claves_fuera.py`) y «generada por la bóveda en…» en el
+  cruce de quién entra dónde.
+- «Renunciar: quedarse en…» y «Volver al nivel de la consola» en «Cambiar el nivel» (`niveles.renuncias`).
+
 ## Siguiente paso
 
-La 0.9.3: el catálogo de root dentro de `firmada` (docs/DISENO-0.9.md §3).
+La 0.9.4: la guía para partir una clave que entra en todo en claves por uso, con el catálogo.
