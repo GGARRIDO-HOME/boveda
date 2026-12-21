@@ -8,6 +8,29 @@ document.addEventListener("submit", function (ev) {
   var texto = f && f.getAttribute && f.getAttribute("data-confirmar");
   if (!texto) { return; }
   if (f.getAttribute("data-confirmado") === "1") { f.removeAttribute("data-confirmado"); return; }
+  // 0.8.14: dentro de una hoja no se abre otro diálogo encima (nunca una hoja dentro de otra): el botón pide una
+  // segunda pulsación y dice qué va a pasar. A los 8 s vuelve a su texto.
+  if (f.closest && f.closest("dialog.hoja")) {
+    var b = ev.submitter || f.querySelector("button[type=submit], button:not([type])");
+    if (b && b.getAttribute("data-armado") === "1") { b.removeAttribute("data-armado"); return; }
+    ev.preventDefault();
+    if (!b) { return; }
+    var antes = b.textContent;
+    b.setAttribute("data-armado", "1");
+    b.textContent = "Pulsa otra vez para confirmar";
+    var aviso = f.querySelector(".confirmar-aviso");
+    if (!aviso) {
+      aviso = document.createElement("p");
+      aviso.className = "confirmar-aviso ojo";
+      aviso.setAttribute("role", "alert");
+      f.insertBefore(aviso, f.firstChild);
+    }
+    aviso.textContent = texto;
+    setTimeout(function () {
+      if (b.getAttribute("data-armado") === "1") { b.removeAttribute("data-armado"); b.textContent = antes; aviso.textContent = ""; }
+    }, 8000);
+    return;
+  }
   var d = document.getElementById("confirmar-global");
   if (!d || typeof d.showModal !== "function") {
     if (!window.confirm(texto)) { ev.preventDefault(); }
@@ -85,8 +108,9 @@ document.addEventListener("change", function (ev) {
 
 // 4. 0.4.16: en el móvil, las tablas de 3 o más columnas se leen como tarjetas (estilo.css, table.tarjetas). Cada
 // celda lleva como data-label el texto de su cabecera, sin el «ⓘ». Sin JS, la tabla se desplaza de lado.
-(function () {
-  document.querySelectorAll(".tabla table, table.tabla").forEach(function (t) {
+function bovedaTablas(raiz) {
+  raiz.querySelectorAll(".tabla table, table.tabla").forEach(function (t) {
+    if (t.classList.contains("tarjetas")) { return; }
     var cab = t.querySelector("tr");
     if (!cab) { return; }
     var ths = cab.querySelectorAll("th");
@@ -112,33 +136,34 @@ document.addEventListener("change", function (ev) {
     t.querySelectorAll("td").forEach(function (td) { td.setAttribute("role", "cell"); });
     t.classList.add("tarjetas");
   });
-  // La fila de cabeceras queda oculta en el móvil: sus enlaces («ⓘ» y los que ordenan) no deben recibir el foco
+  bovedaFocoTablas();
+}
+// La fila de cabeceras queda oculta en el móvil: sus enlaces («ⓘ» y los que ordenan) no deben recibir el foco
   // (cada celda ya lleva su nombre; para ordenar, la línea «Ordenar» de la página).
-  var movil = window.matchMedia ? window.matchMedia("(max-width: 40rem)") : null;
-  function foco() {
-    document.querySelectorAll("table.tarjetas th a").forEach(function (a) {
-      if (movil && movil.matches) { a.setAttribute("tabindex", "-1"); } else { a.removeAttribute("tabindex"); }
-    });
-  }
-  foco();
-  if (movil) {
-    if (movil.addEventListener) { movil.addEventListener("change", foco); } else if (movil.addListener) { movil.addListener(foco); }
-  }
-})();
+var bovedaMovil = window.matchMedia ? window.matchMedia("(max-width: 40rem)") : null;
+function bovedaFocoTablas() {
+  document.querySelectorAll("table.tarjetas th a").forEach(function (a) {
+    if (bovedaMovil && bovedaMovil.matches) { a.setAttribute("tabindex", "-1"); } else { a.removeAttribute("tabindex"); }
+  });
+}
+if (bovedaMovil) {
+  if (bovedaMovil.addEventListener) { bovedaMovil.addEventListener("change", bovedaFocoTablas); }
+  else if (bovedaMovil.addListener) { bovedaMovil.addListener(bovedaFocoTablas); }
+}
 
 // 5. 0.4.16: las fechas (<time datetime data-local>) en la hora de quien mira; el servidor las da en la suya.
-(function () {
+function bovedaFechas(raiz) {
   if (typeof Intl === "undefined" || !Intl.DateTimeFormat) { return; }
   var hora = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
   var fecha = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", hour: "2-digit",
                                               minute: "2-digit" });
-  document.querySelectorAll("time[data-local][datetime]").forEach(function (t) {
+  raiz.querySelectorAll("time[data-local][datetime]").forEach(function (t) {
     var d = new Date(t.getAttribute("datetime"));
     if (isNaN(d.getTime())) { return; }
     t.textContent = (t.getAttribute("data-local") === "hora" ? hora : fecha).format(d).replace(/\./g, "");
     t.title = fecha.format(d).replace(/\./g, "");
   });
-})();
+}
 
 // 6. 0.5.1 (I1): la tabla de Secretos se filtra mientras se escribe en «Buscar» (input[data-filtra]). Cada fila
 // lleva en data-buscar su texto de búsqueda, ya sin mayúsculas ni tildes (el servidor, app.texto_de_busqueda); nunca
@@ -192,18 +217,19 @@ document.addEventListener("change", function (ev) {
 // se tapa, se quita. «30 s más» lo alarga (WCAG 2.2.1). Si se copió (con el botón o con Ctrl+C sobre la caja,
 // también con Ctrl+A), se intenta vaciar el portapapeles; si el navegador no deja (otra ventana con el foco), se
 // reintenta una vez al volver. Si el navegador repone la página desde su caché al volver con «Atrás», se quita ya.
-(function () {
-  var caja = document.getElementById("valor-revelado");
+function bovedaRevelado(raiz) {
+  var caja = raiz.querySelector("#valor-revelado");
   if (!caja) { return; }
+  function porId(id) { return raiz.querySelector("#" + id); }
   var segundos = parseInt(caja.getAttribute("data-quitar"), 10) || 30;
   var limite = Date.now() + segundos * 1000;
-  var boton = document.getElementById("copiar-valor");
-  var mas = document.getElementById("mas-tiempo");
-  var zona = document.getElementById("copiar-caja");
-  var estado = document.getElementById("copiar-estado");
-  var final = document.getElementById("portapapeles");
-  var cuenta = document.getElementById("cuenta-atras");
-  var yaNo = document.getElementById("ya-no");
+  var boton = porId("copiar-valor");
+  var mas = porId("mas-tiempo");
+  var zona = porId("copiar-caja");
+  var estado = porId("copiar-estado");
+  var final = porId("portapapeles");
+  var cuenta = porId("cuenta-atras");
+  var yaNo = porId("ya-no");
   var copiado = false;
   var quitado = false;
   var avisado = false;
@@ -293,4 +319,15 @@ document.addEventListener("change", function (ev) {
   reloj = setInterval(mirar, 1000);
   document.addEventListener("visibilitychange", mirar);
   window.addEventListener("pageshow", function (e) { if (e.persisted) { quitar(); } });
-})();
+  // 0.8.14: en una hoja, al cerrarla se quita ya (y se intenta vaciar el portapapeles si se copió).
+  document.addEventListener("boveda:hoja-cerrada", function () { quitar(); }, { once: true });
+}
+
+// 0.8.14: lo que hay que preparar en un trozo de página nuevo. Se llama al cargar y cada vez que una hoja
+// (hoja.js) pinta su contenido.
+window.bovedaIniciar = function (raiz) {
+  bovedaTablas(raiz);
+  bovedaFechas(raiz);
+  bovedaRevelado(raiz);
+};
+window.bovedaIniciar(document);

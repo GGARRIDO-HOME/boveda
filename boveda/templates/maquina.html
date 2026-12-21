@@ -24,7 +24,7 @@
 
 {% if desbloqueada %}
 <div class="caja acciones">
-  {% if m.programas %}<form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea">
+  {% if m.programas %}<form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea" data-hoja>
     <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ m.clave }}">
     <button type="submit">Simular cambios</button>{{ ayuda("maquina.entregar") }}
   </form>{% endif %}

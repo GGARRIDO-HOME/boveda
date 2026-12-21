@@ -563,3 +563,27 @@ a.tarjeta:hover { border-color: var(--acento); box-shadow: 0 4px 16px #2323470c;
 @media (max-width: 1000px) { .cabecera .ico.solo-movil:not([hidden]) { display: inline-flex; } }
 .mapa.mini svg { min-width: 480px; }
 .lateral .marca { flex: none; }
+
+/* 0.8.14: las hojas (static/hoja.js). Un <dialog> con la página dentro; en el móvil, a pantalla completa. */
+dialog.hoja { padding: 0; width: min(46rem, calc(100vw - 2rem)); max-width: none; max-height: 88vh; overflow: hidden; }
+dialog.hoja[open] { display: flex; flex-direction: column; }
+dialog.hoja::backdrop { background: rgb(0 0 0 / .45); }
+.hoja-cab { display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem; border-bottom: 1px solid var(--linea); background: var(--caja); }
+.hoja-cab h2 { margin: 0; font-size: 1.1rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hoja-cab button { margin: 0; flex: none; }
+.hoja-cuerpo { padding: 1rem 1.3rem 1.2rem; overflow: auto; flex: 1; }
+.hoja-cuerpo:focus { outline: none; }
+.hoja-cuerpo > :first-child { margin-top: 0; }
+html.con-hoja { overflow: hidden; }
+.confirmar-aviso:empty { display: none; }
+@media (max-width: 40rem) {
+  dialog.hoja { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; inset: 0; }
+  .hoja-cuerpo { padding: 1rem; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+}
+/* 0.8.14: en un móvil estrecho la cabecera no cabía (el bloque de la sesión se salía): sin la etiqueta «abierta»,
+   que ya dice el botón «Bloquear». */
+@media (max-width: 26rem) {
+  .cabecera .sesion .etiqueta { display: none; }
+  .cabecera .buscador kbd { display: none; }
+  .cabecera .texto-cab { display: none; }
+}

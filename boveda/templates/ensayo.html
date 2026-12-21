@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set hoja = true %}
 {% block titulo %}Simulación en CT {{ ct }}{% endblock %}
 {% block contenido %}
 <h1>Simulación de cambios en {{ ('el CT ' ~ ct) if (ct|string).isdigit() else ct }}{{ ayuda("ensayo.que_es") }}</h1>
@@ -28,7 +29,8 @@
 </div>
 {% endfor %}
 {% if pendiente %}
-<form method="post" action="{{ url_for('entregar_aplicar') }}" data-confirmar="¿Entregar en el CT {{ ct }}? Se reescribe el fichero y se recrea el servicio.">
+{# 0.8.14 (A1): sin «¿Seguro?»: la simulación de arriba ya es la confirmación. #}
+<form method="post" action="{{ url_for('entregar_aplicar') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
   <button type="submit">Aplicar cambios</button>{{ ayuda("glosario.entregar") }}
 </form>

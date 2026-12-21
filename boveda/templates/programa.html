@@ -10,7 +10,7 @@
 
 {% if desbloqueada %}
 <section id="entregar" class="caja">
-<form method="post" action="{{ url_for('entregar_ensayo') }}" class="acciones">
+<form method="post" action="{{ url_for('entregar_ensayo') }}" class="acciones" data-hoja>
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ d.ct }}">
   <button type="submit">Simular cambios en {{ donde }}</button>{{ ayuda("programa.ensayar_entrega") }}
 </form>
@@ -69,7 +69,7 @@
 <section id="datos">
 <h2>Datos del servicio</h2>
 {% if desbloqueada %}
-<form method="post" action="{{ url_for('programa_datos_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+<form method="post" action="{{ url_for('programa_datos_ensayo', svc=svc) }}" data-hoja class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="ruta">Fichero .env en el CT{{ ayuda("programa.fichero") }}</label><input id="ruta" type="text" name="ruta" value="{{ d.env }}" required>
   <label for="unidad">Nombre del servicio, si no se llama como el programa{{ ayuda("programa.unidad") }}</label>
@@ -92,14 +92,14 @@
 <tr><th scope="col">Variable</th><th scope="col">Valor</th>{% if desbloqueada %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}</tr>
 {% for v in valores %}<tr><td><code>{{ v.var }}</code></td><td><code>{{ v.valor }}</code></td>
   {% if desbloqueada and comprobable %}<td>
-    <form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" class="enlinea">
+    <form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" data-hoja class="enlinea">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="quitar"><input type="hidden" name="var" value="{{ v.var }}">
       <button type="submit" class="secundario">Quitar</button>
     </form></td>{% elif desbloqueada %}<td></td>{% endif %}</tr>
 {% else %}<tr><td colspan="3" class="suave">No hay valores de configuración.</td></tr>{% endfor %}
 </table></div>
 {% if desbloqueada and comprobable and tiene_plantilla %}
-<form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+<form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" data-hoja class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="fijar">
   <label for="vvar">Variable (nueva o de configuración existente)</label><input id="vvar" type="text" name="var" required pattern="[A-Z][A-Z0-9_]*">
   <label for="vval">Valor</label><input id="vval" type="text" name="valor" required maxlength="512" spellcheck="false">
@@ -117,7 +117,7 @@
   <td>{% if o.clave %}<code>{{ o.clave }}</code>{% elif o.seccion %}<span class="suave">sección {{ o.seccion }}</span>{% else %}<span class="suave">fichero entero</span>{% endif %}</td>
   {% if desbloqueada %}<td>
     <a class="boton secundario" href="{{ url_for('programa_destino_editar', svc=svc, nombre=o.secreto, indice=o.indice) }}">Editar</a>
-    <form method="post" action="{{ url_for('programa_destino_ensayo', svc=svc) }}" class="enlinea">
+    <form method="post" action="{{ url_for('programa_destino_ensayo', svc=svc) }}" data-hoja class="enlinea">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="quitar">
       <input type="hidden" name="secreto" value="{{ o.secreto }}"><input type="hidden" name="indice" value="{{ o.indice }}">
       <button type="submit" class="secundario">Quitar</button>
@@ -130,7 +130,7 @@
 {% if desbloqueada %}
 <section id="peligro">
 <h2>Mover a otra máquina{{ ayuda("programa.mover") }}</h2>
-<form method="post" action="{{ url_for('programa_mover_ensayo', svc=svc) }}" class="caja" autocomplete="off">
+<form method="post" action="{{ url_for('programa_mover_ensayo', svc=svc) }}" data-hoja class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="ct_nuevo">Destino nuevo</label><input id="ct_nuevo" name="ct" required list="maquinas" placeholder="CT (número) o máquina de boveda.yaml" autocomplete="off">
   <datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
@@ -138,7 +138,7 @@
 </form>
 
 <h2>Retirar el servicio{{ ayuda("programa.retirar") }}</h2>
-<form method="post" action="{{ url_for('programa_retirar_ensayo', svc=svc) }}" data-confirmar="¿Simular la retirada de {{ svc }}?">
+<form method="post" action="{{ url_for('programa_retirar_ensayo', svc=svc) }}" data-hoja>
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <button type="submit" class="peligro">Simular la retirada</button>
 </form>

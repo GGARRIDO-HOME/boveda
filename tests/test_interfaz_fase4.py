@@ -277,5 +277,5 @@ def test_el_acceso_rapido_activo_se_pinta_y_el_js_de_revelar_cumple():
     css = (STATIC / "estilo.css").read_text()
     assert ".rapidos a[aria-current] { background" in css and '[aria-current="page"]' not in css.split("0.5.1")[1]
     js = (STATIC / "confirmar.js").read_text().split("// 7. 0.5.1 (I3)")[1]
-    assert "sel.containsNode(caja, true)" in js and 'getElementById("mas-tiempo")' in js and "e.persisted" in js
+    assert "sel.containsNode(caja, true)" in js and 'porId("mas-tiempo")' in js and "e.persisted" in js
     assert 'decir("El valor ya no se enseña.");' in js

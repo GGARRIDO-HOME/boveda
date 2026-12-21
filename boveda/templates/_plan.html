@@ -1,0 +1,35 @@
+{# 0.8.14 (A1 de docs/INTERFAZ-0.9.md): las piezas comunes del plan de un cambio. Lo usan la simulación de una entrega
+   (ensayo.html), el valor nuevo (valor_confirmar.html), la rotación (rotar_confirmar.html) y los cambios de un
+   servicio (programa_confirmar.html), en página o en una hoja. La confirmación «¿Seguro?» solo se pide en lo
+   irreversible (confirmar=…): la simulación ya era la confirmación. #}
+{% set QUE_VEREDICTO = {"IDENTICO": "Sin cambios: la máquina ya tiene exactamente esto.",
+              "EQUIVALENTE": "Sin cambios de valores (solo de orden o formato).",
+              "PARCIAL": "El fichero existe y cambian algunas variables.",
+              "NUEVO": "El fichero aún no existe en la máquina: se creará.",
+              "DIFF": "Cambian variables del fichero.",
+              "ERROR": "No se puede leer o escribir el fichero en la máquina."} %}
+
+{% macro destinos(plan, caption="Dónde se escribirá el valor nuevo") %}
+<div class="tabla"><table><caption class="solo-lector">{{ caption }}</caption>
+<tr><th scope="col">Destino</th><th scope="col">Programa / fichero</th><th scope="col">Variable</th><th scope="col">Formato</th></tr>
+{% for p in plan %}<tr><td>{{ p.ct }}</td><td>{{ p.servicio }}</td><td>{{ p.var }}</td><td><code>{{ p.formato or "env" }}</code></td></tr>
+{% else %}<tr><td colspan="4" class="suave">Sin destinos: solo cambia en el vault.</td></tr>{% endfor %}
+</table></div>
+{% endmacro %}
+
+{# Una línea por bloque simulado: dónde, el veredicto y lo que hay que mirar. #}
+{% macro veredictos(bloques, etiqueta="Simulación en") %}
+{% for b in bloques %}<div class="caja veredicto v-{{ (b.veredicto or '')|lower }}">{{ etiqueta }} {{ ("CT " ~ b.ct) if (b.ct|string).isdigit() else b.ct }} · {{ b.servicio }}: <strong>{{ b.veredicto }}</strong>
+  <span class="suave">· {{ QUE_VEREDICTO.get(b.veredicto, "") }}</span>
+  {% if b.solo_ct %}<span class="ojo"> · solo en el destino: {{ b.solo_ct|join(", ") }}</span>{% endif %}
+  {% if b.error %}<span class="mal"> · {{ b.error }}</span>{% endif %}</div>{% endfor %}
+{% endmacro %}
+
+{# El botón de aplicar con su plan pendiente. confirmar: solo para lo irreversible (en una hoja, doble pulsación). #}
+{% macro aplicar(url, pendiente, texto="Aplicar cambios", peligro=False, confirmar=None, volver=None, volver_texto="Cancelar") %}
+<form method="post" action="{{ url }}" class="acciones"{% if confirmar %} data-confirmar="{{ confirmar }}"{% endif %}>
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  <button type="submit"{% if peligro %} class="peligro"{% endif %}>{{ texto }}</button>
+  {% if volver %}<a class="boton secundario" href="{{ volver }}">{{ volver_texto }}</a>{% endif %}
+</form>
+{% endmacro %}
