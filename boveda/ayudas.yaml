@@ -585,6 +585,18 @@ maquina.buscar:
   que: "Pregunta qué servicios corren (docker compose y systemd) y qué ficheros suelen tener secretos (.env, compose, claves) en las carpetas permitidas. De cada .env trae solo los nombres de sus variables: ningún valor sale de la máquina."
   dudas: "Si falta uno, puede estar fuera de las carpetas permitidas: las del alta del destino, o /opt y /srv en un nodo. En modo libre se mira en /opt, /srv, /home, /root y /var/www."
 
+maquina.root:
+  titulo: "Root (firmado)"
+  que: "Lo que solo hace root, de una lista fija: claves SSH, claves autorizadas de un usuario, ficheros, servicios y usuarios. Cada orden la firma tu passkey y la comprueba la máquina."
+  dudas: "Para cambiar un fichero que ya existe, léelo antes: la página da la huella que se pone en «Huella de lo que hay»."
+  cuidado: "Cada orden sale por tus avisos. Los ficheros de la bóveda y la clave con la que entra no se tocan."
+
+claves.por_uso:
+  titulo: "Una clave por uso"
+  que: "Una clave que entra en muchas máquinas las abre todas a quien la tenga. Mejor una por uso, generada en la máquina que la usa y autorizada solo donde hace falta."
+  dudas: "Con Root (firmado): genera la nueva donde se usa, autorízala donde entra (con «desde» y «restrict»), cambia lo que usaba la vieja y quita la vieja. Guía: docs/CLAVES-POR-USO.md."
+  cuidado: "Quita la vieja solo cuando nada dependa de ella."
+
 maquina.adoptar_fichero:
   titulo: "Llevar un fichero que ya existe"
   que: "Crea un servicio cuyo fichero es ese. No añadas variables: después, «Simular cambios» enseña las que ya hay en la máquina e «Importar secretos detectados» las mete en la bóveda sin cambiar su valor."

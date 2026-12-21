@@ -1,7 +1,7 @@
 {# 0.9.3: «Root (firmado)». Cada orden la firma tu passkey y la comprueba la máquina; sin canal de aviso, no se ofrece. #}
 {% macro seccion(clase, nombre, sin_canal) %}
 <section class="caja" id="root-firmado">
-  <h2>Root (firmado)</h2>
+  <h2>Root (firmado){{ ayuda("maquina.root") }}</h2>
   <p class="suave">Lo que solo hace root, de una lista fija. Cada orden la firma tu passkey y la comprueba la máquina; cada una se avisa por tus canales. No toca los límites, el receptor ni la línea con la que entra la bóveda.</p>
   {% if sin_canal %}<div class="aviso ojo" id="root-sin-canal">Sin un canal de aviso comprobado no se usa root. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
   <form method="post" action="{{ url_for('root_web.preparar', clase=clase, nombre=nombre) }}" id="root-orden">

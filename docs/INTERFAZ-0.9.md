@@ -494,6 +494,11 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
   cruce de quién entra dónde.
 - «Renunciar: quedarse en…» y «Volver al nivel de la consola» en «Cambiar el nivel» (`niveles.renuncias`).
 
+## Hecho en la 0.9.4
+
+- La ayuda «Una clave por uso» en el aviso «Entra en N máquinas» y en «Claves generadas en sus máquinas», que lleva
+  a `docs/CLAVES-POR-USO.md`; la de «Root (firmado)».
+
 ## Siguiente paso
 
-La 0.9.4: la guía para partir una clave que entra en todo en claves por uso, con el catálogo.
+La 0.9 está completa. Lo que falta es probarla en una instalación de verdad, pantalla por pantalla.

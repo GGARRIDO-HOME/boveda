@@ -148,7 +148,7 @@ sin la passkey (§2). Lo que sí queda siempre es el registro de cada máquina, 
 | 0.9.1 | Niveles en los límites (`lectura`, `secretos`, `root`) y `claves_listar`: en «Claves SSH», quién entra dónde, cruzando huellas. **Hecha.** Renunciar a un nivel desde la web (la configuración firmada ya puede bajarlo) llega con el catálogo de la 0.9.3, que es cuando `root` empieza a servir |
 | 0.9.2 | Passkeys registradas en la máquina y orden firmada por la passkey, comprobada por el receptor. Con passkeys registradas, cambiar la clave de entrada de un nodo también la pide. **Hecha.** Las passkeys de firma son aparte de las de entrar (valen en cualquier modo de acceso); un lote lleva varias órdenes para que una rotación sea un solo toque |
 | 0.9.3 | El catálogo de root: claves, `authorized_keys` de cualquier usuario, ficheros, servicios, usuarios. «Clave de fuera». **Hecha.** Las operaciones se llaman `root_*` en el receptor. La clave de fuera se guarda en el estado (`claves-fuera.json`, solo la pública), no como secreto del vault: no es secreta y así generar una no pide publicar. Renunciar a un nivel desde la web, también aquí |
-| 0.9.4 | Guía para partir una clave que entra en todo (como `control111_key`) en claves por uso, con el catálogo |
+| 0.9.4 | Guía para partir una clave que entra en todo (como `control111_key`) en claves por uso, con el catálogo. **Hecha**: `docs/CLAVES-POR-USO.md` y la ayuda del aviso «Entra en N máquinas» |
 
 Cada fase con sus pruebas y sus mutantes. Las del receptor, contra un `sshd` de verdad en la CI, como en la 0.7. La 0.9.1
 y la 0.9.2 cambian el receptor: hay que volver a pegar la línea de instalación en cada nodo y máquina.

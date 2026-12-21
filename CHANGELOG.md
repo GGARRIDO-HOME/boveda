@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.9.4
+Seguridad: no
+
+No cambia el receptor: no hace falta volver a pegar nada en los nodos.
+
+- **Una clave por uso** (docs/CLAVES-POR-USO.md): la guía para partir una clave que entra en todas las máquinas en
+  claves por uso con el catálogo de root: ver dónde entra (Quién entra dónde), generar una nueva en la máquina que la
+  usa, autorizarla solo donde hace falta (con `from=`, `restrict` y, si se puede, `command=`), cambiar lo que usaba
+  la vieja y quitarla de cada sitio. El aviso «Entra en N máquinas» de Claves SSH lleva a su ayuda.
+- Ayuda «ⓘ» en «Root (firmado)».
+
 ## 0.9.3
 Seguridad: sí
 
