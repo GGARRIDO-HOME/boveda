@@ -2,8 +2,10 @@
 {% block titulo %}Publicar{% endblock %}
 {% block contenido %}
 <h1>Publicar{{ ayuda("guardar.que_es") }}</h1>
-<p class="suave">Nada se publica solo: lo que cambias en la bóveda queda aquí hasta que pulses «Publicar», que lo guarda en
-el historial y lo sube a la copia remota en un paso.</p>
+{% if publicar_solo %}<p class="suave">Cada cambio que aplicas se guarda en el historial y se sube a la copia remota solo. Lo que
+queda aquí es lo que no se pudo publicar (falló la subida, o había una operación a medias): «Publicar» lo vuelve a intentar.</p>
+{% else %}<p class="suave">Nada se publica solo: lo que cambias en la bóveda queda aquí hasta que pulses «Publicar», que lo guarda en
+el historial y lo sube a la copia remota en un paso.</p>{% endif %}
 <h2>Cambios sin publicar</h2>
 {% if cambios.ficheros %}
 <div class="caja"><strong>Ficheros:</strong><ul>{% for f in cambios.ficheros %}<li><code>{{ f }}</code></li>{% endfor %}</ul>

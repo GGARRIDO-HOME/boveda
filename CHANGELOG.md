@@ -1,5 +1,35 @@
 # Cambios
 
+## 0.8.14
+Seguridad: no
+
+La interfaz de la 0.9 (docs/INTERFAZ-0.9.md), sin los avisos, que llegan con la 0.9.0.
+
+- **Menos pantallas.** El Resumen junta las cifras y todo lo pendiente (Operaciones y Diagnóstico ya no son páginas
+  aparte). Infraestructura junta Nodos y Destinos, en lista o en mapa. Servicios, Secretos y Claves SSH llevan las
+  mismas pestañas de estado. Configuración queda en cuatro filas.
+- **Hojas.** Cambiar valor, Ver el valor, Rotar, Retirar, las simulaciones y sus resultados se abren encima de la
+  página, sin salir de ella. Sin JS siguen siendo páginas.
+- **Ficheros enteros por máquina.** Con el formato nuevo (`"111": {ruta: …}`), cada fichero sale en la ficha de su
+  máquina. Los del formato de antes siguen en `/entornos`.
+- **Tras entregar, se vuelve a simular** la máquina y dice si quedó idéntica o qué diferencia queda.
+- **Publicar sola.** Cada cambio aplicado se guarda con un mensaje que escribe la bóveda (solo nombres, nunca un
+  valor) y se sube si hay copia remota. «Publicar» solo sale si eso falla. `BOVEDA_PUBLICAR_SOLO=0` vuelve a lo de
+  antes.
+- **«Poner al día»** en un solo trabajo: aceptar (con la frase una vez), regenerar las huellas, comprobar la
+  coherencia, simular todas, comprobar los destinos y actualizar los nodos. Se para en el primer paso que falla.
+- **Rotar busca las copias al abrirse**, si no hay una búsqueda vigente.
+- **Retirar un secreto con destinos** en un solo plan: quita la variable de cada plantilla, entrega, y solo si todo
+  salió bien lo quita del vault y del mapa.
+- **Nodos.** La lista de CT y VM se actualiza sola si tiene más de un día, y «Enviar la configuración a todos los
+  nodos» va de una vez.
+- **Un solo «Importar» por máquina**, con lo que vio Explorar (guardado con su fecha) y las variables que solo están
+  en la máquina.
+- **«Quitar los duplicados»** de los valores sin secreto en el mapa: los que valen lo mismo que uno del mapa, de una vez.
+- **Desbloquear sin perder el sitio.** Una acción que pide la sesión abierta enseña el desbloqueo y vuelve a la página
+  desde la que se pidió.
+- **«Nueva clave»** de Claves SSH llega con el tipo SSH elegido.
+
 ## 0.8.13
 Seguridad: no
 

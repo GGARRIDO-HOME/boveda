@@ -157,8 +157,13 @@ def test_personal_de_cero_al_primer_secreto(tmp_path):
     r = c.post("/secretos/nuevo", {"nombre": "primer_token", "seccion": "services", "modo": "interna",
                                    "origen": "generado", "longitud": "32", "alfabeto": "alnum"}, "/secretos/nuevo")
     assert r.status_code == 200, re.sub(r"<[^>]+>|\s+", " ", r.get_data(as_text=True))[:900]
-    r = c.post("/guardar/commit", {"mensaje": "primer secreto"}, "/guardar")
-    assert r.status_code == 200 and "Falló" not in r.get_data(as_text=True), r.get_data(as_text=True)[:600]
+    # 0.8.14 (A3): el alta ya queda guardada sola, con un mensaje de nombres, sin pulsar «Publicar».
+    import subprocess
+    ultimo = subprocess.run(["git", "-C", str(cfg.datos), "log", "-1", "--format=%s"], capture_output=True,
+                            text=True).stdout.strip()
+    assert ultimo == "bóveda: alta primer_token", ultimo
+    assert not subprocess.run(["git", "-C", str(cfg.datos), "status", "--porcelain", "mapa"], capture_output=True,
+                              text=True).stdout.strip()
     assert "primer_token" in c.get("/secretos").get_data(as_text=True)
 
 

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% set hoja = true %}
 {% block titulo %}Desbloquear{% endblock %}
 {% block contenido %}
 <h1>Desbloquear</h1>
+{% if motivo %}<div class="aviso" role="status">{{ motivo }} Después de desbloquear vuelves a donde estabas.</div>{% endif %}
 {% if fallo %}<div class="aviso" role="alert">Frase incorrecta.</div>{% endif %}
 {% if nueva %}<div class="aviso" role="status">Hay una versión nueva, <strong>{{ nueva.nueva }}</strong> (tienes {{ nueva.actual }}).
   Después de desbloquear, actualízala en <a href="{{ url_for('versiones_web.pagina') }}">Versiones</a>.</div>{% endif %}

@@ -62,7 +62,7 @@ MUTANTES = [
      "tests/test_mapa_texto.py::test_anadir_destino_conserva_comentarios "
      "tests/test_web_flujos.py::test_asignar_existente_edita_plantilla_y_mapa_conservando_comentarios"),
     ("El valor vuelve en el HTML", "boveda/app.py",
-     'texto="Guardado en el vault y en el mapa. Falta «Publicar» (el botón de arriba).",',
+     'texto="Guardado en el vault y en el mapa. " + falta_publicar(),',
      'texto="Guardado: " + request.form.get("valor", ""),',
      "tests/test_web_seguridad.py::test_ningun_valor_en_html_log_diario_ni_auditoria"),
     ("El valor va al log", "boveda/app.py",
@@ -89,7 +89,9 @@ MUTANTES = [
      "creada=ahora())\n    if False:",
      "tests/test_web_seguridad.py::test_aplicar_sin_ensayo_409"),
     ("Empieza con una operación abierta en el diario", "boveda/app.py",
-     "                if any(o.get(\"tipo\") != TIPO_ENTREGA for o in ext(\"diario\").abiertas().values()):", "                if False:",
+     "                if any(o.get(\"tipo\") != TIPO_ENTREGA for o in ext(\"diario\").abiertas().values()):\n"
+     "                    return error(\"Hay una operación a medias en el diario. Resuélvela",
+     "                if False:\n                    return error(\"Hay una operación a medias en el diario. Resuélvela",
      "tests/test_web_seguridad.py::test_operacion_abierta_409"),
     ("El driver no toma el flock del cerrojo", "boveda/motor/paquete.py",
      "            try:\n                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            except BlockingIOError:\n"
@@ -122,9 +124,9 @@ MUTANTES = [
     ('Python usa el __pycache__ del checkout', 'boveda/motor/paquete.py', '        env["PYTHONPYCACHEPREFIX"] = str(self.cfg.estado / "pycache")', '        pass', 'tests/test_driver.py::test_entorno_sin_pycache_en_el_hijo_y_git_desarmado'),
     ('Ancla ciega a skip-worktree', 'boveda/motor/paquete.py', '            if l[:1] == "S" or l[:1].islower():', '            if False:', 'tests/test_driver.py::test_ancla_estricta_ignorados_skip_worktree_y_pycache'),
     ('La demo copia lo no versionado', 'boveda/demo.py', '["git", "-C", str(motor), "ls-files", "-z", "--", "ops", "services/*/.env.template"]', '["git", "-C", str(motor), "ls-files", "-z", "--cached", "--others", "--", "ops", "services"]', 'tests/test_servidor.py::test_demo_no_copia_lo_que_no_esta_versionado'),
-    ('Aceptar el motor sin atarlo al HEAD revisado', 'boveda/app.py', '# revisión y el clic no se cuela (CambiadoPorOtro -> 409).\n        nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))', '# revisión y el clic no se cuela (CambiadoPorOtro -> 409).\n        nuevo = motor().aceptar_motor(motor().estado_motor().head, motor().estado_motor().datos_head)', 'tests/test_web_seguridad.py::test_salud_ensena_el_diff_y_aceptar_mueve_el_ancla'),
+    ('Aceptar el motor sin atarlo al HEAD revisado', 'boveda/app.py', '# revisión y el clic no se cuela (CambiadoPorOtro -> 409).\n        nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))', '# revisión y el clic no se cuela (CambiadoPorOtro -> 409).\n        nuevo = motor().aceptar_motor(motor().estado_motor().head, motor().estado_motor().datos_head)', 'tests/test_web_seguridad.py::test_aceptar_ensena_el_diff_y_mueve_el_ancla'),
     ('Aplicar aunque el estado cambió desde el ensayo', 'boveda/app.py', '    if motor().huella_estado() != p.datos.get("estado"):', '    if False:', 'tests/test_web_flujos.py::test_entregar_se_para_si_el_estado_cambio_desde_el_ensayo'),
-    ('Redirección abierta tras desbloquear', 'boveda/app.py', 're.fullmatch(r"/(?!/)[a-z0-9/_-]*", siguiente or "")', 're.match(r"^/[a-z0-9/_-]*$", siguiente or "")', 'tests/test_web_flujos.py::test_desbloquear_no_redirige_fuera'),
+    ('Redirección abierta tras desbloquear', 'boveda/app.py', 'SIGUIENTE_BUENO = re.compile(r"/(?!/)[a-z0-9/_-]*', 'SIGUIENTE_BUENO = re.compile(r"/[a-z0-9/_-]*', 'tests/test_web_flujos.py::test_desbloquear_no_redirige_fuera'),
     ('Unidad que empieza por guion', 'boveda/seguridad.py', 'UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_][A-Za-z0-9@_.-]*$")', 'UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_.-]+$")', 'tests/test_web_seguridad.py::test_unidad_no_empieza_por_guion'),
     ("Motor: una ruta de los datos sale de la raíz", "boveda/motor/datos.py",
      'if valor.startswith("/") or ".." in partes or "\\\\" in valor or "\\0" in valor:', "if False:",

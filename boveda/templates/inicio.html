@@ -17,6 +17,8 @@
 {% endfor %}
 </section>
 {% if ocupado %}<div class="aviso" role="status">Operación en curso: {{ ocupado }}. Espera a que termine para empezar otra.</div>{% endif %}
+{% if al_dia and desbloqueada %}<p id="poner-al-dia" class="caja"><a class="boton" href="{{ url_for('poner_al_dia') }}" data-hoja>Poner al día</a>
+  <span class="suave">Acepta, regenera las huellas, simula todas, comprueba los destinos y los nodos, de una vez.</span></p>{% endif %}
 <h2 id="pendiente">Pendiente <span class="chip{{ ' mal' if pendientes|selectattr('g', 'equalto', 'grave')|list }}">{{ pendientes|length }}</span></h2>
 <section class="caja" aria-labelledby="pendiente">{{ lista(pendientes) }}</section>
 <section class="caja" id="comprobacion">

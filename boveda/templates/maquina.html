@@ -32,7 +32,7 @@
   {% if (m.nodo and m.clave|int(0) and m.alcanzable is not false) or m.tipo == "Destino" %}
   <form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button type="submit" class="secundario">Explorar</button>{{ ayuda("maquina.buscar") }}
+    <button type="submit" class="secundario">{{ "Volver a explorar" if explorado else "Explorar" }}</button>{{ ayuda("maquina.buscar") }}
   </form>{% endif %}
 </div>
 {% if m.tipo == "Destino" %}
@@ -51,36 +51,44 @@
 {% if pendientes %}{% from "_pendiente.html" import lista with context %}
 <section class="caja" aria-labelledby="pend-maquina"><h2 id="pend-maquina">Pendiente en {{ m.texto }}</h2>{{ lista(pendientes) }}</section>
 {% endif %}
-{% if desbloqueada and m.programas %}<p class="suave">¿Hay variables en la máquina que la bóveda aún no guarda? <a href="{{ url_for('adoptar', ct=m.clave) }}">Importar de {{ m.texto }}</a>{{ ayuda("adoptar.que_es") }}</p>{% endif %}
 
-{% if encontrados is defined %}
+{% if encontrados is defined or solo_maquina %}
+<section id="importar" aria-labelledby="importar-t">
+<h2 id="importar-t">Importar de {{ m.texto }}{{ ayuda("adoptar.que_es") }}</h2>
+{% if explorado %}<p class="suave">Explorado {{ explorado|fecha }}. Nombres, tamaño, fecha y, de cada .env, los nombres de sus variables: la bóveda no enseña ningún valor.{{ ayuda("maquina.adoptar_fichero") }}</p>{% endif %}
 {% for a in avisos_exploracion or [] %}<p class="aviso">{{ a }}</p>{% endfor %}
-<h2>Servicios que corren</h2>
+{% set ficheros = (encontrados or []) | rejectattr("ruta", "in", usados) | list %}
+{% if ficheros or solo_maquina %}
+<div class="tabla"><table><caption class="solo-lector">Lo que se puede importar de {{ m.texto }}</caption>
+<thead><tr><th scope="col">Fichero</th><th scope="col">Qué hay</th><th scope="col">Cambiado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+<tbody>
+{% for s in solo_maquina %}
+<tr data-tipo="solo-maquina"><td><code>{{ s.ruta }}</code> <span class="suave">de {{ s.servicio }}</span></td>
+  <td>{{ s.variables|length }} solo en la máquina: {% for v in s.variables[:6] %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if s.variables|length > 6 %}…{% endif %}</td>
+  <td><span class="suave">última simulación</span></td>
+  <td><a class="boton" href="{{ url_for('adoptar', ct=m.clave) }}">Importar</a></td></tr>
+{% endfor %}
+{% for f in ficheros %}
+<tr data-tipo="fichero"><td><code>{{ f.ruta }}</code> <span class="suave">{{ (f.tam / 1024)|round(1) }} KB</span></td>
+  <td>{% if f.variables is none %}<span class="suave">—</span>{% else %}{{ f.variables|length }}{% if f.secretas %}: {% for s in f.secretas[:6] %}<code>{{ s }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.secretas|length > 6 %}…{% endif %}{% endif %}{% endif %}</td>
+  <td>{{ f.cuando|fecha_epoch }}</td>
+  <td>{% if f.variables %}<a class="boton" href="{{ url_for('importar_env', destino=m.clave, ruta=f.ruta) }}">Importar</a>
+      {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un servicio con este fichero</a>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% elif encontrados is defined %}<p class="suave">Nada que importar: ningún fichero con aspecto de secretos fuera de los servicios, y ninguna variable solo en la máquina.</p>{% endif %}
+{% if encontrados is defined %}
+<details class="mas"><summary>Servicios que corren en la máquina</summary>
 {% if compose or systemd %}
 {% if compose %}<div class="tabla"><table><caption class="solo-lector">Proyectos de docker compose en {{ m.texto }}</caption>
 <thead><tr><th scope="col">Proyecto de compose</th><th scope="col">Carpeta</th><th scope="col">Contenedores</th></tr></thead>
 <tbody>{% for c in compose %}<tr><td>{{ c.proyecto }}</td><td><code>{{ c.dir }}</code>{% if not c.dentro %} <span class="suave">(fuera de las carpetas permitidas)</span>{% endif %}</td>
   <td>{{ (c.contenedores or [])|join(", ") }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
-{% if systemd %}<details class="mas"><summary>{{ systemd|length }} servicio(s) de systemd</summary>
-  <p>{% for u in systemd %}<code>{{ u }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p></details>{% endif %}
+{% if systemd %}<p>{% for u in systemd %}<code>{{ u }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 {% else %}<p class="suave">Ni proyectos de docker compose ni servicios de systemd a la vista.</p>{% endif %}
-
-<h2>Ficheros que parecen tener secretos</h2>
-{% if encontrados %}
-<p class="suave">Nombres, tamaño, fecha y, de cada .env, los nombres de sus variables: la bóveda no enseña ningún valor.{{ ayuda("maquina.adoptar_fichero") }}</p>
-<div class="tabla"><table><caption class="solo-lector">Ficheros encontrados en {{ m.texto }}</caption>
-<thead><tr><th scope="col">Fichero</th><th scope="col">Variables</th><th scope="col">Cambiado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
-<tbody>
-{% for f in encontrados %}
-<tr><td><code>{{ f.ruta }}</code> <span class="suave">{{ (f.tam / 1024)|round(1) }} KB</span></td>
-  <td>{% if f.variables is none %}<span class="suave">—</span>{% else %}{{ f.variables|length }}{% if f.secretas %}: {% for s in f.secretas[:6] %}<code>{{ s }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.secretas|length > 6 %}…{% endif %}{% endif %}{% endif %}</td>
-  <td>{{ f.cuando|fecha_epoch }}</td>
-  <td>{% if f.ruta in usados %}<span class="suave">ya es de un programa</span>
-      {% elif f.variables %}<a class="boton" href="{{ url_for('importar_env', destino=m.clave, ruta=f.ruta) }}">Importar</a>
-      {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un servicio con este fichero</a>{% endif %}</td></tr>
-{% endfor %}
-</tbody></table></div>
-{% else %}<p class="suave">No hay ningún fichero con aspecto de secretos en las carpetas que la bóveda puede mirar.</p>{% endif %}
+</details>
+{% endif %}
+</section>
 {% endif %}
 
 <h2>Servicios</h2>

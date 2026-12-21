@@ -58,7 +58,8 @@ def test_una_entrega_posterior_se_dice_en_la_tabla(abierto, doble):
     pendiente = re.search(r'name="pendiente" value="([^"]+)"', html).group(1)
     assert abierto.post("/entregar/aplicar", {"pendiente": pendiente}).status_code == 200
     html = abierto.get("/salud").get_data(as_text=True)
-    assert "entregado después" in html and "vuelve a simular para confirmarlo" in html
+    # 0.8.14 (A2): la entrega ya vuelve a simular: no queda un «vuelve a simular para confirmarlo».
+    assert "vuelve a simular para confirmarlo" not in html and "SOLO_AQUI" in html
 
 
 # ── Render: las variables env_ml ───────────────────────────────────────────────────────────────────────────────────

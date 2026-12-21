@@ -14,13 +14,14 @@
 {% if bd %}<p>Copias en bases de datos declaradas: {% for c in bd %}<code>{{ c.bd }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. Tras rotar, cada una queda como paso manual.</p>{% endif %}
 
 <h2>Copias no declaradas{{ ayuda("rotar.copias") }}</h2>
-<p class="suave">Antes de rotar hay que buscar si el valor está en algún sitio que la bóveda no conoce.</p>
+<p class="suave">Antes de rotar, la bóveda busca sola si el valor está en algún sitio que no conoce (solo lectura).</p>
 {% if s.seccion == "services" %}
 <form method="post" action="{{ url_for('copias', nombre=s.nombre) }}">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Buscar copias no declaradas</button>
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Volver a buscar copias</button>
 </form>
 {% else %}<p class="suave">buscar-copias solo mira services: en infrastructure no se puede autorizar una rotación.</p>{% endif %}
 {% if copias %}<p>Última búsqueda: {% if copias.rc == 0 %}<span class="ok">sin copias fuera del mapa</span>{% elif copias.rc == 1 %}<span class="mal">copias fuera del mapa</span>{% else %}<span class="mal">incompleta o fallida</span>{% endif %}.</p>{% endif %}
+{% if salida_copias and copias and copias.rc != 0 %}<details id="salida-copias"><summary>Qué encontró la búsqueda</summary><pre>{{ salida_copias }}</pre></details>{% endif %}
 {% if not autoriza and flujo %}<div class="aviso grave">{{ motivo_copias }}</div>{% endif %}
 
 <h2>Rotación{{ ayuda("rotar.ensayar") }}</h2>

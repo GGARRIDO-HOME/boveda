@@ -76,6 +76,8 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
         "limitador": S.Limitador(reloj, config.intentos, config.ventana_min * 60),
         "auditoria": Auditoria(config.auditoria), "diario": Diario(config.diario),
         "ensayos": CacheEnsayos(config.estado / "ensayos.json"), "verificacion": {},
+        # 0.8.14 (A8): lo último que vio Explorar en cada máquina (rutas y nombres de variables; nunca un valor).
+        "exploraciones": CacheEnsayos(config.estado / "exploraciones.json"),
         "copias": {}, "barrido": {"ultimo": -1e9},
         "agentes": AG.Almacen(config.estado, reloj), "cubo": AG.Cubo(reloj),
         "instalacion": INS.Almacen(reloj, config.sesion_min),
@@ -134,6 +136,9 @@ def por() -> str:
 
 
 def auditar(accion: str, **campos) -> None:
+    if g.get("eventos") is None:
+        g.eventos = []
+    g.eventos.append((accion, campos))          # 0.8.14 (A3): el mensaje del guardado automático sale de aquí
     valores = list(g.sesion.valores) if g.get("sesion") else []
     try:
         ext("auditoria").anotar(accion, g.quien, valores=valores, **campos)
@@ -149,13 +154,37 @@ def desbloqueada() -> bool:
     return bool(g.get("sesion")) and g.sesion.desbloqueada(ahora())
 
 
+# A dónde puede volver el desbloqueo: una ruta local, con su consulta. «//host» o «/\\host» serían otro sitio.
+SIGUIENTE_BUENO = re.compile(r"/(?!/)[a-z0-9/_-]*(?:\?[A-Za-z0-9=&_.:%+-]*)?")
+
+
+def aqui() -> str:
+    """La ruta de esta petición con su consulta, si vale como «siguiente» del desbloqueo; si no, solo la ruta."""
+    ruta = request.full_path.rstrip("?")
+    return ruta if SIGUIENTE_BUENO.fullmatch(ruta) else request.path
+
+
+def _de_donde_vino() -> str:
+    """0.8.14 (A11): la página desde la que se envió un formulario: su campo «_desde» (static/confirmar.js) o, si no
+    lo trae, su Referer (solo si es de este sitio). Solo rutas locales."""
+    desde = request.form.get("_desde", "")
+    if SIGUIENTE_BUENO.fullmatch(desde):
+        return desde
+    m = re.fullmatch(r"https?://([^/?#]+)(/[^#]*)?(?:#.*)?", request.referrer or "")
+    ruta = (m.group(2) or "/") if m else ""
+    return ruta if m and m.group(1) == request.host and SIGUIENTE_BUENO.fullmatch(ruta) else ""
+
+
 def requiere_desbloqueo(f):
     @functools.wraps(f)
     def envoltura(*a, **kw):
         if not desbloqueada():
             if request.method == "GET":
-                return redirect(url_for("desbloquear", siguiente=request.path))
-            return error("Esta acción necesita la sesión desbloqueada.", 403)
+                return redirect(url_for("desbloquear", siguiente=aqui()))
+            # 0.8.14 (A11): en vez de un error, el desbloqueo (en la hoja si se pidió desde una), y después se vuelve
+            # a la página desde la que se pidió, para seguir con lo que ibas a hacer.
+            return current_app.view_functions["desbloquear"].pagina(
+                403, siguiente=_de_donde_vino(), motivo="Esta acción necesita la sesión desbloqueada.")
         return f(*a, **kw)
     return envoltura
 
@@ -361,6 +390,37 @@ def pendiente_guardar() -> dict:
         log.exception("contar lo que falta por subir")
         sin_subir = 0
     return {"sin_guardar": sin_guardar, "sin_subir": sin_subir}
+
+
+# 0.8.14 (A3): lo que no describe un cambio (lecturas, sesión, el propio guardado) no entra en el mensaje.
+NO_DESCRIBE = re.compile(r"^(ensayo|ensayo-pendientes|verificar|buscar-copias|explorar|huellas-regenerar|commit.*|"
+                         r"subir|desbloqueo.*|bloqueo|sesion-.*|acceso.*|revelar.*|.*-ensayo|.*-fallido|"
+                         r"publicar-solo)$")
+NOMBRE_CAMPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
+
+
+def mensaje_automatico(eventos: list) -> str:
+    """El mensaje del guardado automático: qué se hizo y sobre qué, con NOMBRES (secreto, servicio, máquina), nunca
+    un valor. «bóveda: rotar api_token; entregar 201»."""
+    partes = []
+    for accion, campos in eventos:
+        if NO_DESCRIBE.match(accion) or campos.get("resultado") == "fallo":
+            continue
+        sobre = []
+        for k in ("secreto", "servicio", "nombre", "nodo", "ct", "cts", "secretos"):
+            v = campos.get(k)
+            for x in (v if isinstance(v, (list, tuple)) else [v])[:3]:
+                if x is not None and NOMBRE_CAMPO.fullmatch(str(x)) and str(x) not in sobre:
+                    sobre.append(str(x))
+        frase = f"{accion} {' '.join(sobre)}".strip()
+        if frase not in partes:
+            partes.append(frase)
+    return ("bóveda: " + "; ".join(partes))[:300] if partes else "bóveda: cambios desde la web"
+
+
+def falta_publicar() -> str:
+    return ("Se guarda y se sube solo; si la subida falla, sale «Publicar» arriba." if cfg().publicar_solo
+            else "Falta «Publicar» (el botón de arriba).")
 
 
 def _publicas_de(clave: str) -> set:
@@ -601,6 +661,20 @@ def ensayar(ct: int):
                     "solo_ct": [], "solo_tpl": [], "error": motivo}]
     ext("ensayos").guardar(ct, bloques)
     return r, bloques
+
+
+def comprobar_entregadas(cts) -> list:
+    """0.8.14 (A2): tras entregar, vuelve a simular (solo lectura) cada máquina tocada y dice si quedó idéntica o
+    cuál es su diferencia real. No entrega nada: solo ensaya. -> [{ct, estado, texto, clase, diferencias}]."""
+    filas = []
+    for ct in dict.fromkeys(cts):
+        _, bloques = ensayar(ct)
+        estado = INF.estado_de(bloques)
+        texto, clase = ("Idéntica", "ok") if estado == "al_dia" else INF.ESTADOS[estado]
+        diferencias = [f"{b.get('servicio')} · {b.get('ruta')}: {b.get('error') or b.get('veredicto')}"
+                       for b in bloques if b.get("veredicto") not in INF.AL_DIA or b.get("error")]
+        filas.append({"ct": ct, "estado": estado, "texto": texto, "clase": clase, "diferencias": diferencias})
+    return filas
 
 
 def leer_valor(prefijo: str = "", seccion: str | None = None, tipo: str = "") -> bytearray:
@@ -1337,8 +1411,43 @@ def _registrar(app: Flask) -> None:
         if request.method == "GET" and not anonimo and not solo_mira:   # sin entrar no se audita cada GET
             auditar("acceso", ruta=request.path)
 
+    def _publicar_solo(resp) -> None:
+        """0.8.14 (A3, decisión D1): tras un POST que salió bien y dejó cambios de la bóveda, se guardan con un mensaje
+        que escribe ella (nombres, nunca un valor) y, si hay copia remota, se suben. Si algo falla, los cambios se
+        quedan y el botón «Publicar» de la cabecera lo dice: nada se pierde. No con una operación a medias en el diario
+        (lo guardado sería un estado partido) ni con el cerrojo de otro."""
+        from . import remoto as REM
+        if (request.method != "POST" or resp.status_code >= 400 or not cfg().publicar_solo or cfg().instalacion
+                or not g.get("eventos") or request.path.startswith("/guardar") or not desbloqueada()):
+            return
+        try:
+            if solo_lectura_motivo() or motor().ocupado() \
+                    or any(o.get("tipo") != TIPO_ENTREGA for o in ext("diario").abiertas().values()):
+                return
+            hay = bool(por_guardar(motor().cambios())[0])
+            remoto = REM.url_actual(cfg(), cfg().datos) if cfg().datos else None
+            if not hay and not (remoto and REM.por_subir(cfg(), cfg().datos)):
+                return
+            eventos = list(g.eventos)
+            mensaje = mensaje_automatico(eventos)
+            if hay and _mensaje_con_valor(mensaje):
+                auditar("commit-rechazado", motivo="el mensaje automático llevaba un valor")
+                return
+            with motor().escritor(f"web publicar solo ({por()})"):
+                ok = True
+                if hay:
+                    r = motor().commit(mensaje)
+                    ok = r.ok
+                    auditar("commit", resultado="ok" if r.ok else "fallo", automatico=True)
+                if ok and remoto:
+                    r = motor().subir()
+                    auditar("subir", resultado="ok" if r.ok else "fallo", automatico=True)
+        except Exception:                                   # noqa: BLE001 - publicar no tumba lo ya hecho
+            log.exception("publicar solo")
+
     @app.after_request
     def despues(resp):
+        _publicar_solo(resp)
         if g.get("sesion") is not None and (g.get("cookie_nueva") or g.get("cookie_rotada")):
             resp.set_cookie(COOKIE, g.sesion.sid, httponly=True, samesite="Strict", secure=cfg().cookie_segura,
                             path="/")
@@ -1382,6 +1491,9 @@ def _registrar(app: Flask) -> None:
                 # 0.8.14 (I2): el candado de la cabecera, solo mientras alguien tiene el cerrojo; y lo que bloquea
                 # «Aplicar» (el cerrojo o una operación a medias).
                 **_cerrojo(),
+                # A11: el «Desbloquear» de la cabecera vuelve aquí (solo la ruta: el texto de la consulta no se refleja)
+                "aqui": request.path if request.method == "GET" and SIGUIENTE_BUENO.fullmatch(request.path) else "",
+                "publicar_solo": cfg().publicar_solo,                  # A3: la cabecera y Publicar lo dicen
                 "version_boveda": VERSION}
 
     def _cerrojo() -> dict:
@@ -1475,16 +1587,22 @@ def _registrar(app: Flask) -> None:
             ("vistas_web.claves_ssh", "naranja", "ssh", "Claves SSH",
              PEN.cuentas(claves, lambda s: PEN.nivel_secreto(s, hoy))),
         ]
+        # 0.8.14 (A4): «Poner al día» arriba cuando hay más de una cosa que la bóveda puede hacer sola.
+        solas = {x["clave"] for x in todo} & {"aceptar", "huellas", "sin_simular", "verificacion", "diferencias"}
         return render_template("inicio.html", arbol=a, pendientes=PEN.visibles(todo), cifras=cifras,
-                               verificacion=ext("verificacion").get("todo"), ocupado=motor().ocupado())
+                               verificacion=ext("verificacion").get("todo"), ocupado=motor().ocupado(),
+                               al_dia=len(solas) > 1)
 
     @app.get("/infraestructura")
     def infraestructura():
         """0.8.14 (I2): absorbe Nodos y Destinos. Una lista por nodo (con sus acciones en la cabecera) y el grupo «SSH
         directo», con las pestañas de estado; o el mapa nodo → máquina → servicio, coloreado por lo pendiente, con el
         detalle de la caja marcada (`sel`)."""
+        from . import nodos_web as NW
         from . import pendiente as PEN
         from . import vistas_web as VW
+        if desbloqueada() and not solo_lectura_motivo():
+            NW.refrescar_viejos()                        # 0.8.14 (A7): la lista de CT y VM, si tiene más de un día
         a = arbol()
         todo = PEN.calcular(a)
         nv = PEN.niveles(a, todo)
@@ -1535,9 +1653,23 @@ def _registrar(app: Flask) -> None:
         except Exception:                                   # noqa: BLE001 - la ficha no se cae por lo pendiente
             log.exception("pendiente de la máquina")
             pend = []
+        if "encontrados" not in extra and desbloqueada():
+            # 0.8.14 (A8): lo que vio Explorar la última vez, con su fecha: no hay que repetirlo para verlo.
+            guardado = ext("exploraciones").leer().get(destino) or {}
+            datos = guardado.get("bloques") if isinstance(guardado.get("bloques"), dict) else None
+            if datos is not None:
+                extra.update(encontrados=datos.get("encontrados") or [], compose=datos.get("compose") or [],
+                             systemd=datos.get("systemd") or [], avisos_exploracion=datos.get("avisos") or [],
+                             explorado=guardado.get("cuando"))
+        solo_maquina = []
+        if desbloqueada() and m.get("programas"):
+            por_fichero = {}
+            for v in _solo_ct(destino):
+                por_fichero.setdefault((v["servicio"], v["ruta"]), []).append(v["var"])
+            solo_maquina = [{"servicio": k[0], "ruta": k[1], "variables": vs} for k, vs in por_fichero.items()]
         return render_template("maquina.html", m=m, bloques=bloques, ESTADOS=INF.ESTADOS, usados=usados,
                                migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), enteros=enteros,
-                               enteros_abre=abre, pendientes=pend, **extra), codigo
+                               enteros_abre=abre, pendientes=pend, solo_maquina=solo_maquina, **extra), codigo
 
     def _ruta_buena(r: str) -> bool:
         try:
@@ -1585,8 +1717,10 @@ def _registrar(app: Flask) -> None:
         compose = [c for c in servicios.get("compose") or [] if isinstance(c, dict)
                    and isinstance(c.get("proyecto"), str) and isinstance(c.get("dir"), str) and _ruta_buena(c["dir"])][:200]
         systemd = [u for u in servicios.get("systemd") or [] if isinstance(u, str) and S.UNIDAD_WEB.fullmatch(u)][:200]
+        ext("exploraciones").guardar(destino, {"encontrados": encontrados, "compose": compose, "systemd": systemd,
+                                                "avisos": avisos})
         return _pagina_maquina(destino, m, encontrados=encontrados, compose=compose, systemd=systemd,
-                               avisos_exploracion=avisos)
+                               avisos_exploracion=avisos, explorado=ext("exploraciones").leer()[destino]["cuando"])
 
     # ── 0.7.2: importar un .env que ya existe ────────────────────────────────
     def _importable(destino: str, ruta: str):
@@ -1760,6 +1894,112 @@ def _registrar(app: Flask) -> None:
         return render_template("aceptar.html", motor=e, parche=m.diff_motor() if not e.anclado else "",
                                migas=[("Resumen", url_for("inicio"))])
 
+    # ── 0.8.14 (A4): «Poner al día» en un solo trabajo ──────────────────────
+    # Tras traer datos, aceptar o instalar una versión: aceptar (con la frase, una vez), regenerar las huellas,
+    # comprobar la coherencia, simular todas las máquinas, comprobar los destinos y actualizar el inventario de los
+    # nodos. Se para en el primer paso que falla y dice cuál; lo que encuentra (una diferencia) no es un fallo.
+    PASOS_AL_DIA = (("aceptar", "Aceptar la versión y los datos"), ("huellas", "Regenerar las huellas"),
+                    ("coherencia", "Comprobar la coherencia"), ("simular", "Simular todas las máquinas"),
+                    ("destinos", "Comprobar los destinos"), ("nodos", "Actualizar la lista de CT y VM de los nodos"))
+
+    def _pasos_al_dia() -> list:
+        from . import nodos_conexion as NC
+        try:
+            hay_nodos = bool(NC.cargar(cfg().estado))
+        except NC.ErrorNodos:
+            hay_nodos = False
+        anclado = motor().estado_motor().anclado
+        return [{"clave": k, "texto": t, "estado": "por_hacer", "detalle": ""} for k, t in PASOS_AL_DIA
+                if (k != "aceptar" or not anclado) and (k != "nodos" or hay_nodos)]
+
+    @app.get("/poner-al-dia")
+    @requiere_desbloqueo
+    def poner_al_dia():
+        return render_template("poner_al_dia.html", pasos=_pasos_al_dia(), motor=motor().estado_motor(),
+                               migas=[("Resumen", url_for("inicio"))])
+
+    @app.post("/poner-al-dia")
+    @requiere_desbloqueo
+    def poner_al_dia_post():
+        from . import nodos_web as NW
+        pasos = _pasos_al_dia()
+        e = motor().estado_motor()
+
+        def hacer(p) -> tuple:
+            k = p["clave"]
+            if k == "aceptar":
+                ident, resp = comprobar_frase()
+                if resp:
+                    return False, "No se pudo comprobar la frase."
+                if ident is None:
+                    auditar("aceptar-motor-fallido")
+                    return False, "Frase incorrecta."
+                S.borrar(ident)
+                try:
+                    nuevo = motor().aceptar_motor(request.form.get("head", ""), request.form.get("datos", ""))
+                except (CambiadoPorOtro, ErrorMotor, OSError) as err:
+                    auditar("aceptar-motor-fallido", motivo=str(err)[:200])
+                    return False, f"Cambió desde que lo revisaste: vuelve a revisarlo. {str(err)[:200]}"
+                auditar("aceptar-motor", antes=e.ancla, ahora=nuevo)
+                return True, ""
+            motivo = solo_lectura_motivo()
+            if motivo:
+                return False, f"Solo lectura: {motivo}."
+            if k == "huellas":
+                ocupado = motor().ocupado()
+                if ocupado:
+                    return False, f"La bóveda está ocupada ({ocupado})."
+                if any(o.get("tipo") != TIPO_ENTREGA for o in ext("diario").abiertas().values()):
+                    return False, "Hay una operación a medias en el diario: resuélvela en el Resumen."
+                with motor().escritor(f"web poner al día ({por()})"):
+                    aviso = regenerar_huellas()
+                auditar("huellas-regenerar", resultado="fallo" if aviso else "ok")
+                return (False, aviso) if aviso else (True, "")
+            if k == "coherencia":
+                _, c = motor().coherencia(g.sesion.clave())
+                return (True, "Todo cuadra.") if c.get("ok") else (False, "; ".join(c.get("fallos") or [])[:400])
+            if k == "simular":
+                cts = list(dict.fromkeys(d["ct"] for d in despliegues().values()))
+                estados = [INF.estado_de(ensayar(ct)[1]) for ct in cts]
+                auditar("ensayo-pendientes", cts=[str(c) for c in cts])
+                malas = sum(x != "al_dia" for x in estados)
+                return True, (f"{len(cts)} máquina(s): " + (f"{malas} con diferencias o errores (en el Resumen)."
+                                                             if malas else "todas al día."))
+            if k == "destinos":
+                r, filas = motor().verificar()
+                ext("verificacion")["todo"] = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"),
+                                               "ok": r.ok, "filas": filas}
+                auditar("verificar", resultado="ok" if r.ok else "fallo")
+                distintos = sum(f.get("estado") != "OK" for f in filas)
+                return True, f"{len(filas)} destino(s)" + (f", {distintos} distinto(s) (en el Resumen)." if distintos
+                                                          else ", todos coinciden.")
+            if k == "nodos":
+                hechos = [(n, NW.actualizar_inventario(n)) for n in sorted(_nodos_conectados())]
+                malos = [n for n, (ok, _) in hechos if not ok]
+                return (False, f"No contestó: {', '.join(malos)}.") if malos else (True, f"{len(hechos)} nodo(s).")
+            return False, "Paso desconocido."
+
+        parado = False
+        for p in pasos:
+            if parado:
+                p["estado"] = "no_hecho"
+                continue
+            ok, p["detalle"] = hacer(p)
+            p["estado"] = "hecho" if ok else "fallo"
+            parado = not ok
+        auditar("poner-al-dia", resultado="fallo" if parado else "ok",
+                paso=next((p["clave"] for p in pasos if p["estado"] == "fallo"), ""))
+        return render_template("poner_al_dia.html", pasos=pasos, hecho=True, ok=not parado,
+                               motor=motor().estado_motor(), migas=[("Resumen", url_for("inicio"))]), \
+            200 if not parado else 409
+
+    def _nodos_conectados() -> list:
+        from . import nodos_conexion as NC
+        try:
+            return list(NC.cargar(cfg().estado))
+        except NC.ErrorNodos:
+            return []
+
     @app.post("/salud/huellas")
     @requiere_desbloqueo
     @escritura()
@@ -1836,7 +2076,7 @@ def _registrar(app: Flask) -> None:
             s["fecha_ok"] = PRE.dia_de(s["rotado"]) is not None
         base = [s for s in todos if (not q or casa_busqueda(q, s["buscar"])) and (not modo or s["modo"] == modo)
                 and (not prog or prog in s["servicios"])]
-        cuentas = {"todos": len(base), **{x: sum(s["seccion"] == x for s in base) for x in S.SECCIONES},
+        cuentas = {**{x: sum(s["seccion"] == x for s in base) for x in S.SECCIONES},
                    **{x: sum(en_estado(s, x, hoy) for s in base) for x in ESTADOS_SECRETO}}
         from . import pendiente as PEN
         nivel = PEN.estado_valido(request.args.get("nivel", ""))
@@ -2014,6 +2254,7 @@ def _registrar(app: Flask) -> None:
     @app.get("/desbloquear")
     def desbloquear():
         return _pagina_desbloqueo(siguiente=request.args.get("siguiente", ""))
+    desbloquear.pagina = _pagina_desbloqueo
 
     @app.post("/desbloquear")
     def desbloquear_post():
@@ -2044,7 +2285,7 @@ def _registrar(app: Flask) -> None:
         VW.buscar_en_segundo_plano(current_app._get_current_object())
         siguiente = request.form.get("siguiente", "")
         # Solo rutas locales: «//host» o «/\\host» serían otro sitio (redirección abierta).
-        return redirect(siguiente if re.fullmatch(r"/(?!/)[a-z0-9/_-]*", siguiente or "") else url_for("inicio"))
+        return redirect(siguiente if SIGUIENTE_BUENO.fullmatch(siguiente or "") else url_for("inicio"))
 
     # ── 0.7.5: el aviso de inactividad (static/sesion.js) ────────────────────
     # El navegador cuenta el uso de verdad (teclado, ratón, rueda, tocar): antes solo contaban las peticiones, y leer
@@ -2145,7 +2386,7 @@ def _registrar(app: Flask) -> None:
             S.borrar(valor)
         auditar("alta", secreto=nombre, seccion=seccion, modo=modo)
         return render_template("resultado.html", titulo=f"Alta de {nombre}", ok=True, avisos=avisos,
-                               texto="Guardado en el vault y en el mapa. Falta «Publicar» (el botón de arriba).",
+                               texto="Guardado en el vault y en el mapa. " + falta_publicar(),
                                volver=url_for("ver_secreto", nombre=nombre))
 
     # ── Asignar y entregar ───────────────────────────────────────────────────
@@ -2256,8 +2497,10 @@ def _registrar(app: Flask) -> None:
                     break
             if ok:
                 ext("diario").cerrar(op, "completada")
+        comprobacion = comprobar_entregadas(p.datos["cts"]) if ok else []
         auditar("entregar", cts=p.datos["cts"], resultado="ok" if ok else "fallo")
         return render_template("resultado.html", titulo="Entrega", ok=ok, resultados=resultados,
+                               comprobacion=comprobacion,
                                texto="" if ok else "La entrega falló: la operación queda ABIERTA en el diario.",
                                volver=url_for("maquina", destino=str(p.datos["cts"][0]))
                                if len(p.datos["cts"]) == 1 and str(p.datos["cts"][0]) in arbol()["maquinas"]
@@ -2595,10 +2838,25 @@ def _registrar(app: Flask) -> None:
             _, filas = motor().verificar(nombre)
         flujo, motivo = flujo_de_rotacion(f)
         autoriza, motivo_copias = copias_vigentes(nombre)
+        salida_copias = ""
+        c = ext("copias").get(nombre)
+        if (f["seccion"] == "services" and flujo and not solo_lectura_motivo()
+                and (not c or ahora() - c["cuando"] > VIDA_COPIAS or c["estado"] != motor().huella_estado())):
+            # 0.8.14 (A5): las copias se buscan solas al abrir Rotar (solo lectura). Una búsqueda vigente no se repite.
+            salida_copias = _buscar_copias(nombre).texto
+            autoriza, motivo_copias = copias_vigentes(nombre)
         return render_template("rotar.html", s=f, filas=filas, flujo=flujo, motivo=motivo, autoriza=autoriza,
-                               motivo_copias=motivo_copias, copias=ext("copias").get(nombre),
+                               motivo_copias=motivo_copias, copias=ext("copias").get(nombre), salida_copias=salida_copias,
                                destinos=plan_de_destinos(f), bd=copias_de_bd(nombre),
                                pendientes_bd=copias_pendientes(nombre))
+
+    def _buscar_copias(nombre):
+        estado = motor().huella_estado()        # antes de buscar: si cambia durante la búsqueda, no vale
+        cuando = ahora()
+        r = motor().buscar_copias(nombre, g.sesion.clave())
+        ext("copias")[nombre] = {"rc": r.rc, "estado": estado, "cuando": cuando}
+        auditar("buscar-copias", secreto=nombre, rc=r.rc)
+        return r
 
     @app.post("/secretos/<nombre>/copias")
     @requiere_desbloqueo
@@ -2610,11 +2868,7 @@ def _registrar(app: Flask) -> None:
         if f["seccion"] != "services":
             raise S.EntradaInvalida("buscar-copias solo mira services: en infrastructure no hay manera de "
                                     "autorizar una rotación.")
-        estado = motor().huella_estado()        # antes de buscar: si cambia durante la búsqueda, no vale
-        cuando = ahora()
-        r = motor().buscar_copias(nombre, g.sesion.clave())
-        ext("copias")[nombre] = {"rc": r.rc, "estado": estado, "cuando": cuando}
-        auditar("buscar-copias", secreto=nombre, rc=r.rc)
+        r = _buscar_copias(nombre)
         return render_template("resultado.html", titulo=f"Copias no declaradas de {nombre}", ok=r.rc == 0,
                                texto={0: "Ninguna copia fuera de lo declarado.", 1: "Hay copias fuera del mapa: "
                                       "declara esos destinos antes de rotar.", 2: "INCOMPLETO: algún CT o VM no respondió;"
@@ -2804,22 +3058,43 @@ def _registrar(app: Flask) -> None:
         return [svc for svc in despliegues()
                 if any(nombre in v["secretos"] for v in MT.variables_plantilla(motor().plantilla(svc) or ""))]
 
+    def _plan_retirar(nombre: str, f: dict) -> dict:
+        """0.8.14 (A6): retirar un secreto con destinos en un solo plan. Las líneas de cada plantilla que lo usan, las
+        máquinas donde se vuelve a entregar, los ficheros de otro formato que se quedan donde están y los destinos
+        que la bóveda no sabe tocar (sin servicio): con alguno de esos, no hay plan y se dice por qué."""
+        desp = despliegues()
+        servicios = set(_plantillas_que_usan(nombre))
+        sueltos, ficheros = [], []
+        for d in f["destinos"]:
+            if d.get("servicio") in desp:
+                servicios.add(d["servicio"])
+                if (d.get("formato") or "env") != "env":
+                    ficheros.append({"servicio": d["servicio"], "ct": desp[d["servicio"]]["ct"],
+                                     "fichero": d.get("fichero") or d.get("formato")})
+            else:
+                sueltos.append(d)
+        lineas = [{"svc": svc, "var": v["var"]} for svc in sorted(servicios)
+                  for v in MT.variables_plantilla(motor().plantilla(svc) or "") if nombre in v["secretos"]]
+        cts = sorted({desp[svc]["ct"] for svc in servicios}, key=str)
+        return {"lineas": lineas, "cts": cts, "ficheros": ficheros, "sueltos": sueltos}
+
     @app.get("/secretos/<nombre>/retirar")
     @requiere_desbloqueo
     def retirar(nombre):
         f, _ = buscar_secreto(nombre)
-        return render_template("retirar.html", s=f, usan=_plantillas_que_usan(nombre))
+        return render_template("retirar.html", s=f, plan=_plan_retirar(nombre, f))
 
     @app.post("/secretos/<nombre>/retirar/ensayo")
     @requiere_desbloqueo
     @escritura()
     def retirar_ensayo(nombre):
         f, _ = buscar_secreto(nombre)
-        usan = _plantillas_que_usan(nombre)
-        if f["destinos"] or usan:
-            return error("Tiene destinos o plantillas que lo usan: primero sigue los pasos de la ficha.", 409)
-        p = nuevo_pendiente("retirar", {"nombre": nombre, "seccion": f["seccion"], "en_vault": f["en_vault"]})
-        return render_template("retirar.html", s=f, usan=[], pendiente=p.id, ensayo=True)
+        plan = _plan_retirar(nombre, f)
+        if plan["sueltos"]:
+            return error("Tiene destinos sin servicio: la bóveda no sabe quitarlos. Quítalos del mapa a mano.", 409)
+        p = nuevo_pendiente("retirar", {"nombre": nombre, "seccion": f["seccion"], "en_vault": f["en_vault"],
+                                        "plan": plan})
+        return render_template("retirar.html", s=f, plan=plan, pendiente=p.id, ensayo=True)
 
     @app.post("/secretos/<nombre>/retirar/aplicar")
     @requiere_desbloqueo
@@ -2827,32 +3102,100 @@ def _registrar(app: Flask) -> None:
     def retirar_aplicar(nombre):
         f, _ = buscar_secreto(nombre)
         p = tomar_pendiente("retirar")
-        if p.datos["nombre"] != nombre or f["destinos"]:
+        if p.datos["nombre"] != nombre:
             raise Conflicto("El ensayo confirmado ya no vale. Vuelve a ensayar.")
-        avisos = []
+        plan = p.datos.get("plan") or {"lineas": [], "cts": [], "ficheros": [], "sueltos": []}
+        avisos, resultados, ok = [], [], True
         with motor().escritor(f"web retirar {nombre} ({por()})"):
             exigir_mismo_estado(p)
-            op = ext("diario").abrir("retirar", nombre, [], por())
-            if f["en_vault"]:
-                r = motor().quitar_del_vault(nombre, f["seccion"], g.sesion.clave())
+            op = ext("diario").abrir("retirar", nombre, [str(c) for c in plan["cts"]], por())
+            # 1. La variable sale de cada plantilla. 2. Se entrega en cada máquina. 3. Solo si todas salieron bien,
+            # fuera del vault y del mapa: lo que aún tiene destinos sin tocar no se quita (la operación queda abierta).
+            for linea in plan["lineas"]:
+                motor().editar_plantilla(linea["svc"], lambda t, v=linea["var"]: MT.quitar_linea_plantilla(t, v))
+                ext("diario").paso(op, f"{linea['svc']}:{linea['var']}", "quitada")
+            for ct in plan["cts"]:
+                r = motor().desplegar(ct, g.sesion.clave())
+                ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
+                resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
+                ok &= r.ok
                 if not r.ok:
-                    ext("diario").cerrar(op, "fallo-vault")
-                    raise Conflicto(f"No se pudo quitar del vault: {r.texto[:300]}")
-                ext("diario").paso(op, "vault", "quitado")
-            motor().editar_mapa(lambda t: MT.quitar_entrada(t, f["seccion"], nombre))
-            ext("diario").paso(op, "mapa", "quitado")
-            aviso = regenerar_huellas()
-            avisos += [aviso] if aviso else []
-            ext("diario").cerrar(op, "completada")
-        auditar("retirar", secreto=nombre)
+                    break
+            if ok:
+                if f["en_vault"]:
+                    r = motor().quitar_del_vault(nombre, f["seccion"], g.sesion.clave())
+                    if not r.ok:
+                        ext("diario").cerrar(op, "fallo-vault")
+                        raise Conflicto(f"No se pudo quitar del vault: {r.texto[:300]}")
+                    ext("diario").paso(op, "vault", "quitado")
+                motor().editar_mapa(lambda t: MT.quitar_entrada(t, f["seccion"], nombre))
+                ext("diario").paso(op, "mapa", "quitado")
+                aviso = regenerar_huellas()
+                avisos += [aviso] if aviso else []
+                ext("diario").cerrar(op, "completada")
+        comprobacion = comprobar_entregadas(plan["cts"]) if ok and plan["cts"] else []
+        auditar("retirar", secreto=nombre, resultado="ok" if ok else "fallo")
+        if not ok:
+            return render_template("resultado.html", titulo=f"Retirar {nombre}", ok=False, resultados=resultados,
+                                   texto=("La variable ya no está en las plantillas, pero una entrega falló: el secreto "
+                                          "sigue en el vault y en el mapa. La operación queda abierta en el Resumen."),
+                                   volver=url_for("ver_secreto", nombre=nombre))
+        for x in plan["ficheros"]:
+            avisos.append(f"El fichero {x['fichero']} de {x['servicio']} (máquina {x['ct']}) sigue en la máquina con "
+                          "el valor viejo: bórralo allí si ya no se usa.")
         return render_template("resultado.html", titulo=f"Retirado {nombre}", ok=True, avisos=avisos, revocar=True,
-                               s=f, texto="Quitado del vault y del mapa. Borrar NO revoca: revócalo en el proveedor.",
+                               resultados=resultados, comprobacion=comprobacion, s=f,
+                               texto="Quitado del vault y del mapa. Borrar NO revoca: revócalo en el proveedor.",
                                volver=url_for("lista_secretos"))
 
     # ── 0.8.2: valores del vault sin secreto en el mapa ─────────────────────
     @app.get("/vault/sobrantes")
     def vault_sobrantes():
         return render_template("sobrantes.html", sobrantes=sobrantes())
+
+    # 0.8.14 (A9): los sobrantes que valen lo mismo que un secreto del mapa se quitan de una vez: no pierden nada. Los
+    # que no tienen igual siguen yendo uno a uno, con su aviso.
+    def _duplicados():
+        return [s for s in sobrantes() if s["se_quita"] and s["igual_a"]]
+
+    @app.post("/vault/sobrantes-duplicados/ensayo")
+    @requiere_desbloqueo
+    @escritura()
+    def duplicados_ensayo():
+        dup = _duplicados()
+        if not dup:
+            raise Conflicto("No queda ningún sobrante con el mismo valor que un secreto del mapa.")
+        p = nuevo_pendiente("quitar-duplicados", {"nombres": [s["nombre"] for s in dup]})
+        return render_template("sobrantes.html", sobrantes=sobrantes(), duplicados=dup, pendiente=p.id)
+
+    @app.post("/vault/sobrantes-duplicados/aplicar")
+    @requiere_desbloqueo
+    @escritura()
+    def duplicados_aplicar():
+        p = tomar_pendiente("quitar-duplicados")
+        avisos, quitados, fallo = [], [], ""
+        with motor().escritor(f"web quitar duplicados del vault ({por()})"):
+            exigir_mismo_estado(p)
+            ahora_dup = {s["nombre"]: s for s in _duplicados()}
+            # Solo los que siguen teniendo igual: si uno dejó de tenerlo, no se toca (y se dice).
+            nombres = [n for n in p.datos["nombres"] if n in ahora_dup]
+            op = ext("diario").abrir("quitar-del-vault", "duplicados", nombres, por())
+            for n in nombres:
+                r = motor().quitar_del_vault(n, "services", g.sesion.clave())
+                ext("diario").paso(op, n, "quitado" if r.ok else "fallo")
+                if not r.ok:
+                    fallo = f"No se pudo quitar {ahora_dup[n]['clave']}: {r.texto[:300]}"
+                    break
+                quitados.append(ahora_dup[n]["clave"])
+            if quitados:
+                aviso = regenerar_huellas()
+                avisos += [aviso] if aviso else []
+            ext("diario").cerrar(op, "fallo-vault" if fallo else "completada")
+        auditar("quitar-duplicados", secretos=quitados, resultado="fallo" if fallo else "ok")
+        texto = fallo or (f"Quitados del vault: {', '.join(quitados)}. Cada uno tenía el mismo valor que un secreto "
+                          "del mapa: no se ha perdido nada.")
+        return render_template("resultado.html", titulo="Quitar los duplicados", ok=not fallo, avisos=avisos,
+                               texto=texto, volver=url_for("vault_sobrantes"))
 
     @app.post("/vault/sobrantes/<nombre>/ensayo")
     @requiere_desbloqueo
@@ -2883,7 +3226,7 @@ def _registrar(app: Flask) -> None:
             avisos += [aviso] if aviso else []
             ext("diario").cerrar(op, "completada")
         auditar("quitar-sobrante", secreto=nombre)
-        texto = (f"Quitado {s['clave']} del vault. Falta «Publicar» (el botón de arriba). "
+        texto = (f"Quitado {s['clave']} del vault. {falta_publicar()} "
                  + (f"Tenía el mismo valor que {', '.join(s['igual_a'])}: no se ha perdido nada."
                     if s["igual_a"] else "Borrar NO revoca: si ese valor se usa en algún sitio, revócalo allí."))
         return render_template("resultado.html", titulo=f"Quitado {s['clave']}", ok=True, avisos=avisos,

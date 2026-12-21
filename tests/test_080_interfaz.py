@@ -101,9 +101,11 @@ def test_la_campana_cuenta_lo_que_hay_que_revisar(abierto):
 
 
 def test_la_campana_no_tumba_la_pagina(abierto, app, monkeypatch):
-    def roto():
+    from boveda import pendiente as PEN
+
+    def roto(*a, **kw):
         raise OSError("diario ilegible")
-    monkeypatch.setattr(app.extensions["boveda"]["diario"], "abiertas", roto)
+    monkeypatch.setattr(PEN, "calcular", roto)
     r = abierto.get("/secretos")
     assert r.status_code == 200 and "Avisos: " in r.get_data(as_text=True)
 
@@ -128,8 +130,10 @@ def test_el_resumen(abierto, doble):
     assert "/dependencias" not in html and 'action="/salud/verificar"' in html
 
 
-def test_el_resumen_avisa_y_los_errores_van_primero(abierto, app):
+def test_el_resumen_avisa_y_los_errores_van_primero(abierto, app, doble):
     abierto.post("/entregar/ensayo", {"ct": "201"})
+    doble.fallar["verificar"] = "DISTINTO"                       # un grave que se calcula después de un leve
+    abierto.post("/salud/verificar")
     app.extensions["boveda"]["diario"].abrir("rotar", "api_token", ["201"], "local@web")
     html = abierto.get("/").get_data(as_text=True)
     claves = re.findall(r'<li class="(grave|leve|info)" data-clave="([a-z_]+)"', html)

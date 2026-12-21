@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set hoja = true %}
+{% block titulo %}Poner al día{% endblock %}
+{% block contenido %}
+{# 0.8.14 (A4): un solo trabajo tras traer datos, aceptar o instalar una versión. Se para en el primer paso que falla. #}
+<h1>Poner al día</h1>
+{% if hecho %}
+<div class="aviso {{ 'exito' if ok else 'grave' }}" role="{{ 'status' if ok else 'alert' }}"><span class="{{ 'ok' if ok else 'mal' }}">{{ "Hecho" if ok else "Falló" }}.</span>
+  {% if ok %}Todo al día. Lo que se encontró por el camino está en el Resumen.{% else %}Se paró en «{{ (pasos|selectattr("estado", "equalto", "fallo")|first).texto }}»: los pasos de después no se hicieron.{% endif %}</div>
+{% else %}
+<p>Hace de una vez lo que hay que hacer tras traer datos, aceptar o instalar una versión. Si un paso falla, se para ahí y dice cuál.</p>
+{% endif %}
+<ol id="pasos-al-dia">
+{% for p in pasos %}
+  <li data-paso="{{ p.clave }}" data-estado="{{ p.estado }}">{{ p.texto }}{% if p.estado == "hecho" %} · <span class="ok">hecho</span>{% elif p.estado == "fallo" %} · <span class="mal">falló</span>{% elif p.estado == "no_hecho" %} · <span class="suave">no se hizo</span>{% endif %}
+    {% if p.detalle %}<br><span class="suave">{{ p.detalle }}</span>{% endif %}</li>
+{% endfor %}
+</ol>
+{% if not hecho or not ok %}
+<form method="post" action="{{ url_for('poner_al_dia_post') }}" class="caja">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if not motor.anclado %}
+  <input type="hidden" name="head" value="{{ motor.head }}"><input type="hidden" name="datos" value="{{ motor.datos_head }}">
+  <p>Primero se acepta lo que viste en <a href="{{ url_for('aceptar') }}" data-fuera>Aceptar la versión y los datos</a>: su código se ejecutará con tu identidad abierta.</p>
+  <label for="frase-al-dia">Tu frase otra vez</label>
+  <input id="frase-al-dia" type="password" name="frase" autocomplete="current-password" required>
+  {% endif %}
+  <button type="submit">{{ "Volver a intentarlo" if hecho else "Poner al día" }}</button>
+</form>
+{% endif %}
+<p><a href="{{ url_for('inicio') }}">Volver al Resumen</a></p>
+{% endblock %}

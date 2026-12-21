@@ -6,13 +6,27 @@
 Quedan así cuando una entrada del mapa se quita a mano o en un cambio del repo de datos. Solo se enseñan los
 nombres: no se descifra nada.</p>
 
+{% if duplicados %}
+<section class="caja" id="ensayo-duplicados">
+  <h2>Simulación: quitar los duplicados</h2>
+  <p>Cada una vale lo mismo que un secreto del mapa: quitarlas no pierde nada.</p>
+  <ul>{% for s in duplicados %}<li><code>{{ s.clave }}</code>, igual que {% for n in s.igual_a %}<a href="{{ url_for('ver_secreto', nombre=n) }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}</li>{% endfor %}</ul>
+  <p class="suave">Después se regeneran las huellas. El mapa no cambia.</p>
+  <form method="post" action="{{ url_for('duplicados_aplicar') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+    <button type="submit">Quitar {{ duplicados|length }} del vault</button>
+    <a class="boton secundario" href="{{ url_for('vault_sobrantes') }}">Cancelar</a>
+  </form>
+</section>
+{% endif %}
+
 {% if elegido %}
 <section class="caja" id="ensayo">
   <h2>Simulación: quitar {{ elegido.clave }}</h2>
   <ul>
     <li>Se quita <code>{{ elegido.clave }}</code> del vault ({{ elegido.seccion }}).</li>
     <li>Se regeneran las huellas. El mapa no cambia: esta clave no está en él.</li>
-    <li>Después hace falta «Publicar» (el botón de arriba), como con cualquier otro cambio.</li>
+    <li>{% if publicar_solo %}Después se guarda y se sube solo, como cualquier otro cambio.{% else %}Después hace falta «Publicar» (el botón de arriba), como con cualquier otro cambio.{% endif %}</li>
   </ul>
   {% if elegido.igual_a %}
   <p class="ok">Tiene el mismo valor que {% for n in elegido.igual_a %}<a href="{{ url_for('ver_secreto', nombre=n) }}">{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}:
@@ -30,6 +44,14 @@ nombres: no se descifra nada.</p>
 </section>
 {% endif %}
 
+{% set con_igual = sobrantes | selectattr("se_quita") | selectattr("igual_a") | list %}
+{% if con_igual and not duplicados %}
+<form method="post" action="{{ url_for('duplicados_ensayo') }}" id="quitar-duplicados">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button type="submit">Quitar los duplicados ({{ con_igual|length }})</button>
+  <span class="suave">Los que valen lo mismo que un secreto del mapa. Los demás, uno a uno.</span>
+</form>
+{% endif %}
 {% if sobrantes %}
 <div class="tabla"><table id="tabla-sobrantes"><caption class="solo-lector">Valores del vault sin secreto en el mapa</caption>
 <thead><tr><th scope="col">Clave</th><th scope="col">Sección</th><th scope="col">Mismo valor que</th><th scope="col"><span class="solo-lector">Acción</span></th></tr></thead>

@@ -109,7 +109,7 @@ def test_con_sops_de_verdad(checkout_sops, identidad_cifrada, clave_age, monkeyp
     assert "valor-entero" not in f.read_text()
     m = MotorPaquete(Config(modo="taller", datos=raiz, estado=estado))
     e = m.entornos()
-    assert e["rutas"] == ["development/panel/.env", "development/web/.env.local"]
+    assert e["rutas"] == ["development/panel/.env", "development/web/.env.local"] and e["por_maquina"] == {}
     assert e["destinatarios"] == [clave_age[1]] and not e["error"]
 
     cfg = Config(modo="taller", datos=raiz, estado=estado, identidad=identidad_cifrada, cookie_segura=False)

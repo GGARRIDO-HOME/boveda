@@ -207,14 +207,6 @@ def _peor3(niveles: list) -> str:
     return "grave" if "grave" in niveles else "leve" if "leve" in niveles else "ok"
 
 
-def secreto_mas_compartido(secretos: list) -> dict | None:
-    con_destinos = [s for s in secretos if s["destinos"]]
-    if not con_destinos:
-        return None
-    return max(con_destinos, key=lambda s: (len({(d.get("servicio"), str(d.get("ct"))) for d in s["destinos"]}),
-                                            -ord(s["nombre"][0])))
-
-
 # ── Páginas ──────────────────────────────────────────────────────────────────
 @bp.get("/buscar")
 def buscar():

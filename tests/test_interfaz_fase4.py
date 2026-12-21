@@ -123,6 +123,7 @@ def test_filtro_estado(lista, args, esperado):
 def test_el_tipo_y_las_pestanas_siguen_a_la_busqueda(lista):
     html = lista.get("/secretos?tipo=falta&q=tienda").get_data(as_text=True)
     assert '<option value="falta" selected>' in html and nombres(html) == ["tienda_db"]
+    assert re.search(r'<option value="services"\s*>De servicios \(2\)</option>', html)   # cuenta lo buscado, no todo
     assert re.search(r'>Todos <span class="cuenta">1</span>', html)            # las pestañas cuentan lo del tipo
     hay_que = re.search(r'href="([^"]+)"[^>]*><span class="punto p-grave"', html).group(1)
     assert "q=tienda" in hay_que and "tipo=falta" in hay_que and "nivel=grave" in hay_que

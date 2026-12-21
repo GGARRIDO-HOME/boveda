@@ -51,6 +51,14 @@
 </div>
 {% endif %}
 
+{% set conectados = arbol.nodos|selectattr("conectado")|list %}
+{% if desbloqueada and conectados|length > 1 %}
+<form method="post" action="{{ url_for('nodos_web.configurar_todos') }}" class="enlinea" id="configurar-todos" data-hoja>
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button type="submit" class="secundario">Enviar la configuración a todos los nodos</button>
+  <span class="suave">Tras instalar una versión con receptor nuevo. La lista de CT y VM se actualiza sola cada día.</span>
+</form>
+{% endif %}
 {% for n in arbol.nodos %}
 {% set ms = n.maquinas|selectattr("clave", "in", visibles)|list %}
 {% if ms or not nivel %}

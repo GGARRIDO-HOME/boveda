@@ -89,6 +89,7 @@ def test_el_menu_lateral_del_prototipo(abierto):
 
 
 def test_la_pagina_de_una_maquina(abierto):
+    abierto.post("/entregar/ensayo", {"ct": "201"})     # 0.8.14 (A8): «Importar» junta lo que vio la simulación
     html = abierto.get("/maquinas/201").get_data(as_text=True)
     assert "<h1>CT 201" in html and 'href="/programas/tienda"' in html
     assert "Simular cambios</button>" in html and 'href="/programas/nuevo?ct=201"' in html
@@ -181,18 +182,24 @@ def test_sin_desbloquear_el_nodo_no_ensena_su_direccion(tmp_path, estado, doble,
 def test_adoptar_en_ct_y_vm_y_no_en_una_maquina_con_nombre(tmp_path, estado, doble, reloj, desbloqueo_simulado):
     """0.5: una VM también se adopta (por la orden del nodo, leer_adoptar; o por ssh y qm guest exec sin nodos)."""
     nav = _con_topologia(tmp_path, estado, doble, reloj, "topologia:\n  vms: [202]\n")
+    doble.solo_ct[202] = ["SOLO_EN_LA_VM"]
+    for ct in ("201", "202"):                           # 0.8.14 (A8): lo que vio la simulación, en «Importar»
+        nav.post("/entregar/ensayo", {"ct": ct})
     assert 'href="/adoptar/201"' in nav.get("/maquinas/201").get_data(as_text=True)
     assert 'href="/adoptar/202"' in nav.get("/maquinas/202").get_data(as_text=True)
 
 
-def test_tras_entregar_la_maquina_sale_entregada(abierto):
+def test_tras_entregar_la_maquina_sale_entregada(abierto, doble):
     """En las capturas de la 0.4.15: justo después de «Entregar», la portada seguía diciendo «Cambios sin entregar»."""
     import re
+    doble.solo_ct = {}                                  # la entrega deja el CT igual que la plantilla
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     pendiente = re.search(r'name="pendiente" value="([^"]+)"', html).group(1)
     r = abierto.post("/entregar/aplicar", {"pendiente": pendiente})
     assert r.status_code == 200 and 'href="/maquinas/201"' in r.get_data(as_text=True)     # «Volver», a la máquina
-    assert "Aplicado" in abierto.get("/maquinas/201").get_data(as_text=True)
+    # 0.8.14 (A2): tras entregar se vuelve a simular: la máquina dice lo que de verdad hay, no «Aplicado».
+    cab = abierto.get("/maquinas/201").get_data(as_text=True).split("<h1>", 1)[1].split("</h1>")[0]
+    assert "Al día" in cab
     assert "con cambios sin entregar" not in abierto.get("/infraestructura").get_data(as_text=True)
     assert "con cambios sin entregar" not in abierto.get("/salud").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})            # un ensayo nuevo vuelve a mandar

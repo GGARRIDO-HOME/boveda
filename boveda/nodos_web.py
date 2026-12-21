@@ -84,6 +84,39 @@ def actualizar_inventario(nombre: str):
     return True, f"{nombre}: {cts} CT y {len(limpio) - cts} VM"
 
 
+INVENTARIO_VIDA = 86400          # 0.8.14 (A7): la lista de CT y VM de un nodo se refresca sola si tiene más de un día
+_intentos: dict = {}             # (estado, nodo) -> cuándo se intentó: un nodo que no contesta no se reintenta en cada visita
+
+
+def refrescar_viejos() -> list:
+    """0.8.14 (A7): al abrir Infraestructura, el inventario (solo lectura en el nodo) de cada nodo conectado que tenga
+    más de un día o ninguno. Un fallo deja el inventario de antes y no se reintenta hasta el día siguiente.
+    -> [(nodo, ok)] de los que se intentaron."""
+    import datetime
+    import time
+    try:
+        nodos = NC.cargar(_estado())
+    except NC.ErrorNodos:
+        return []
+    inv = NC.cargar_inventario(_estado())
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    hechos = []
+    for n in sorted(nodos):
+        try:
+            edad = (ahora - datetime.datetime.fromisoformat((inv.get(n) or {}).get("cuando") or "")).total_seconds()
+        except (TypeError, ValueError):
+            edad = float("inf")
+        clave = (str(_estado()), n)
+        if edad < INVENTARIO_VIDA or time.time() - _intentos.get(clave, float("-inf")) < INVENTARIO_VIDA:
+            continue
+        _intentos[clave] = time.time()
+        ok, _ = actualizar_inventario(n)
+        if ok:
+            _intentos.pop(clave, None)
+        hechos.append((n, ok))
+    return hechos
+
+
 def _respuesta(nombre: str, codigo: int, **extra):
     """Tras una acción, a la página de donde vino: la del nodo (0.4.15) o la lista de «Nodos»."""
     if request.form.get("volver") == "nodo":
@@ -210,6 +243,27 @@ def configurar(nodo):
     r = A.motor().nodo("configurar", nombre, g.sesion.clave())
     A.auditar("nodo-configurar", nodo=nombre, resultado="ok" if r.ok else "fallo")
     return _respuesta(nombre, 200 if r.ok else 502, resultado=(nombre, r.ok, r.texto))
+
+
+@bp.post("/nodos-configurar-todos")
+@A.requiere_desbloqueo
+@A.escritura()
+def configurar_todos():
+    """0.8.14 (A7): «Enviar la configuración a todos los nodos» de una vez (tras instalar una versión con receptor
+    nuevo). Firma con la sesión abierta. Sigue con el siguiente aunque uno falle, y dice cuál."""
+    try:
+        nodos = sorted(NC.cargar(_estado()))
+    except NC.ErrorNodos as e:
+        return A.error(str(e), 409)
+    resultados = []
+    for nombre in nodos:
+        r = A.motor().nodo("configurar", nombre, g.sesion.clave())
+        A.auditar("nodo-configurar", nodo=nombre, resultado="ok" if r.ok else "fallo")
+        resultados.append({"etiqueta": nombre, "ok": r.ok, "texto": r.texto})
+    ok = all(r["ok"] for r in resultados)
+    return render_template("resultado.html", titulo="Configuración de los nodos", ok=ok, resultados=resultados,
+                           texto="" if ok else "Algún nodo no la aceptó: mira cuál abajo.",
+                           volver=url_for("infraestructura")), 200 if ok else 502
 
 
 @bp.post("/nodos/<nodo>/quitar")

@@ -15,6 +15,10 @@
 {% if configuracion %}<div class="aviso">Copiadas a la plantilla como configuración, con el valor que tienen en el CT: {{ configuracion|join(", ") }}.</div>{% endif %}
 {% for r in resultados or [] %}<h2>{{ r.etiqueta or ("CT " ~ r.ct) }} · <span class="{{ 'ok' if r.ok else 'mal' }}">{{ "bien" if r.ok else "mal" }}</span></h2>
 <pre>{{ r.texto }}</pre>{% endfor %}
+{% if comprobacion %}<h2>Comprobación tras entregar</h2>
+<ul id="comprobacion">{% for c in comprobacion %}<li>{{ "Máquina " ~ c.ct }}: <strong class="{{ c.clase }}">{{ c.texto }}</strong>
+  {% if c.diferencias %}<ul>{% for d in c.diferencias %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}</ul>
+{% endif %}
 {% if filas %}<h2>Verificación</h2><div class="tabla"><table><caption class="solo-lector">Resultado de la verificación</caption><tr><th scope="col">CT</th><th scope="col">Variable</th><th scope="col">Estado</th></tr>
 {% for f in filas %}<tr><td>{{ f.ct }}</td><td>{{ f.var }}</td><td class="{{ 'ok' if f.estado == 'OK' else 'mal' }}">{{ f.estado }}</td></tr>{% endfor %}
 </table></div>{% endif %}

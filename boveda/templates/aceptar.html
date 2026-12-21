@@ -25,6 +25,7 @@
     <label for="frase-motor">Tu frase otra vez</label>
     <input id="frase-motor" type="password" name="frase" autocomplete="current-password" required>
     <button type="submit" class="peligro fuerte">Aceptar esta versión y estos datos</button>{{ ayuda("salud.aceptar_motor") }}
+    <button type="submit" class="secundario" formaction="{{ url_for('poner_al_dia_post') }}">Aceptar y poner al día</button>
   </form>
   {% else %}<p class="suave">Al desbloquear se enseña lo que hay que revisar, y se acepta con la misma frase.</p>{% endif %}
 {% endif %}

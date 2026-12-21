@@ -46,6 +46,7 @@ huellas es una ruta.
     BOVEDA_EMPAQUETADO    «docker» en la imagen (Dockerfile): solo cambia cómo se dice que se actualiza. Exige personal
     BOVEDA_COOKIE_SEGURA  1 = cookie Secure (por defecto 1)
     BOVEDA_SESION_MIN     minutos sin uso hasta bloquear (15)
+    BOVEDA_PUBLICAR_SOLO  guardar y subir solo cada cambio aplicado (1); 0 = con el botón «Publicar»
     BOVEDA_INTENTOS       fallos de frase por login de Tailscale (o IP) y ventana (5)
     BOVEDA_VENTANA_MIN    ventana del límite de intentos (15)
     BOVEDA_PIMIENTA       pimienta de las huellas (HOMELAB_PIMIENTA, su nombre de antes de la 0.4, sigue valiendo;
@@ -181,6 +182,8 @@ class Config:
     sin_tailscale: bool = False
     cookie_segura: bool = True
     sesion_min: int = 15
+    # 0.8.14 (A3): cada cambio aplicado se guarda y se sube solo; «Publicar» solo sale si eso falla.
+    publicar_solo: bool = True
     # 0.7.5: horas como mucho desde que se desbloqueó, se use o no (0 = sin tope).
     sesion_max_horas: int = 12
     intentos: int = 5
@@ -263,6 +266,7 @@ class Config:
             sin_tailscale=_bool("BOVEDA_SIN_TAILSCALE", False),
             cookie_segura=_bool("BOVEDA_COOKIE_SEGURA", True),
             sesion_min=_int("BOVEDA_SESION_MIN", 15),
+            publicar_solo=_bool("BOVEDA_PUBLICAR_SOLO", True),
             sesion_max_horas=_int("BOVEDA_SESION_MAX_HORAS", 12),
             intentos=_int("BOVEDA_INTENTOS", 5),
             ventana_min=_int("BOVEDA_VENTANA_MIN", 15),

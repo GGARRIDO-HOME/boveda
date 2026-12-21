@@ -18,6 +18,9 @@ def _conectado(tmp_path, estado, doble, reloj):
 
 def test_comprobar_guarda_el_inventario_y_el_arbol_lo_ensena(tmp_path, estado, doble, reloj, desbloqueo_simulado):
     nav = _conectado(tmp_path, estado, doble, reloj)
+    # 0.8.14 (A7): sin inventario (o con uno de más de un día), abrir Infraestructura ya lo pide al nodo.
+    assert "CT 205" in nav.get("/infraestructura").get_data(as_text=True)
+    NC.guardar_inventario(estado, "nodo5", [], "2099-01-01T00:00:00+00:00")
     assert "CT 205" not in nav.get("/infraestructura").get_data(as_text=True)
     r = nav.post("/nodos/nodo5/comprobar", {"volver": "nodo"})
     assert r.status_code == 200 and "3 CT y 2 VM" in r.get_data(as_text=True)

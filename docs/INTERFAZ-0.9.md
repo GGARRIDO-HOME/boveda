@@ -446,7 +446,23 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
 - El candado del cerrojo va en la cabecera. Con el cerrojo cogido o con una operación a medias, «Aplicar» sale
   apagado y dice por qué.
 
+**I3.**
+- A2: tras entregar, `comprobar_entregadas` vuelve a simular (solo lectura) las máquinas tocadas.
+- A3: `Config.publicar_solo` (`BOVEDA_PUBLICAR_SOLO`, encendido por defecto). Tras un POST que salió bien, se guarda
+  con `mensaje_automatico` (nombres sacados de la auditoría, nunca un valor) y se sube si hay remoto. No con una
+  operación a medias ni con el cerrojo de otro.
+- A4: `/poner-al-dia`, ofrecido en el Resumen cuando hay más de una cosa que la bóveda puede hacer sola, y en
+  `/aceptar` («Aceptar y poner al día»).
+- A5: Rotar busca las copias al abrirse si no hay una búsqueda vigente (una hora, mismo estado).
+- A6: `_plan_retirar`. Un destino sin servicio deja sin plan (se dice por qué).
+- A7: `nodos_web.refrescar_viejos` al abrir Infraestructura con la sesión abierta; `/nodos-configurar-todos`. La
+  versión del receptor de un nodo no se conoce, así que la línea sale siempre que haya más de un nodo.
+- A8: `exploraciones.json` y una sola sección «Importar de…» en la ficha.
+- A9: `/vault/sobrantes-duplicados/ensayo|aplicar`.
+- A11: un POST sin sesión enseña el desbloqueo (en la hoja si vino de una) y vuelve a la página del campo `_desde`
+  (lo pone `static/confirmar.js`; la web no manda Referer).
+- A12: «Nueva clave» con el tipo elegido; «Añadir servicio» desde una máquina o un fichero ya llegaba relleno.
+
 ## Siguiente paso
 
-I3 (automatizaciones A2, A4–A9, A11 y A12; A3, publicar solo) y después la 0.9.0 (Avisos y la comprobación
-nocturna).
+La 0.9.0: Avisos (ya en Configuración) y A10, la comprobación nocturna.

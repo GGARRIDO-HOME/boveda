@@ -2,6 +2,22 @@
 // pendiente); esto solo evita un clic por descuido y abre las ayudas «ⓘ». Sin JS todo sigue funcionando: el «ⓘ» es
 // un enlace a /ayuda y los formularios se envían sin preguntar.
 
+// 0. 0.8.14 (A11): cada formulario POST lleva la página desde la que se envía («_desde»). Si la acción pide la sesión
+// abierta, el desbloqueo vuelve ahí. La web no manda Referer (Referrer-Policy: no-referrer), por eso va en el cuerpo.
+// En fase de captura: antes de que la hoja lea el formulario.
+document.addEventListener("submit", function (ev) {
+  var f = ev.target;
+  if (!f || !f.method || f.method.toLowerCase() !== "post" || !f.querySelector) { return; }
+  var d = f.querySelector("input[name=_desde]");
+  if (!d) {
+    d = document.createElement("input");
+    d.type = "hidden";
+    d.name = "_desde";
+    f.appendChild(d);
+  }
+  d.value = location.pathname + location.search;
+}, true);
+
 // 1. Pedir confirmación en los formularios con data-confirmar (0.4.14: con un diálogo propio, no window.confirm).
 document.addEventListener("submit", function (ev) {
   var f = ev.target;

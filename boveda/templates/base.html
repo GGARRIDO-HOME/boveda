@@ -84,7 +84,7 @@
   {% if con_menu and desbloqueada and (pendiente.sin_guardar or pendiente.sin_subir) %}
   {# 0.8.5: «Publicar» = guardar y subir en un paso. Sin JS: un <details> con el formulario. #}
   <details class="publicar" id="publicar">
-    <summary class="boton pendiente" id="pendiente-guardar" title="Nada se publica solo">{{ icono("nube") }}<span class="texto-cab">Publicar </span>({{ pendiente.sin_guardar or pendiente.sin_subir }})</summary>
+    <summary class="boton pendiente" id="pendiente-guardar" title="{{ 'No se pudo publicar solo' if publicar_solo else 'Nada se publica solo' }}">{{ icono("nube") }}<span class="texto-cab">Publicar </span>({{ pendiente.sin_guardar or pendiente.sin_subir }})</summary>
     <form method="post" action="{{ url_for('guardar_publicar') }}" class="caja" autocomplete="off">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       {% if pendiente.sin_guardar %}
@@ -113,7 +113,7 @@
         <button type="submit" class="secundario" aria-label="Bloquear">{{ icono("abierto") }}<span class="texto-cab">Bloquear</span></button>
       </form>
     {% else %}
-      <a class="boton" href="{{ url_for('desbloquear') }}">{{ icono("candado") }}Desbloquear</a>
+      <a class="boton" href="{{ url_for('desbloquear', siguiente=aqui) if aqui and request.endpoint != 'desbloquear' else url_for('desbloquear') }}" data-hoja>{{ icono("candado") }}Desbloquear</a>
     {% endif %}
   </div>
   {% endif %}

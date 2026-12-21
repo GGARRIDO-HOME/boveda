@@ -440,15 +440,16 @@ def test_buscar_copias(abierto, doble):
 
 
 # ── Retirar ───────────────────────────────────────────────────────────────────
-def test_retirar_con_destinos_primero_los_pasos(abierto, doble):
+def test_retirar_con_destinos_enseña_el_plan(abierto, doble):
+    # 0.8.14 (A6): ya no hay lista de pasos manuales: el plan quita la variable, entrega y después lo quita.
     html = abierto.get("/secretos/tienda_db/retirar").get_data(as_text=True)
-    assert "Borrar no revoca" in html and "Primero, los pasos" in html
-    assert abierto.post("/secretos/tienda_db/retirar/ensayo").status_code == 409
+    assert "Borrar no revoca" in html and 'id="plan-retirar"' in html and "DB_PASSWORD" in html
+    assert abierto.post("/secretos/tienda_db/retirar/ensayo").status_code == 200
 
 
 def test_retirar_sin_destinos(abierto, doble):
     html = abierto.post("/secretos/libre_jwt/retirar/ensayo").get_data(as_text=True)
-    assert "Se quita del vault" in html
+    assert "Lo quita del vault" in html
     r = abierto.post("/secretos/libre_jwt/retirar/aplicar", {"pendiente": _pendiente(html)})
     assert r.status_code == 200 and "revoca" in r.get_data(as_text=True).lower()
     assert "LIBRE_JWT" not in doble.vault["services"]
