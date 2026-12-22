@@ -36,7 +36,9 @@ def _pagina(codigo: int = 200, **extra):
 @bp.get("/configuracion/avisos")
 @A.requiere_desbloqueo
 def pagina():
-    return _pagina()
+    # Se elige el tipo con un botón y solo se enseña su formulario (?tipo=correo|telegram|webhook).
+    tipo = request.args.get("tipo", "")
+    return _pagina(tipo_elegido=tipo if tipo in AV.TIPOS else "")
 
 
 @bp.post("/configuracion/avisos/alta")

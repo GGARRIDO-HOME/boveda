@@ -45,9 +45,11 @@ th { font-size: .85rem; color: var(--suave); font-weight: 600; }
 form { margin: 0; }
 form.enlinea { display: inline; }
 label { display: block; margin: .6rem 0 .2rem; font-weight: 600; }
-input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
-  width: 100%; max-width: 32rem; padding: .45rem .5rem; font: inherit; border: 1px solid var(--borde-campo);
+input:not([type]), input[type=text], input[type=password], input[type=number], input[type=search], input[type=email], input[type=url], input[type=tel], select, textarea {
+  width: 100%; max-width: 32rem; padding: .45rem .5rem; font: inherit; font-weight: 400; border: 1px solid var(--borde-campo);
   border-radius: 4px; background: var(--entrada); color: var(--texto); }
+input[size] { width: auto; }
+.formulario label > input:not([type=checkbox]):not([type=radio]), .formulario label > select { display: block; margin-top: .25rem; }
 textarea { min-height: 6rem; font-family: ui-monospace, monospace; }
 button, .boton { display: inline-block; padding: .45rem .9rem; font: inherit; border-radius: 4px;
                  border: 1px solid var(--acento); background: var(--acento); color: var(--boton-texto); cursor: pointer;
@@ -121,8 +123,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 dialog h2 { margin: 0 0 .6rem; font-size: 1.15rem; }
 dialog p { margin: .5rem 0; }
 dialog .cuidado { border-left: 3px solid var(--ojo); padding-left: .6rem; }
-dialog form { margin-top: .8rem; display: flex; justify-content: flex-end; gap: .4rem; }
-dialog form button { margin: 0; }
+dialog:where(:not(.hoja)) form { margin-top: .8rem; display: flex; justify-content: flex-end; gap: .4rem; }
+dialog:where(:not(.hoja)) form button { margin: 0; }
 
 details.mas > summary, details.avanzado > summary { cursor: pointer; display: inline-flex; align-items: center;
          min-height: 2.5rem; padding: .35rem .9rem; border: 1px solid var(--acento); border-radius: 4px;
@@ -340,7 +342,7 @@ button, .boton { border-radius: 9px; font-weight: 580; font-size: .92rem; displa
 button:hover, .boton:hover { filter: brightness(.94); }
 button.secundario, .boton.secundario { border-color: var(--linea); color: var(--texto); }
 button.secundario:hover, .boton.secundario:hover { background: var(--claro); filter: none; }
-input[type=text], input[type=password], input[type=number], input[type=search], select, textarea { border-radius: 8px;
+input:not([type]), input[type=text], input[type=password], input[type=number], input[type=search], input[type=email], input[type=url], input[type=tel], select, textarea { border-radius: 8px;
   padding: .55rem .7rem; }
 .etiqueta { border-radius: 7px; padding: .1rem .55rem; font-weight: 550; font-size: .8rem; background: var(--fondo);
             color: var(--suave); }

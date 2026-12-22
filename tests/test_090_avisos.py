@@ -43,7 +43,9 @@ def test_configuracion_lleva_a_avisos(abierto):
     html = abierto.get("/configuracion").get_data(as_text=True)
     assert 'href="/configuracion/avisos"' in html and "llega con la 0.9.0" not in html
     html = abierto.get("/configuracion/avisos").get_data(as_text=True)
-    assert 'id="sin-canales"' in html and 'id="alta-telegram"' in html and "@BotFather" in html
+    assert 'id="sin-canales"' in html and 'id="tipos-canal"' in html and 'id="alta-telegram"' not in html
+    html = abierto.get("/configuracion/avisos?tipo=telegram").get_data(as_text=True)
+    assert 'id="alta-telegram"' in html and 'id="alta-correo"' not in html and "@BotFather" in html
 
 
 def test_avisos_pide_la_sesion_desbloqueada(nav):

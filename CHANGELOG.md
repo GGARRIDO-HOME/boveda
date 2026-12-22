@@ -1,5 +1,19 @@
 # Cambios
 
+## 0.9.5
+Seguridad: no
+
+Arreglos de interfaz vistos al probar la 0.9.4. No cambia el receptor: no hace falta volver a pegar nada en los nodos.
+
+- **Desbloquear**: en la hoja, el campo de la frase ya no se estira al lado del texto; el texto va debajo. La regla
+  de los diálogos de confirmación (botones en fila) ya no se aplica a los formularios de las hojas.
+- **Campos de texto**: los que no llevan `type` y los de correo tienen el mismo estilo que los demás (antes salían
+  pequeños y grises), y su texto ya no sale en negrita.
+- **Avisos**: se elige el tipo de canal (Correo, Telegram, Webhook) con un botón y solo sale su formulario, con cada
+  campo debajo de su etiqueta.
+- **Firma**: al dar de alta una passkey de firma, la página se recarga y la passkey sale en la lista sin tener que
+  recargar a mano.
+
 ## 0.9.4
 Seguridad: no
 

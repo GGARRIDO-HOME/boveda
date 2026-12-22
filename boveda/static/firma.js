@@ -40,6 +40,17 @@
     }
     return JSON.stringify(s);
   }
+  // Ir a la página que dice la bóveda. Si es esta misma con otro ancla, assign() solo movería la vista y no se
+  // vería la passkey nueva: entonces se recarga.
+  function ir(url) {
+    var a = new URL(url, window.location.href);
+    if (a.pathname === window.location.pathname && a.search === window.location.search) {
+      window.location.hash = a.hash;
+      window.location.reload();
+    } else {
+      window.location.assign(a.href);
+    }
+  }
   function mensaje(caja, texto) {
     var m = caja.querySelector("[data-firma-mensaje]");
     if (m) { m.textContent = texto; }
@@ -54,7 +65,7 @@
       return navigator.credentials.create({ publicKey: op });
     }).then(function (c) {
       return enviar(caja.getAttribute("data-enviar"), { _csrf: csrf, respuesta: credencial(c), nombre: nombre.value });
-    }).then(leer).then(function (d) { window.location.assign(d.ir); })
+    }).then(leer).then(function (d) { ir(d.ir); })
       .catch(function (e) { mensaje(caja, e.message || String(e)); });
   }
   function firmar(caja) {
@@ -67,7 +78,7 @@
     }).then(function (c) {
       mensaje(caja, "Mandando lo firmado a cada máquina…");
       return enviar(caja.getAttribute("data-enviar"), { _csrf: csrf, respuesta: credencial(c) });
-    }).then(leer).then(function (d) { window.location.assign(d.ir); })
+    }).then(leer).then(function (d) { ir(d.ir); })
       .catch(function (e) { mensaje(caja, e.message || String(e)); });
   }
   document.addEventListener("click", function (ev) {

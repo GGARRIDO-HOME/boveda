@@ -51,7 +51,9 @@
     <p class="suave">Al guardarlo, la bóveda manda un código por él; escríbelo aquí y desde entonces lo usa. La
       contraseña, el token o la dirección del webhook se guardan en el estado de la bóveda (solo los lee ella) y
       no se vuelven a enseñar.</p>
-    {% for t, nombre_tipo in tipos.items() %}
+    <p id="tipos-canal">¿Por dónde quieres que te avise?<br>
+    {% for t, nombre_tipo in tipos.items() %}<a class="boton{% if t != tipo_elegido %} secundario{% endif %}" href="{{ url_for('avisos_web.pagina', tipo=t) }}#alta-canal"{% if t == tipo_elegido %} aria-current="true"{% endif %}>{{ nombre_tipo }}</a>{% endfor %}</p>
+    {% for t, nombre_tipo in tipos.items() if t == tipo_elegido %}
     <form method="post" action="{{ url_for('avisos_web.alta') }}" class="formulario" id="alta-{{ t }}">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="tipo" value="{{ t }}">
       <fieldset><legend>{{ nombre_tipo }}</legend>
