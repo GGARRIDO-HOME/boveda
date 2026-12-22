@@ -11,6 +11,9 @@ Arreglos de interfaz vistos al probar la 0.9.4. No cambia el receptor: no hace f
   pequeños y grises), y su texto ya no sale en negrita.
 - **Avisos**: se elige el tipo de canal (Correo, Telegram, Webhook) con un botón y solo sale su formulario, con cada
   campo debajo de su etiqueta.
+- **Versión mínima**: ya no sube en cada versión, solo en las que arreglan algo de seguridad (`docs/FIRMA.md`).
+  La de esta es v0.9.3, la última con `Seguridad: sí`, y la regla de la CI no deja ponerla por debajo de esa. El
+  suelo de una instalación nunca baja: donde ya se instaló la 0.9.4, sigue en v0.9.4.
 - **Firma**: al dar de alta una passkey de firma, la página se recarga y la passkey sale en la lista sin tener que
   recargar a mano.
 

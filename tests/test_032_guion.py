@@ -275,5 +275,4 @@ def test_etiqueta_por_defecto_es_la_version_del_paquete():
     version = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     m = re.search(r"^ETIQUETA=(\S+)$", TEXTO, re.M)
     assert m and m.group(1) == f"v{version}", (m and m.group(1), version)
-    minima = (RAIZ / "empaquetado/version-minima").read_text(encoding="ascii").strip()
-    assert minima == f"v{version}"
+    # La mínima ya no tiene que ser la propia versión (0.9.5): la vigila tests/regla_version_minima.py.

@@ -93,4 +93,8 @@ def problemas(raiz: pathlib.Path) -> list[str]:
             continue
         if otra is None:
             out.append(f"{v} es posterior a la 0.3.0 y no lleva «Seguridad: sí» ni «Seguridad: no»")
+        # Con «Seguridad: no» la mínima puede quedarse atrás, pero nunca por debajo de la última versión que arregló
+        # algo de seguridad: si no, la web podría volver a la que tenía el fallo.
+        elif otra == "sí" and _num(v) < _num(version) and _tupla(minima) < _num(v):
+            out.append(f"la mínima ({minima}) es anterior a {v}, que arregla algo de seguridad: tiene que ser v{v} o posterior")
     return out

@@ -27,3 +27,10 @@ MUTANTES = [
      "",
      f"{T}test_la_passkey_nueva_se_ve_sin_recargar_a_mano"),
 ]
+
+MUTANTES += [
+    ("095 la mínima baja de la última de seguridad", "tests/regla_version_minima.py",
+     'elif otra == "sí" and _num(v) < _num(version) and _tupla(minima) < _num(v):',
+     'elif False:',
+     "tests/test_031_ayudante.py::test_con_seguridad_no_la_minima_no_baja_de_la_ultima_que_arreglo_seguridad"),
+]

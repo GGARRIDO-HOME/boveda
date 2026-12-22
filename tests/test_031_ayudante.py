@@ -77,6 +77,16 @@ def test_con_seguridad_no_la_minima_puede_ser_anterior(tmp_path):
     assert RVM.problemas(r) == []
 
 
+def test_con_seguridad_no_la_minima_no_baja_de_la_ultima_que_arreglo_seguridad(tmp_path):
+    cambios = ("# Cambios\n\n## 0.3.3\nSeguridad: no\n- c\n\n## 0.3.2\nSeguridad: sí\n- b\n\n"
+               "## 0.3.1\nSeguridad: no\n- a\n")
+    baja = _arbol(tmp_path / "baja", version="0.3.3", minima="v0.3.1", changelog=cambios)
+    assert RVM.problemas(baja) == ["la mínima (v0.3.1) es anterior a 0.3.2, que arregla algo de seguridad: "
+                                   "tiene que ser v0.3.2 o posterior"]
+    assert RVM.problemas(_arbol(tmp_path / "justa", version="0.3.3", minima="v0.3.2", changelog=cambios)) == []
+    assert RVM.problemas(_arbol(tmp_path / "igual", version="0.3.3", minima="v0.3.3", changelog=cambios)) == []
+
+
 def test_sin_linea_de_seguridad_una_version_posterior_a_la_0_3_0_no_cumple(tmp_path):
     # M3 (revisión de la 0.3.1, ronda 4): desde la 0.3.0 en adelante la línea es obligatoria.
     r = _arbol(tmp_path, version="0.3.1", minima="v0.3.0", changelog="# Cambios\n\n## 0.3.1\n- algo\n")

@@ -91,7 +91,8 @@ antes de firmarse. Si no, una web comprometida podría volver a la versión vuln
 posterior a la 0.3.0: una versión sin ella no cumple. El integrador la pone al cerrar cada versión.
 
 - `Seguridad: sí` → `empaquetado/version-minima` tiene que ser `vX.Y.Z` de esa misma versión.
-- `Seguridad: no` → la mínima puede ser una anterior (la que ya haya).
+- `Seguridad: no` → la mínima puede ser una anterior, pero no por debajo de la última versión con `Seguridad: sí`
+  (desde la 0.9.5; antes la mínima era siempre la propia versión).
 - Dos líneas exactas en una sección no cumplen.
 - Cualquier línea del CHANGELOG que empiece por «Seguridad» y no sea exactamente una de las dos (`- Seguridad: sí`,
   `**Seguridad: sí**`, `Seguridad: si`, `seguridad: sí`, `Seguridad: parcial`…) hace fallar la regla. No se puede saltar con
