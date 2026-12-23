@@ -44,6 +44,8 @@ DOMINIO_PANEL = re.compile(r"^[a-z0-9.-]+\.[a-z]{2,}(/[^\s'\"<>]*)?$")
 VIDA_COPIAS = 3600                       # una búsqueda de copias vale una hora para autorizar una rotación
 HUELLA_BD = re.compile(r"^[0-9a-f]{10}$")
 log = logging.getLogger("boveda.acceso")
+# 0.9.6: lo que acaba de hacerse, para enseñarlo una vez en la página a la que se vuelve (por sesión, en memoria).
+HECHOS: dict = {}
 
 
 class Conflicto(Exception):
@@ -1767,7 +1769,8 @@ def _registrar(app: Flask) -> None:
         from . import quien_entra as QE
         claves_cuando, lugares = QE.cargar(cfg().estado)
         claves_maquina = lugares.get(destino) if claves_cuando else None        # 0.9.1: lo último que dijo
-        return render_template("maquina.html", m=m, bloques=bloques, ESTADOS=INF.ESTADOS, usados=usados,
+        hecho = HECHOS.pop(g.sesion.sid, None) if desbloqueada() else None
+        return render_template("maquina.html", m=m, bloques=bloques, hecho=hecho, ESTADOS=INF.ESTADOS, usados=usados,
                                migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), enteros=enteros,
                                enteros_abre=abre, pendientes=pend, solo_maquina=solo_maquina, nivel=nivel,
                                nivel_que=NV.QUE_PUEDE, sin_canal=sin_canal, claves_maquina=claves_maquina,
@@ -3545,15 +3548,29 @@ def _registrar(app: Flask) -> None:
             abort(404)
         return ct
 
-    @app.get("/adoptar/<ct>")
-    @requiere_desbloqueo
-    def adoptar(ct):
-        ct = _destino_adoptable(ct)
+    def _pagina_adoptar(ct, codigo=200, error=None):
         variables = _solo_ct(ct)
         for v in variables:                       # solo lectura: la huella con pimienta, nunca el valor
             _, info = motor().huella_captura(ct, v["ruta"], v["var"], "services")
             v["huella"], v["huella_motivo"] = info["huella"], info["motivo"]
-        return render_template("adoptar.html", ct=ct, variables=variables, modos=S.MODOS)
+            v["secreta"] = S.parece_secreto(v["var"])        # 0.9.6: viene marcada «secreto»; la persona decide
+        return render_template("adoptar.html", ct=ct, variables=variables, modos=S.MODOS, error=error), codigo
+
+    @app.get("/adoptar/<ct>")
+    @requiere_desbloqueo
+    def adoptar(ct):
+        return _pagina_adoptar(_destino_adoptable(ct))
+
+    def _adoptado(ct, ctv, texto, avisos=(), salida=""):
+        """0.9.6: tras importar, se vuelve a simular la máquina (así lo importado deja de salir como «solo en la
+        máquina») y se va a su ficha con el resultado. Un fallo de la simulación no deshace la importación."""
+        try:
+            ensayar(ctv)
+        except Exception:                                   # noqa: BLE001 - lo importado ya está guardado
+            log.exception("simular tras importar en %s", ct)
+            avisos = [*avisos, "No se pudo volver a simular la máquina: pulsa «Simular cambios» para confirmar."]
+        HECHOS[g.sesion.sid] = {"texto": texto, "avisos": list(avisos), "salida": salida}
+        return redirect(url_for("maquina", destino=str(ct)), 303)
 
     @app.post("/adoptar/<ct>")
     @requiere_desbloqueo
@@ -3579,8 +3596,8 @@ def _registrar(app: Flask) -> None:
                     raise S.EntradaInvalida(f"{v['servicio']} no está en `despliegues`.")
                 configuracion.append(var)
         if not elegidas and not configuracion:
-            return render_template("resultado.html", titulo="Adoptar", ok=True,
-                                   texto="No se marcó ninguna variable.", volver=url_for("adoptar", ct=ct))
+            return _pagina_adoptar(ct, 400, error="No has marcado ninguna variable: elige en cada una «secreto» o "
+                                                  "«configuración». Con «dejar» no se importa nada.")
         lineas_conf = _lineas_de_configuracion(ct, [candidatas[v] for v in configuracion])
         if not elegidas:
             antes_tpl = {candidatas[v]["servicio"]: motor().plantilla(candidatas[v]["servicio"]) for v in configuracion}
@@ -3593,9 +3610,8 @@ def _registrar(app: Flask) -> None:
                             motor().editar_plantilla(svc, lambda t, x=tpl: x)
                     raise
             auditar("adoptar", ct=ct, secretos=[], configuracion=configuracion)
-            return render_template("resultado.html", titulo=f"Adoptado en CT{ct}", ok=True,
-                                   texto=f"{len(configuracion)} variable(s) de configuración copiadas del CT a la "
-                                         "plantilla, con el valor que tienen allí.", volver=url_for("adoptar", ct=ct))
+            return _adoptado(ct, ctv, f"Importadas {len(configuracion)} variable(s) de configuración: copiadas a la "
+                                      f"plantilla con el valor que tienen allí ({', '.join(configuracion)}).")
         mapa = motor().mapa()
         for _, nombre, _, _ in elegidas:
             if MT.seccion_de(mapa, nombre):
@@ -3639,10 +3655,11 @@ def _registrar(app: Flask) -> None:
             aviso = regenerar_huellas()
             ext("diario").cerrar(op, "completada")
         auditar("adoptar", ct=ct, secretos=[n for _, n, _, _ in elegidas], configuracion=configuracion)
-        return render_template("resultado.html", titulo=f"Adoptado en CT{ct}", ok=True, avisos=[aviso] if aviso else [],
-                               configuracion=configuracion, salida=r.texto,
-                               texto="Capturados sin enseñar el valor, dados de alta y referenciados en la plantilla.",
-                               volver=url_for("adoptar", ct=ct))
+        texto = (f"Importados {len(elegidas)} secreto(s): capturados sin enseñar el valor, dados de alta y "
+                 "referenciados en la plantilla.")
+        if configuracion:
+            texto += f" Y {len(configuracion)} de configuración ({', '.join(configuracion)})."
+        return _adoptado(ct, ctv, texto, [aviso] if aviso else [], r.texto)
 
     # ── Guardar ──────────────────────────────────────────────────────────────
     @app.get("/guardar")

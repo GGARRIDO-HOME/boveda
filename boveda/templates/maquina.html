@@ -5,6 +5,11 @@
 {% block contenido %}
 {% set est = ESTADOS[m.estado] %}
 <h1>{{ m.texto }} <span class="etiqueta {{ est[1] }}">{{ est[0] }}</span>{{ ayuda("maquina.estado") }}</h1>
+{% if hecho %}<div class="aviso exito" role="status" id="hecho"><span class="ok">Hecho.</span> {{ hecho.texto }} La máquina se
+  ha vuelto a simular: lo de abajo ya lo tiene en cuenta.</div>
+{% for a in hecho.avisos %}<div class="aviso">{{ a }}</div>{% endfor %}
+{% if hecho.salida %}<details class="mas"><summary>Lo que dijo el motor</summary><pre>{{ hecho.salida }}</pre></details>{% endif %}
+{% endif %}
 {% set donde %}{% if m.nombre %} «{{ m.nombre }}»{% endif %}{% if m.nodo %} en el nodo {{ m.nodo }}{% endif %}{% if m.encendida is false %} · apagada{% endif %}{% endset %}
 {% if m.tipo == "CT" %}<p class="suave">Contenedor de Proxmox{{ ayuda("glosario.ct") }}{{ donde }}.</p>
 {% elif m.tipo == "VM" %}<p class="suave">Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{{ donde }}.</p>

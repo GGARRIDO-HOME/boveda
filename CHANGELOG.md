@@ -1,5 +1,21 @@
 # Cambios
 
+## 0.9.6
+Seguridad: no
+
+Arreglos vistos al importar en una máquina de verdad. No cambia el receptor: no hace falta volver a pegar nada en
+los nodos. La versión mínima sigue en v0.9.3.
+
+- **Importar lo que solo está en la máquina**: sin marcar nada, la página decía «Hecho. No se marcó ninguna
+  variable.» y «Volver» llevaba al mismo formulario; parecía que había importado. Ahora vuelve al formulario con un
+  error. Las variables que por su nombre parecen secretos (también `…_HASH`, `…_SESSION…`, `…_SIGNING…`, `…_KEYS`)
+  vienen marcadas «secreto»; las demás siguen en «dejar» para que decidas tú.
+- Tras importar, la bóveda vuelve a simular la máquina y te lleva a su ficha, que dice qué se importó. Lo importado
+  ya no sale como «solo en la máquina». Si la simulación falla, lo importado se queda y la ficha lo dice.
+- **Se ve cuando la bóveda trabaja**: al enviar un formulario, su botón enseña una rueda y no se puede volver a
+  pulsar, y sale una barra arriba. Al ir a una página que tarda (por ejemplo «Importarlas», que calcula las huellas
+  en la máquina), la misma barra. Dentro de una hoja, «Cargando…» con su rueda. Las descargas no se marcan.
+
 ## 0.9.5
 Seguridad: no
 

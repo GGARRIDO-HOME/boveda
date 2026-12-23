@@ -75,7 +75,8 @@ UNIDAD_WEB = re.compile(r"[A-Za-z0-9@_][A-Za-z0-9@_.-]{0,127}")
 # secreto las que cumplen VARIABLE_OK.
 VARIABLE_ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 PALABRAS_SECRETAS = ("PASSWORD", "PASSWD", "PASS", "PWD", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL", "SALT",
-                     "CLAVE", "CONTRASENA", "AUTH", "DSN", "DATABASE_URL", "WEBHOOK")
+                     "CLAVE", "CONTRASENA", "AUTH", "DSN", "DATABASE_URL", "WEBHOOK", "KEYS", "HASH", "SESSION",
+                     "SIGNING", "COOKIE", "CERT")
 
 
 def parece_secreto(nombre: str) -> bool:

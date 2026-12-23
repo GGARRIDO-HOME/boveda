@@ -35,8 +35,8 @@ No hay imagen publicada en ningún registro: la construyes tú desde una versió
 
 ```bash
 git clone https://github.com/GGARRIDO-HOME/boveda.git && cd boveda
-git -c gpg.ssh.allowedSignersFile=empaquetado/allowed_signers verify-tag v0.9.5   # «Good» y la huella del README
-git checkout v0.9.5
+git -c gpg.ssh.allowedSignersFile=empaquetado/allowed_signers verify-tag v0.9.6   # «Good» y la huella del README
+git checkout v0.9.6
 cd empaquetado/docker
 cp .env.ejemplo .env            # y rellénalo (abajo)
 docker compose build

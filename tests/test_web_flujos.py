@@ -464,7 +464,7 @@ def test_adoptar(abierto, doble):
     assert "VIEJA_SOLO_CT" in html
     r = abierto.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "secreto", "nombre_VIEJA_SOLO_CT": "vieja",
                                       "modo_VIEJA_SOLO_CT": "externa"})
-    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.status_code == 303 and r.headers["Location"].endswith("/maquinas/201"), r.get_data(as_text=True)
     e = yaml.safe_load(doble.texto_mapa)["services"]["vieja"]
     assert e["captura"] == ["201", "env_key", "/opt/tienda/.env", "VIEJA_SOLO_CT", "services"]
     assert e["destinos"] == [{"ct": 201, "servicio": "tienda", "var": "VIEJA_SOLO_CT"}]
@@ -770,7 +770,7 @@ def test_adoptar_muestra_la_huella_y_la_declara(abierto, doble):
     assert m, html
     r = abierto.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "secreto", "nombre_VIEJA_SOLO_CT": "vieja",
                                       "modo_VIEJA_SOLO_CT": "externa", "huella_VIEJA_SOLO_CT": m.group(1)})
-    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.status_code == 303, r.get_data(as_text=True)
     assert yaml.safe_load(doble.texto_mapa)["services"]["vieja"]["origen"]["huella"] == m.group(1)
 
 

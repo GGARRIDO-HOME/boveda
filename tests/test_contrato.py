@@ -305,7 +305,7 @@ def test_contrato_web_adoptar(propio):
     n.post("/entregar/ensayo", {"ct": "201"})
     r = n.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "secreto", "nombre_VIEJA_SOLO_CT": "vieja_solo_ct",
                                 "modo_VIEJA_SOLO_CT": "externa"})
-    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.status_code == 303, r.get_data(as_text=True)
     assert "algo-que-solo" not in r.get_data(as_text=True)
     assert "VIEJA_SOLO_CT" in m.claves_en_vault()["services"]
     assert bytes(m.revelar("vieja_solo_ct", "services", _clave(info))).decode() == "algo-que-solo-esta-en-el-ct-1234"

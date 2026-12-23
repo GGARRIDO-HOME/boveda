@@ -10,7 +10,7 @@
     <p>El kit ya se descargó. Si lo has perdido, pide que reabran este paso desde la consola (ver el LEEME del
       código, <code>boveda.pasos_recuperacion</code>).</p>
   {% else %}
-    <form method="post" action="{{ url_for('instalar.kit_descargar') }}" class="caja">
+    <form method="post" action="{{ url_for('instalar.kit_descargar') }}" class="caja" data-sin-espera>
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <button type="submit">Descargar el kit (una sola vez)</button>
     </form>

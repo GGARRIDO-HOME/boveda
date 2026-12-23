@@ -31,7 +31,7 @@ solo si su huella es la de arriba, y no lleva ningún secreto.</p>
 <p class="suave">Descarga el programa, cópialo a la máquina como <code>boveda-alta</code> (por ejemplo con
 <code>scp</code>) y allí, en la misma carpeta:</p>
 <pre class="orden">{{ linea_descargado }}</pre>
-<form method="post" action="{{ url_for('destinos_web.descargar') }}" class="enlinea">
+<form method="post" action="{{ url_for('destinos_web.descargar') }}" class="enlinea" data-sin-espera>
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {% for k in ("nombre", "host", "puerto", "usuario", "modo") %}<input type="hidden" name="{{ k }}" value="{{ c[k] }}">{% endfor %}
   <input type="hidden" name="raices" value="{{ raices }}"><input type="hidden" name="ssh_usuarios" value="{{ ssh_usuarios }}"><input type="hidden" name="ip" value="{{ ip }}">

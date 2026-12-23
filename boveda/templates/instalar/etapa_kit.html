@@ -5,7 +5,7 @@
   {% if vk.descargado %}
     <p>✔ Kit descargado.</p>
   {% else %}
-    <form method="post" action="{{ url_for('instalar.kit_descargar') }}" class="caja">
+    <form method="post" action="{{ url_for('instalar.kit_descargar') }}" class="caja" data-sin-espera>
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <p>Lleva tu identidad cifrada, la pimienta{% if vk.firma %} y la clave de firma de los nodos{% endif %}, cifradas, y
         un LEEME con cómo restaurar. Se descarga <strong>una sola vez</strong>.</p>

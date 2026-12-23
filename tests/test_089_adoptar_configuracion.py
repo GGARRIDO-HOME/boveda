@@ -15,7 +15,7 @@ def test_configuracion_copia_la_linea_del_ct(abierto, doble):
     antes_mapa = doble.texto_mapa
     r = abierto.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "configuracion"})
     html = r.get_data(as_text=True)
-    assert r.status_code == 200, html[-600:]
+    assert r.status_code == 303 and r.headers["Location"].endswith("/maquinas/201"), html[-600:]
     tpl = doble.plantillas["tienda"]
     assert 'VIEJA_SOLO_CT="modo rapido"' in tpl
     assert "tok-del-ct" not in tpl and "pw-del-ct" not in tpl, "solo llega la línea pedida"
@@ -33,7 +33,7 @@ def test_configuracion_y_secretos_a_la_vez(abierto, doble, app):
         "solo_ct": ["VIEJA_SOLO_CT", "OTRA_SOLO_CT"], "solo_tpl": [], "error": ""}])
     r = abierto.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "secreto", "nombre_VIEJA_SOLO_CT": "vieja",
                                       "modo_VIEJA_SOLO_CT": "externa", "accion_OTRA_SOLO_CT": "configuracion"})
-    assert r.status_code == 200, r.get_data(as_text=True)[-600:]
+    assert r.status_code == 303, r.get_data(as_text=True)[-600:]
     tpl = doble.plantillas["tienda"]
     assert "VIEJA_SOLO_CT=${SECRET:vieja}" in tpl and "OTRA_SOLO_CT=1" in tpl
     assert "vieja" in yaml.safe_load(doble.texto_mapa)["services"]
@@ -53,5 +53,7 @@ def test_dejar_no_toca_nada(abierto, doble):
     _preparar(abierto, doble)
     antes = doble.plantillas["tienda"]
     r = abierto.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "ignorar"})
-    assert r.status_code == 200 and "No se marcó ninguna variable" in r.get_data(as_text=True)
+    html = r.get_data(as_text=True)
+    assert r.status_code == 400 and 'id="adoptar-error"' in html and "No has marcado ninguna variable" in html
+    assert 'action="/adoptar/201"' in html, "vuelve al mismo formulario"
     assert doble.plantillas["tienda"] == antes

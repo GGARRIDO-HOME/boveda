@@ -671,3 +671,20 @@ a.nodo-arbol { display: flex; width: 100%; align-items: center; gap: .55rem; bac
 a.nodo-arbol small { display: block; color: var(--suave); font-size: .8rem; font-weight: 400; overflow-wrap: anywhere; }
 a.nodo-arbol.est-leve { background: var(--arena); border-color: var(--ojo); } a.nodo-arbol.est-grave { background: var(--rosa); border-color: var(--mal); }
 a.nodo-arbol.sel { outline: 3px solid var(--acento); outline-offset: 1px; }
+
+/* 0.9.6: la bóveda está trabajando (static/ocupado.js). Una barra fina arriba y el botón pulsado con su rueda. */
+.barra-ocupado { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000; overflow: hidden;
+  background: color-mix(in srgb, var(--acento) 25%, transparent); }
+.barra-ocupado::before { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--acento);
+  animation: barra-ocupado 1.1s ease-in-out infinite; }
+.barra-ocupado[hidden] { display: none; }
+@keyframes barra-ocupado { from { left: -35%; } to { left: 100%; } }
+button.ocupado, button.ocupado:disabled { cursor: progress; opacity: .8; }
+button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { content: ""; display: inline-block;
+  width: .9em; height: .9em; margin-right: .45em; vertical-align: -.12em; border: 2px solid currentColor;
+  border-right-color: transparent; border-radius: 50%; animation: rueda-ocupado .7s linear infinite; }
+@keyframes rueda-ocupado { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .barra-ocupado::before { animation: none; left: 0; width: 100%; opacity: .6; }
+  button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { animation-duration: 2s; }
+}
