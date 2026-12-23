@@ -17,7 +17,8 @@ def _pendiente(html):
 def test_tras_entregar_vuelve_a_simular_sin_entregar_dos_veces(abierto, doble):
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     antes = len(doble.llamadas)
-    html = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)}).get_data(as_text=True)
+    html = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"}).get_data(
+        as_text=True)
     despues = [c for c in doble.llamadas[antes:] if c[0] in ("desplegar", "ensayo")]
     assert despues == [("desplegar", 201), ("ensayo", 201)]
     assert 'id="comprobacion"' in html and "Máquina 201" in html

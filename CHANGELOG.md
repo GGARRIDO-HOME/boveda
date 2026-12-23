@@ -1,5 +1,26 @@
 # Cambios
 
+## 0.9.9
+Seguridad: no
+
+Arreglos vistos al aplicar en una máquina de verdad y un fallo de la rotación de MySQL. No cambia el receptor: no hace
+falta volver a pegar nada en los nodos. La versión mínima sigue en v0.9.3.
+
+- **Aplicar ya no borra en silencio lo que solo tiene la máquina**: el `.env` se escribe entero, y lo que la plantilla
+  no tenía desaparecía (en una máquina de verdad, las dos variables del proxy de scraping). Ahora el desplegador no
+  escribe nada mientras quede alguna sin confirmar. Vale para todo lo que despliega: aplicar, rotar, cambiar un valor
+  y retirar (que confirma solo las variables que retira). En la simulación sale la lista, con «Importarlas antes» y
+  una casilla «Sí, sobran: quitarlas de la máquina»; el botón dice cuántas se quitan.
+- **Rotar una clave de MySQL** leía al revés el resultado de escribir en los destinos con formato: si todo iba bien
+  salía con error y la contraseña ya cambiada; si fallaba un destino decía «Rotado». Ahora, como el de PostgreSQL:
+  si algo falla devuelve la anterior a la base, al vault (con los bytes de antes, no con `git checkout`) y a los
+  destinos con formato.
+- **Importar**: una variable que está en varios servicios de la misma máquina se importa en todos (un solo secreto,
+  con un destino por servicio), y si su valor no es el mismo en todos los ficheros no se importa. Ya no se ofrece lo
+  que la plantilla tiene: con una simulación vieja se podían duplicar secretos con otro nombre.
+- **Secretos que cambiaron en la máquina**: los que no tienen huella en el registro también se pueden marcar; la
+  bóveda guarda el valor de la máquina con su huella.
+
 ## 0.9.8
 Seguridad: no
 

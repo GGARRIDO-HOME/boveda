@@ -17,8 +17,8 @@
   <p><strong>{{ QUE.get(b.veredicto, b.veredicto) }}</strong> <span class="suave">({{ b.veredicto }})</span>{% if b.error %} · <span class="mal">{{ b.error }}</span>{% endif %}</p>
   {% if b.diff %}<p>Cambian: {{ b.diff|join(", ") }}</p>{% endif %}
   {% if b.solo_tpl %}<p>Nuevas (solo en la plantilla): {{ b.solo_tpl|join(", ") }}</p>{% endif %}
-  {% if b.solo_ct %}<p class="ojo">Solo en el CT (se perderán al entregar): {{ b.solo_ct|join(", ") }} ·
-    <a href="{{ url_for('adoptar', ct=ct) }}">adoptarlas</a></p>{% endif %}
+  {% if b.solo_ct %}<p class="ojo">Solo en la máquina (se perderán al aplicar): {{ b.solo_ct|join(", ") }} ·
+    <a href="{{ url_for('adoptar', ct=ct) }}">importarlas</a></p>{% endif %}
 </div>
 {% endfor %}
 {% for f in formateados or [] %}
@@ -29,10 +29,21 @@
 </div>
 {% endfor %}
 {% if pendiente %}
-{# 0.8.14 (A1): sin «¿Seguro?»: la simulación de arriba ya es la confirmación. #}
+{# 0.8.14 (A1): sin «¿Seguro?»: la simulación de arriba ya es la confirmación. 0.9.9: salvo si se pierde algo. #}
 <form method="post" action="{{ url_for('entregar_aplicar') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  {% if perdidas %}
+  <div class="aviso grave" id="se-perderian" role="alert">
+    <p><strong>Al aplicar se quitarán de la máquina {{ perdidas|length }} variable(s) que la bóveda no conoce:</strong>
+      {% for v in perdidas %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+      Si la aplicación las usa, dejará de tenerlas.</p>
+    <p><a class="boton" href="{{ url_for('adoptar', ct=ct) }}">Importarlas antes</a></p>
+    <label><input type="checkbox" name="quitar_solo_ct" value="1" required> Sí, sobran: quitarlas de la máquina</label>
+  </div>
+  <button type="submit" class="peligro">Aplicar y quitar {{ perdidas|length }} variable(s)</button>{{ ayuda("glosario.entregar") }}
+  {% else %}
   <button type="submit">Aplicar cambios</button>{{ ayuda("glosario.entregar") }}
+  {% endif %}
 </form>
 {% else %}<p class="mal">El ensayo tiene errores: no se puede entregar.</p>{% endif %}
 {% endblock %}

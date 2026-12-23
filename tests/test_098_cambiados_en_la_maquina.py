@@ -180,10 +180,12 @@ def test_comparar_dice_cual_cambio_y_su_huella_nueva_sin_el_valor(juguete, monke
 
 def test_comparar_igual_sin_huella_y_fallo(juguete, monkeypatch):  # noqa: F811
     monkeypatch.setattr(A._huellas, "cargar_pimienta", lambda: b"p" * 32)
-    _con_ssh(monkeypatch, Ssh({"pct exec 917": VALOR + "\n"}))
+    _con_ssh(monkeypatch, Ssh({"pct exec 917": VALOR + "\n", "pct exec 918": VALOR + "\n"}))
     assert [s["estado"] for s in A.comparar_ct("917")["secretos"]] == ["igual"]
     assert A.comparar_ct("917")["secretos"][0]["huella_nueva"] == ""
-    assert [s["estado"] for s in A.comparar_ct("918")["secretos"]] == ["sin_huella"]
+    sin = A.comparar_ct("918")["secretos"]
+    assert [s["estado"] for s in sin] == ["sin_huella"]
+    assert sin[0]["huella_nueva"] == A._huellas.hp(VALOR, b"p" * 32), "la de la máquina, para poder guardarla"
     _con_ssh(monkeypatch, Ssh({"pct exec 917": "NOENCONTRADO\n"}))
     assert [s["estado"] for s in A.comparar_ct("917")["secretos"]] == ["fallo"]
 
@@ -206,3 +208,18 @@ def test_la_respuesta_del_motor_se_valida():
     assert [s["nombre"] for s in r["secretos"]] == ["bueno", "corta"]
     assert r["secretos"][1]["huella_nueva"] == ""
     assert _info_comparar("no json")["ok"] is False
+
+
+# ── 0.9.9: los que no tienen huella en el registro ─────────────────────────────
+
+def test_un_secreto_sin_huella_se_puede_guardar_con_la_de_la_maquina(abierto, con_captura):
+    # Como los seis de mytvtime: en el mapa, con su captura, pero sin `origen`.
+    con_captura.texto_mapa = con_captura.texto_mapa.replace(
+        "    origen: {ct: 201, clave: API_TOKEN, huella: abcdef0123}\n", "", 1)
+    html = abierto.get("/maquinas/201/cambiados").get_data(as_text=True)
+    assert 'id="cambiados-sin-huella"' in html and 'data-estado="sin_huella"' in html
+    assert 'name="quedarse" value="api_token"' in html
+    r = abierto.post("/maquinas/201/cambiados", {"quedarse": "api_token", "huella_api_token": _nueva()})
+    assert r.status_code == 303, r.get_data(as_text=True)[-600:]
+    origen = yaml.safe_load(con_captura.texto_mapa)["services"]["api_token"]["origen"]
+    assert origen == {"ct": 201, "clave": "API_TOKEN", "huella": _nueva()}

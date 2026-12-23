@@ -12,12 +12,20 @@
 {% else %}
 <p>La bóveda ha leído en la máquina cada secreto que guarda de ella y lo ha comparado con el suyo. Solo compara
   huellas: el valor no sale de la máquina.</p>
-{% if distintos %}
-<div class="aviso ojo" id="cambiados-aviso">{{ distintos|length }} secreto(s) tienen en la máquina un valor distinto
+{% set cambiados_n = distintos | selectattr("estado", "equalto", "distinta") | list | length %}
+{% set sin_huella_n = distintos | selectattr("estado", "equalto", "sin_huella") | list | length %}
+{% if cambiados_n %}
+<div class="aviso ojo" id="cambiados-aviso">{{ cambiados_n }} secreto(s) tienen en la máquina un valor distinto
   del que guarda la bóveda. <strong>Si aplicas cambios en esta máquina, la bóveda escribirá allí su valor y pisará el
   nuevo.</strong> Si el bueno es el de la máquina (por ejemplo, lo cambió el propio proyecto), márcalo y la bóveda se
   quedará con él.</div>
-{% else %}
+{% endif %}
+{% if sin_huella_n %}
+<div class="aviso" id="cambiados-sin-huella">{{ sin_huella_n }} secreto(s) no tienen huella en el registro: la bóveda
+  no puede saber si su valor es el que hay en la máquina. Si la aplicación funciona con el de la máquina, márcalos y la
+  bóveda lo guardará con su huella.</div>
+{% endif %}
+{% if not distintos %}
 <div class="aviso exito" id="cambiados-iguales">Ningún secreto ha cambiado: la máquina tiene los mismos valores que la bóveda.</div>
 {% endif %}
 <form method="post" action="{{ url_for('cambiados_post', destino=destino) }}"
@@ -27,12 +35,12 @@
   <thead><tr><th scope="col">Quedarse con el de la máquina</th><th scope="col">Secreto</th><th scope="col">Dónde</th><th scope="col">Estado</th><th scope="col">También va a</th></tr></thead>
   <tbody>
   {% for s in info.secretos %}<tr data-estado="{{ s.estado }}">
-    <td>{% if s.estado == "distinta" and s.huella_nueva and s.tipo == "env_key" %}<input type="checkbox" name="quedarse" value="{{ s.nombre }}" aria-label="Quedarse con el valor de la máquina para {{ s.nombre }}"><input type="hidden" name="huella_{{ s.nombre }}" value="{{ s.huella_nueva }}">{% elif s.estado == "distinta" %}<span class="suave">desde la consola</span>{% endif %}</td>
+    <td>{% if s.estado in ("distinta", "sin_huella") and s.huella_nueva and s.tipo == "env_key" %}<input type="checkbox" name="quedarse" value="{{ s.nombre }}" aria-label="Quedarse con el valor de la máquina para {{ s.nombre }}"><input type="hidden" name="huella_{{ s.nombre }}" value="{{ s.huella_nueva }}">{% elif s.estado in ("distinta", "sin_huella") %}<span class="suave">desde la consola</span>{% endif %}</td>
     <td class="sin-cortar"><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}"><code>{{ s.nombre }}</code></a></td>
     <td>{% if s.var %}<code>{{ s.var }}</code> <span class="suave">en {{ s.ruta }}</span>{% else %}<span class="suave">{{ s.tipo }}</span>{% endif %}</td>
     <td>{% if s.estado == "igual" %}<span class="ok">igual</span>
         {% elif s.estado == "distinta" %}<span class="ojo">cambió en la máquina</span>{% if s.huella_nueva %} <span class="suave">huella nueva <code>{{ s.huella_nueva }}</code></span>{% endif %}
-        {% elif s.estado == "sin_huella" %}<span class="suave">sin huella en el registro: no se puede comparar</span>
+        {% elif s.estado == "sin_huella" %}<span class="suave">sin huella en el registro: no se puede comparar</span>{% if s.huella_nueva %} <span class="suave">la de la máquina <code>{{ s.huella_nueva }}</code></span>{% endif %}
         {% else %}<span class="mal">no se pudo leer</span> <span class="suave">{{ s.motivo }}</span>{% endif %}</td>
     <td>{% if s.fuera %}{{ s.fuera|join(", ") }}{% else %}<span class="suave">—</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>

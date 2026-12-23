@@ -843,10 +843,14 @@ class MotorPaquete(Motor):
         r = self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct)), clave=clave, tiempo=300)
         return r, I.ensayo(r.texto)
 
-    def desplegar(self, ct, clave: str) -> Resultado:
+    def desplegar(self, ct, clave: str, quitar: list | None = None) -> Resultado:
         self._exigir_escritor()
-        return self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--aplicar", "--desatendido"),
-                            clave=clave, tiempo=900)
+        args = self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--aplicar", "--desatendido")
+        for v in sorted(set(quitar or ())):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", v):
+                raise S.EntradaInvalida("Nombre de variable no válido.")
+            args += ["--quitar", v]
+        return self._correr(args, clave=clave, tiempo=900)
 
     def poner(self, nombre: str, seccion: str, valor: bytes, clave: str) -> Resultado:
         self._exigir_escritor()

@@ -301,8 +301,8 @@ def test_aplicar_sin_ensayo_409(abierto, doble, ruta):
 def test_el_ensayo_se_usa_una_vez(abierto, doble):
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     pid = re.search(r'name="pendiente" value="([^"]+)"', html).group(1)
-    assert abierto.post("/entregar/aplicar", {"pendiente": pid}).status_code == 200
-    assert abierto.post("/entregar/aplicar", {"pendiente": pid}).status_code == 409
+    assert abierto.post("/entregar/aplicar", {"pendiente": pid, "quitar_solo_ct": "1"}).status_code == 200
+    assert abierto.post("/entregar/aplicar", {"pendiente": pid, "quitar_solo_ct": "1"}).status_code == 409
     assert [x for x in doble.llamadas if x[0] == "desplegar"] == [("desplegar", 201)]
 
 

@@ -56,7 +56,7 @@ def test_una_entrega_posterior_se_dice_en_la_tabla(abierto, doble):
     doble.solo_ct[201] = ["SOLO_AQUI"]
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     pendiente = re.search(r'name="pendiente" value="([^"]+)"', html).group(1)
-    assert abierto.post("/entregar/aplicar", {"pendiente": pendiente}).status_code == 200
+    assert abierto.post("/entregar/aplicar", {"pendiente": pendiente, "quitar_solo_ct": "1"}).status_code == 200
     html = abierto.get("/salud").get_data(as_text=True)
     # 0.8.14 (A2): la entrega ya vuelve a simular: no queda un «vuelve a simular para confirmarlo».
     assert "vuelve a simular para confirmarlo" not in html and "SOLO_AQUI" in html

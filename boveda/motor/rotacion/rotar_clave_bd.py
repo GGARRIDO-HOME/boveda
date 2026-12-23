@@ -245,29 +245,60 @@ def rotar_mysql(a) -> int:
     if not a.aplicar:
         print(f"\n  {GRIS}Ensayo. Añade --aplicar para rotar de verdad.{FIN}\n"); return 0
 
+    # 0.9.9: el resultado de propagar_formatos se leía al revés (es la lista de los que FALLARON): con todo bien
+    # salía con error y la contraseña ya cambiada; con un destino fallido decía «Rotado». Ahora sigue el mismo
+    # camino que PostgreSQL: se mira todo, y si algo falla se devuelve la anterior al servidor, al vault (con los
+    # bytes de antes, no con `git checkout`, que perdía lo no guardado) y a los destinos con formato.
     print(f"\n  1/4 escribiendo en el vault...")
+    original = _sops().read_bytes()     # para deshacer exacto, si hace falta
     vault[clave_vault] = nueva
-    if not escribir_vault(vault): return 1
+    if not escribir_vault(vault):
+        return 1
     print(f"      {VERDE}✓{FIN}")
 
     print(f"  2/4 SET PASSWORD en MariaDB...")
     if not mysql_cambiar(ct, a.rol, host, nueva):
-        subprocess.run(["git", "checkout", "--", str(_sops())], cwd=_datos.datos().raiz)
-        print(f"      {AMAR}vault restaurado. Nada ha cambiado.{FIN}"); return 1
+        if restaurar_vault(original):
+            print(f"      {AMAR}vault restaurado. Nada ha cambiado.{FIN}")
+        return 1
     print(f"      {VERDE}✓{FIN}")
 
     print(f"  3/4 propagando a los destinos con formato...")
-    if not propagar_formatos(clave_vault, nueva):
-        return 1
+    fallidos = propagar_formatos(clave_vault, nueva)
+    for f in fallidos:
+        print(f"  {ROJO}Fallo al escribir {f}.{FIN}")
 
     print(f"  4/4 comprobando la conexión con la contraseña nueva...")
-    if not mysql_comprobar(ct, a.rol, base, nueva):
-        print(f"\n  {ROJO}No conecta con la nueva. Revirtiendo...{FIN}")
-        mysql_cambiar(ct, a.rol, host, vieja)
-        subprocess.run(["git", "checkout", "--", str(_sops())], cwd=_datos.datos().raiz)
+    ok_conn = mysql_comprobar(ct, a.rol, base, nueva)
+    if ok_conn and not fallidos:
+        print(f"\n  {VERDE}Rotado.{FIN} {a.rol}: {h(vieja)} → {h(nueva)}\n")
+        return 0
+
+    motivo = "destinos con formato" if fallidos else "conexión"
+    print(f"\n  {ROJO}Falló ({motivo}). Revirtiendo...{FIN}")
+    # Primero el servidor: si no vuelve a la anterior, no se toca nada más (el vault y los destinos escritos con la
+    # nueva son los que cuadran con él).
+    if not mysql_cambiar(ct, a.rol, host, vieja):
+        print(f"  {ROJO}NO SE PUDO devolver la contraseña anterior a MariaDB.{FIN}")
+        print(f"  {AMAR}Se deja TODO con la NUEVA, que es la que tiene el servidor: el vault y los")
+        print(f"  destinos ya la llevan. Revisa a mano antes de tocar nada más.{FIN}")
         return 1
-    print(f"\n  {VERDE}Rotado.{FIN} {a.rol}: {h(vieja)} → {h(nueva)}\n")
-    return 0
+    print(f"  {VERDE}✓{FIN} contraseña anterior restaurada en MariaDB")
+    pendientes = []
+    if restaurar_vault(original):
+        print(f"  {VERDE}✓{FIN} vault restaurado (bytes de antes de la rotación)")
+    else:
+        pendientes.append("el vault sigue con la contraseña NUEVA: restáuralo a mano")
+    fallidos_vuelta = propagar_formatos(clave_vault, vieja)
+    for f in fallidos_vuelta:
+        pendientes.append(f"destino con formato sigue con la NUEVA: {f}")
+    if not fallidos_vuelta:
+        print(f"  {VERDE}✓{FIN} destinos con formato devueltos a la anterior")
+    if pendientes:
+        print(f"  {ROJO}NO DESHECHO, revisa a mano:{FIN}")
+        for p in pendientes:
+            print(f"    - {p}")
+    return 1
 
 
 def main() -> int:

@@ -2578,16 +2578,25 @@ def _registrar(app: Flask) -> None:
         r, bloques = ensayar(ct)
         formateados = _ensayar_formateados(ct)
         destinos = [{"nombre": f["secreto"], "indice": f["indice"]} for f in formateados]
-        p = nuevo_pendiente("desplegar", {"cts": [ct], "destinos": destinos})
+        # 0.9.9: lo que solo tiene la máquina se perdería al aplicar. Se enseña y hay que confirmarlo.
+        perdidas = sorted({v for b in bloques for v in (b.get("solo_ct") or [])})
+        p = nuevo_pendiente("desplegar", {"cts": [ct], "destinos": destinos, "perdidas": perdidas})
         auditar("ensayo", ct=ct)
         hay_error = any(b["veredicto"] == "ERROR" for b in bloques) or any(not f["info"]["ok"] for f in formateados)
-        return render_template("ensayo.html", bloques=bloques, formateados=formateados,
+        return render_template("ensayo.html", bloques=bloques, formateados=formateados, perdidas=perdidas,
                                pendiente=None if hay_error else p.id, ct=ct, texto=r.texto, aviso=aviso)
 
     @app.post("/entregar/aplicar")
     @requiere_desbloqueo
     @escritura()
     def entregar_aplicar():
+        previo = g.sesion.pendientes.get(request.form.get("pendiente", ""))
+        if previo is not None and previo.tipo == "desplegar" and ahora() - previo.creada <= VIDA_PENDIENTE \
+                and previo.datos.get("perdidas") and request.form.get("quitar_solo_ct") != "1":
+            # La simulación sigue valiendo: se puede volver atrás, marcar la casilla o importarlas antes.
+            return error("Al aplicar se quitarían de la máquina variables que la bóveda no conoce ("
+                         + ", ".join(previo.datos["perdidas"]) + "). Impórtalas antes, o marca «Sí, quitarlas de la "
+                         "máquina» si de verdad sobran.", 400)
         p = tomar_pendiente("desplegar")
         resultados, ok = [], True
         with motor().escritor(f"web entregar {p.datos['cts']} ({por()})"):
@@ -2603,7 +2612,7 @@ def _registrar(app: Flask) -> None:
                 if not r.ok:
                     break
             for ct in (p.datos["cts"] if ok else []):
-                r = motor().desplegar(ct, g.sesion.clave())
+                r = motor().desplegar(ct, g.sesion.clave(), p.datos.get("perdidas") or None)
                 ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
                 resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
                 if r.ok:
@@ -3230,8 +3239,9 @@ def _registrar(app: Flask) -> None:
             for linea in plan["lineas"]:
                 motor().editar_plantilla(linea["svc"], lambda t, v=linea["var"]: MT.quitar_linea_plantilla(t, v))
                 ext("diario").paso(op, f"{linea['svc']}:{linea['var']}", "quitada")
+            quitadas = sorted({linea["var"] for linea in plan["lineas"]}) or None   # 0.9.9: estas sí se quitan
             for ct in plan["cts"]:
-                r = motor().desplegar(ct, g.sesion.clave())
+                r = motor().desplegar(ct, g.sesion.clave(), quitadas)
                 ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
                 resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
                 ok &= r.ok
@@ -3503,11 +3513,33 @@ def _registrar(app: Flask) -> None:
             S.borrar(valor)
 
     # ── Adoptar ──────────────────────────────────────────────────────────────
+    def _en_plantilla(servicio) -> set:
+        try:
+            return {x["var"] for x in MT.variables_plantilla(motor().plantilla(servicio) or "")}
+        except Exception:                                   # noqa: BLE001 - sin plantilla legible, no se filtra
+            return set()
+
     def _solo_ct(ct: int) -> list:
-        out = []
+        """Lo que la última simulación vio solo en la máquina. 0.9.9: sin lo que la plantilla ya tiene. Una
+        simulación vieja (en el CT 917, anterior a unos datos aceptados después) ofrecía variables que ya eran
+        secretos con otro nombre, e importarlas los duplicaba."""
+        out, plantillas = [], {}
         for b in (ext("ensayos").leer().get(str(ct)) or {}).get("bloques", []):
+            svc = b.get("servicio")
+            if svc not in plantillas:
+                plantillas[svc] = _en_plantilla(svc)
             for var in b.get("solo_ct", []):
-                out.append({"var": var, "servicio": b.get("servicio"), "ruta": b.get("ruta")})
+                if var not in plantillas[svc]:
+                    out.append({"var": var, "servicio": svc, "ruta": b.get("ruta")})
+        return out
+
+    def _candidatas(ct) -> dict:
+        """0.9.9: var -> {var, servicio, ruta, usos: [{var, servicio, ruta}]}. Una variable que está en varios
+        servicios del mismo CT (SCRAPING_PROXY_URL en el backend y en el scraper del 917) se importa en todos."""
+        out = {}
+        for v in _solo_ct(ct):
+            c = out.setdefault(v["var"], {"var": v["var"], "servicio": v["servicio"], "ruta": v["ruta"], "usos": []})
+            c["usos"].append(v)
         return out
 
     def _lineas_de_configuracion(ct, variables: list) -> list:
@@ -3558,10 +3590,15 @@ def _registrar(app: Flask) -> None:
         return ct
 
     def _pagina_adoptar(ct, codigo=200, error=None):
-        variables = _solo_ct(ct)
+        variables = list(_candidatas(ct).values())
         for v in variables:                       # solo lectura: la huella con pimienta, nunca el valor
-            _, info = motor().huella_captura(ct, v["ruta"], v["var"], "services")
-            v["huella"], v["huella_motivo"] = info["huella"], info["motivo"]
+            huellas = []
+            for u in v["usos"]:
+                _, info = motor().huella_captura(ct, u["ruta"], v["var"], "services")
+                huellas.append(info)
+            v["huella"], v["huella_motivo"] = huellas[0]["huella"], huellas[0]["motivo"]
+            v["distinta"] = len({h["huella"] for h in huellas}) > 1     # no es el mismo valor en todos sus ficheros
+            v["servicio"] = ", ".join(u["servicio"] for u in v["usos"])
             v["secreta"] = S.parece_secreto(v["var"])        # 0.9.6: viene marcada «secreto»; la persona decide
         return render_template("adoptar.html", ct=ct, variables=variables, modos=S.MODOS, error=error), codigo
 
@@ -3588,28 +3625,30 @@ def _registrar(app: Flask) -> None:
         ct = _destino_adoptable(ct)
         ctv = int(ct) if ct.isdigit() else ct          # en el mapa, un CT es un número y una máquina su nombre
         dep = despliegues()
-        candidatas = {v["var"]: v for v in _solo_ct(ct)}
+        candidatas = _candidatas(ct)
         elegidas, configuracion = [], []
         for var, v in candidatas.items():
             accion = request.form.get(f"accion_{var}", "ignorar")
+            if accion not in ("secreto", "configuracion"):
+                continue
+            for u in v["usos"]:
+                if u["servicio"] not in dep:
+                    raise S.EntradaInvalida(f"{u['servicio']} no está en `despliegues`.")
             if accion == "secreto":
                 nombre = S.validar_nombre(request.form.get(f"nombre_{var}") or var.lower())
                 modo = request.form.get(f"modo_{var}", "externa")
                 if modo not in S.MODOS:
                     raise S.EntradaInvalida("Modo desconocido.")
-                if v["servicio"] not in dep:
-                    raise S.EntradaInvalida(f"{v['servicio']} no está en `despliegues`.")
                 elegidas.append((var, nombre, modo, v))
-            elif accion == "configuracion":
-                if v["servicio"] not in dep:
-                    raise S.EntradaInvalida(f"{v['servicio']} no está en `despliegues`.")
+            else:
                 configuracion.append(var)
         if not elegidas and not configuracion:
             return _pagina_adoptar(ct, 400, error="No has marcado ninguna variable: elige en cada una «secreto» o "
                                                   "«configuración». Con «dejar» no se importa nada.")
-        lineas_conf = _lineas_de_configuracion(ct, [candidatas[v] for v in configuracion])
+        lineas_conf = _lineas_de_configuracion(ct, [u for v in configuracion for u in candidatas[v]["usos"]])
         if not elegidas:
-            antes_tpl = {candidatas[v]["servicio"]: motor().plantilla(candidatas[v]["servicio"]) for v in configuracion}
+            antes_tpl = {u["servicio"]: motor().plantilla(u["servicio"]) for v in configuracion
+                         for u in candidatas[v]["usos"]}
             with motor().escritor(f"web adoptar configuración CT{ct} ({por()})"):
                 try:
                     _poner_configuracion(lineas_conf)
@@ -3629,16 +3668,24 @@ def _registrar(app: Flask) -> None:
         # enseñó, debe coincidir: si el valor cambió desde entonces, no se adopta.
         huellas = {}
         for var, nombre, _, v in elegidas:
-            _, info = motor().huella_captura(ct, v["ruta"], var, "services")
-            if not info["ok"]:
-                raise Conflicto(f"No se puede calcular la huella de {var}: {info['motivo']}. No se adopta nada.")
+            vistas = set()
+            for u in v["usos"]:
+                _, info = motor().huella_captura(ct, u["ruta"], var, "services")
+                if not info["ok"]:
+                    raise Conflicto(f"No se puede calcular la huella de {var}: {info['motivo']}. No se adopta nada.")
+                vistas.add(info["huella"])
+            if len(vistas) > 1:
+                raise Conflicto(f"{var} no tiene el mismo valor en todos sus ficheros "
+                                f"({', '.join(u['ruta'] for u in v['usos'])}): no es un solo secreto. No se adopta nada.")
+            huella = vistas.pop()
             mostrada = request.form.get(f"huella_{var}", "")
-            if mostrada and mostrada != info["huella"]:
+            if mostrada and mostrada != huella:
                 raise Conflicto(f"{var} en el CT cambió desde que se mostró. Vuelve a abrir Adoptar y confírmalo.")
-            huellas[nombre] = info["huella"]
+            huellas[nombre] = huella
         antes_mapa = motor().mapa_texto()
-        antes_tpl = {v["servicio"]: motor().plantilla(v["servicio"]) for _, _, _, v in elegidas}
-        antes_tpl.update({candidatas[v]["servicio"]: motor().plantilla(candidatas[v]["servicio"]) for v in configuracion})
+        antes_tpl = {u["servicio"]: motor().plantilla(u["servicio"]) for _, _, _, v in elegidas for u in v["usos"]}
+        antes_tpl.update({u["servicio"]: motor().plantilla(u["servicio"]) for v in configuracion
+                          for u in candidatas[v]["usos"]})
         with motor().escritor(f"web adoptar CT{ct} ({por()})"):
             op = ext("diario").abrir("adoptar", ",".join(n for _, n, _, _ in elegidas), [str(ct)], por())
             try:
@@ -3646,10 +3693,11 @@ def _registrar(app: Flask) -> None:
                     entrada = {"rotacion": modo, "creado": datetime.date.today().isoformat(),
                                "origen": {"ct": ctv, "clave": var, "huella": huellas[nombre]},
                                "captura": [str(ct), "env_key", v["ruta"], var, "services"],
-                               "destinos": [{"ct": ctv, "servicio": v["servicio"], "var": var}]}
+                               "destinos": [{"ct": ctv, "servicio": u["servicio"], "var": var} for u in v["usos"]]}
                     motor().editar_mapa(lambda t, n=nombre, e=entrada: MT.anadir_entrada(t, "services", n, e))
-                    motor().editar_plantilla(v["servicio"], lambda t, x=var, n=nombre: MT.fijar_linea_plantilla(
-                        t, x, f"{x}=${{SECRET:{n}}}"))
+                    for u in v["usos"]:
+                        motor().editar_plantilla(u["servicio"], lambda t, x=var, n=nombre: MT.fijar_linea_plantilla(
+                            t, x, f"{x}=${{SECRET:{n}}}"))
                 _poner_configuracion(lineas_conf)
                 r = motor().capturar(ctv, g.sesion.clave(), [n for _, n, _, _ in elegidas])
                 if not r.ok or "No se escribe nada" in r.texto:
@@ -3694,7 +3742,8 @@ def _registrar(app: Flask) -> None:
             s["fuera"] = _destinos_fuera(mapa, s["seccion"], s["nombre"], destino)
         m = arbol()["maquinas"][destino]
         return render_template("cambiados.html", destino=destino, m=m, info=info, error=error,
-                               distintos=[s for s in info["secretos"] if s["estado"] == "distinta"]), codigo
+                               distintos=[s for s in info["secretos"] if s["estado"] in ("distinta", "sin_huella")
+                                          and s["huella_nueva"]]), codigo
 
     @app.get("/maquinas/<destino>/cambiados")
     @requiere_desbloqueo
@@ -3734,7 +3783,12 @@ def _registrar(app: Flask) -> None:
             op = ext("diario").abrir("quedarse-maquina", ",".join(lista), [destino], por())
             try:
                 for nombre, huella in elegidos:
-                    motor().editar_mapa(lambda t, n=nombre, h=huella: MT.fijar_huella_origen(t, n, h))
+                    e = mapa[MT.seccion_de(mapa, nombre)][nombre] or {}
+                    if isinstance(e.get("origen"), dict):
+                        motor().editar_mapa(lambda t, n=nombre, h=huella: MT.fijar_huella_origen(t, n, h))
+                    else:                   # 0.9.9: sin `origen` en el mapa: se le pone, con la huella
+                        origen = {"ct": destv, "clave": e["captura"][3], "huella": huella}
+                        motor().editar_mapa(lambda t, n=nombre, o=origen: MT.marcar_campo(t, n, "origen", o))
                 r = motor().capturar(destv, g.sesion.clave(), lista)
                 if not r.ok or "No se escribe nada" in r.texto:
                     raise Conflicto(f"La captura falló; se deja el mapa como estaba. {r.texto[-400:]}")

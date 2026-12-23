@@ -113,7 +113,8 @@ def huella_de_captura(ct: str, ruta: str, var: str, seccion: str) -> dict:
 def comparar_ct(ct: str) -> dict:
     """Cada secreto que la bóveda captura de `ct`, comparado con lo que hay ahora allí. SOLO LECTURA; ningún valor
     sale: por secreto, {nombre, seccion, tipo, ruta, var, estado, motivo} y, si cambió, `huella_nueva` (con pimienta).
-    estado: «igual», «distinta», «fallo» (no se pudo leer) o «sin_huella» (el mapa no declara con qué comparar).
+    estado: «igual», «distinta», «fallo» (no se pudo leer) o «sin_huella» (el mapa no declara con qué comparar; trae
+    también `huella_nueva`, la de lo que hay en la máquina).
     Es lo que paraba la importación en el CT 917: secretos ya guardados que el proyecto cambió en la máquina."""
     if not DONDE_OK.fullmatch(str(ct or "")):
         return {"ok": False, "motivo": "máquina no válida", "secretos": []}
@@ -132,10 +133,6 @@ def comparar_ct(ct: str) -> dict:
                 "motivo": "", "huella_nueva": ""}
         if c[2] == "env_key" and len(c) >= 5:
             item.update(ruta=str(c[3]), var=str(c[4]))
-        if not esp:
-            item["estado"] = "sin_huella"
-            salida.append(item)
-            continue
         try:
             r = capturar_una(c)
         except Exception as e:                       # noqa: BLE001 - se dice el motivo, sin el valor
@@ -145,10 +142,16 @@ def comparar_ct(ct: str) -> dict:
             item.update(estado="fallo", motivo=str(err or "la variable está vacía o no existe")[:200])
             salida.append(item)
             continue
+        texto = valor if isinstance(valor, str) else valor[0][1]
+        if not esp:
+            # 0.9.9: sin huella en el registro no hay con qué comparar; se da la de la máquina para poder guardarla
+            # (los seis secretos de mytvtime que llegaron con los datos del 22-12 sin `origen.huella`).
+            item.update(estado="sin_huella", huella_nueva=_huellas.hp(texto.rstrip("\n"), pim))
+            salida.append(item)
+            continue
         coincide, _ = coincide_huella(esp, valor, pim)
         item["estado"] = "igual" if coincide else "distinta"
         if not coincide:
-            texto = valor if isinstance(valor, str) else valor[0][1]
             item["huella_nueva"] = _huellas.hp(texto.rstrip("\n"), pim)
         salida.append(item)
     return {"ok": True, "motivo": "", "secretos": salida}

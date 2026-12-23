@@ -14,7 +14,7 @@
     <td><select name="accion_{{ v.var }}"><option value="ignorar">dejar</option><option value="secreto"{{ " selected" if v.secreta }}>secreto</option><option value="configuracion">configuración</option></select></td>
     <td><input type="text" name="nombre_{{ v.var }}" value="{{ v.var|lower }}" pattern="[a-z0-9_]+"></td>
     <td><select name="modo_{{ v.var }}">{% for m in modos %}<option {{ 'selected' if m == 'externa' }}>{{ m }}</option>{% endfor %}</select></td>
-    <td>{% if v.huella %}<code>{{ v.huella }}</code><input type="hidden" name="huella_{{ v.var }}" value="{{ v.huella }}">{% else %}<span class="mal">{{ v.huella_motivo }}</span>{% endif %}</td></tr>{% endfor %}
+    <td>{% if v.distinta %}<span class="mal">valor distinto en cada fichero: no es un solo secreto</span>{% elif v.huella %}<code>{{ v.huella }}</code><input type="hidden" name="huella_{{ v.var }}" value="{{ v.huella }}">{% else %}<span class="mal">{{ v.huella_motivo }}</span>{% endif %}</td></tr>{% endfor %}
   </table></div>
   <button type="submit">Importar los marcados</button>
 </form>

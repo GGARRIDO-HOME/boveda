@@ -123,7 +123,9 @@ class Motor(abc.ABC):
     def ensayo(self, ct: int, clave: str) -> tuple: ...             # (Resultado, bloques)
 
     @abc.abstractmethod
-    def desplegar(self, ct: int, clave: str) -> Resultado: ...
+    def desplegar(self, ct: int, clave: str, quitar: list | None = None) -> Resultado: ...
+    # 0.9.9: el desplegador no escribe si la máquina tiene variables que la plantilla no tiene, salvo las de
+    # `quitar` (las que la persona confirmó que sobran).
 
     @abc.abstractmethod
     def poner(self, nombre: str, seccion: str, valor: bytes, clave: str) -> Resultado: ...

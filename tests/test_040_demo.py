@@ -40,7 +40,10 @@ def test_el_motor_real_verifica_y_despliega_en_la_demo(montada):
         r, plan = motor.ensayo(201, clave.decode().strip())
         assert r.rc in (0, 1, 3), r.texto[-500:]
         with motor.escritor("prueba de la demo"):
+            # 0.9.9: la demo tiene VIEJA_SOLO_CT en la máquina: sin confirmarlo, el desplegador no escribe nada.
             r = motor.desplegar(201, clave.decode().strip())
+            assert not r.ok and "NO SE DESPLIEGA" in r.texto and "VIEJA_SOLO_CT" in r.texto
+            r = motor.desplegar(201, clave.decode().strip(), ["VIEJA_SOLO_CT"])
         assert r.ok, r.texto[-800:]
     finally:
         S.borrar(clave)

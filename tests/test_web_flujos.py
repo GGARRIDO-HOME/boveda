@@ -107,15 +107,16 @@ def test_alta_que_falla_en_el_vault_deshace_el_mapa(abierto, doble):
 def test_entregar_ensayo_y_confirmacion(abierto, doble):
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     assert "VIEJA_SOLO_CT" in html and "PARCIAL" in html
-    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)})
+    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"})
     assert r.status_code == 200 and "Hecho" in r.get_data(as_text=True)
+    assert ("desplegar-quitando", 201, "VIEJA_SOLO_CT") in doble.llamadas, "lo confirmado se pasa al desplegador"
     assert ("desplegar", 201) in doble.llamadas
 
 
 def test_entrega_fallida_deja_la_operacion_abierta(abierto, doble):
     doble.fallar["desplegar"] = "UNHEALTHY"
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
-    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)})
+    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"})
     assert "Falló" in r.get_data(as_text=True)
     assert "abierta" in abierto.get("/salud").get_data(as_text=True)
 
@@ -521,7 +522,7 @@ def test_entregar_se_para_si_el_estado_cambio_desde_el_ensayo(abierto, doble):
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     svc = next(iter(doble.plantillas))
     doble.plantillas[svc] = doble.plantillas[svc] + "NUEVA=${SECRET:api_token}\n"
-    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)})
+    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"})
     assert r.status_code == 409
     assert not any(l[0] == "desplegar" for l in doble.llamadas)
 
@@ -750,7 +751,7 @@ def test_entrega_incluye_los_destinos_de_formato_antes_del_desplegar(abierto, do
     _anadir_php(abierto)
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     assert "Se entregaría" in html and "/opt/tienda/config.php" in html
-    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)})
+    r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"})
     assert r.status_code == 200 and "Hecho" in r.get_data(as_text=True)
     llamadas = [x[0] for x in doble.llamadas]
     assert llamadas.index("entregar_destino") < llamadas.index("desplegar")

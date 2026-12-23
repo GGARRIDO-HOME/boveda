@@ -71,6 +71,9 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+VAR_ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+
+
 class Desplegador:
     def __init__(self, ct: str, programa: str = "desplegar", conector=None, esperar=None):
         self.ct = ct
@@ -88,6 +91,8 @@ class Desplegador:
         self.leido: dict = {}          # ruta -> bytes leídos al comparar (None si no existía): base de la huella previa
         self.secundarios: list = []    # 0.8.7: [(servicio, ruta)] de los demás programas del CT, en orden del mapa
         self.origen: str = ""          # con --ct-destino: el CT del que sale el programa (self.ct es el destino)
+        self.solo_ct: dict = {}        # 0.9.9: ruta -> variables que tiene la máquina y no la plantilla
+        self.quitar: set = set()       # 0.9.9: las de esas que la persona ha confirmado que sobran (--quitar VAR)
 
     # ── lugares ──────────────────────────────────────────────────────────────
     def _ct(self):
@@ -183,7 +188,13 @@ class Desplegador:
             return False
         for linea in comparar(local, remoto):
             out(linea)
+        self.solo_ct[ruta] = sorted(set(claves_env(remoto)) - set(claves_env(local)))
         return True
+
+    def se_perderian(self) -> dict:
+        """0.9.9: ruta -> variables de la máquina que el despliegue quitaría y nadie confirmó que sobran."""
+        return {r: [v for v in vs if v not in self.quitar] for r, vs in self.solo_ct.items()
+                if any(v not in self.quitar for v in vs)}
 
     def escribir_env(self, ct: str, ruta: str, texto: str) -> bool:
         """El .env entero, parcheado en memoria: se escribe con la huella de lo que se leyó al comparar.
@@ -427,6 +438,17 @@ class Desplegador:
         if not aplicar:
             out(f"\n{GRIS}Dry-run. Añade --aplicar para desplegar.{FIN}")
             return 0
+        # 0.9.9: el .env se escribe entero, así que lo que solo tiene la máquina desaparecería. En el CT 917 se
+        # perdieron así SCRAPING_PROXY_URL y SCRAPING_PROXY_SITES sin que nadie lo pidiera. Ahora no se escribe nada
+        # mientras quede alguna sin confirmar (--quitar VAR); vale para todo lo que despliega: entregar, rotar,
+        # cambiar un valor, retirar.
+        perdidas = self.se_perderian()
+        if perdidas:
+            err(f"\n{ROJO}NO SE DESPLIEGA: la máquina tiene variables que la plantilla no tiene y se perderían:{FIN}")
+            for r, vs in perdidas.items():
+                err(f"  {r}: {', '.join(vs)}")
+            err(f"  {AMAR}Impórtalas en la bóveda, o confirma que sobran (--quitar VAR). No se ha tocado nada.{FIN}")
+            return 1
         if not desatendido:
             out("")
             try:
@@ -480,6 +502,12 @@ class Desplegador:
         else:
             out(f"  {AMAR}{self.programa} {self.ct} --rollback {self.ts}{FIN}")
         return 1
+
+
+def claves_env(texto: str) -> list[str]:
+    """Los nombres de las variables de un .env, como los cuenta `comparar`."""
+    return [l.split("=", 1)[0].strip() for l in texto.splitlines()
+            if "=" in l and not l.startswith("#") and l.strip()]
 
 
 def comparar(local: str, remoto: str) -> list[str]:
@@ -541,7 +569,7 @@ def _motivo_no_destino(ct: str, nodo: str) -> str:
 
 def _argumentos(argv: list[str]) -> dict:
     a = {"ct": argv[0] if argv else "", "aplicar": False, "rollback": "", "desatendido": False,
-         "reiniciar": False, "servicio": "", "ct_destino": ""}
+         "reiniciar": False, "servicio": "", "ct_destino": "", "quitar": set()}
     resto = argv[1:]
     i = 0
     while i < len(resto):
@@ -560,6 +588,12 @@ def _argumentos(argv: list[str]) -> dict:
             a["rollback"] = x[len("--rollback="):]
         elif x == "--reiniciar":
             a["reiniciar"] = True
+        elif x == "--quitar":
+            if i + 1 >= len(resto) or not VAR_ENV.fullmatch(resto[i + 1]):
+                err("desplegar: --quitar: falta el nombre de la variable o no es un nombre válido")
+                raise Salir(2)
+            a["quitar"].add(resto[i + 1])
+            i += 1
         elif x in ("--ct-destino",):
             if i + 1 >= len(resto):
                 err(f"desplegar: {x}: falta el valor")
@@ -601,6 +635,7 @@ def _con_destino(a: dict, dep: "Desplegador", origen: str, programa: str) -> int
     nuevo.svc, nuevo.ruta, nuevo.secundarios = dep.svc, dep.ruta, list(dep.secundarios)
     nuevo.unidades, nuevo.reinicios, nuevo.pruebas = dep.unidades, dep.reinicios, dep.pruebas
     nuevo.origen = origen
+    nuevo.quitar = set(a["quitar"])
     try:
         return nuevo.desplegar(a["aplicar"], a["desatendido"])
     finally:
@@ -615,7 +650,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         a = _argumentos(argv)
         if not a["ct"]:
-            out(f"Uso: {programa} <CT> [--aplicar] [--rollback <ts>] [--desatendido]")
+            out(f"Uso: {programa} <CT> [--aplicar] [--rollback <ts>] [--desatendido] [--quitar VAR]...")
             return 1
         # Las tablas salen del registro y fallan CERRADO: una tabla a medias
         # desplegaría a medias.
@@ -655,6 +690,7 @@ def main(argv: list[str] | None = None) -> int:
             return dep.rollback(a["rollback"], a["aplicar"])
         if a["reiniciar"]:
             return dep.reiniciar(a["servicio"], a["aplicar"])
+        dep.quitar = set(a["quitar"])
         return dep.desplegar(a["aplicar"], a["desatendido"])
     except Salir as s:
         return s.codigo

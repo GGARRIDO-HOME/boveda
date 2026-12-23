@@ -287,11 +287,13 @@ class MotorDoble(Motor):
                                 "solo_tpl": [], "error": ""})
         return Resultado(0, "ensayo del doble"), bloques
 
-    def desplegar(self, ct, clave):
+    def desplegar(self, ct, clave, quitar=None):
         self._exigir_anclado()
         self._exigir_escritor()
         self._exigir_clave(clave)
         self._anotar("desplegar", ct)
+        if quitar:
+            self._anotar("desplegar-quitando", ct, *sorted(quitar))
         return self._fallo("desplegar") or Resultado(0, "✓ Despliegue completo")
 
     def poner(self, nombre, seccion, valor, clave):
@@ -538,9 +540,11 @@ class MotorDoble(Motor):
                 if not c or str(c[0]) != str(ct):
                     continue
                 cambio = self.cambiados.get(str(ct), {}).get(n)
+                sin_huella = not ((e or {}).get("origen") or {}).get("huella")
                 secretos.append({"nombre": n, "seccion": s, "tipo": c[1], "ruta": c[2] if c[1] == "env_key" else "",
                                  "var": c[3] if c[1] == "env_key" else "",
-                                 "estado": "distinta" if cambio else "igual", "motivo": "",
+                                 "estado": "sin_huella" if sin_huella and cambio else
+                                 ("distinta" if cambio else "igual"), "motivo": "",
                                  "huella_nueva": cambio or ""})
         return Resultado(0, "comparado"), {"ok": True, "motivo": "", "secretos": secretos}
 

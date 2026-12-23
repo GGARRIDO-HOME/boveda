@@ -96,7 +96,8 @@ def correr(argv, destino, monkeypatch):
 
 def test_se_comparan_escriben_y_reinician_todos(datos, monkeypatch):
     d = _destino()
-    assert correr(["201", "--aplicar", "--desatendido"], d, monkeypatch) == 0
+    # 0.9.9: LOG está en la máquina y no en la plantilla: hay que confirmar que se quita.
+    assert correr(["201", "--aplicar", "--desatendido", "--quitar", "LOG"], d, monkeypatch) == 0
     ops = d.operaciones()
     assert ops.count("leer") == 3 and ops.count("escribir") == 3
     assert ops.index("escribir") > max(i for i, o in enumerate(ops) if o == "leer"), "se compara todo antes"
