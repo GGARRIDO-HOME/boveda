@@ -672,12 +672,27 @@ a.nodo-arbol small { display: block; color: var(--suave); font-size: .8rem; font
 a.nodo-arbol.est-leve { background: var(--arena); border-color: var(--ojo); } a.nodo-arbol.est-grave { background: var(--rosa); border-color: var(--mal); }
 a.nodo-arbol.sel { outline: 3px solid var(--acento); outline-offset: 1px; }
 
-/* 0.9.6: la bóveda está trabajando (static/ocupado.js). Una barra fina arriba y el botón pulsado con su rueda. */
-.barra-ocupado { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000; overflow: hidden;
+/* 0.9.6/0.9.7: la bóveda está trabajando (static/ocupado.js). Un velo que difumina la página y no deja tocar nada
+   debajo, con una barra arriba, una rueda y cuánto lleva; el botón pulsado, con su rueda. */
+.velo-ocupado { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; cursor: progress;
+  background: color-mix(in srgb, var(--fondo) 55%, transparent);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: velo-entra .2s ease .12s both; }
+.velo-ocupado[hidden] { display: none; }
+@keyframes velo-entra { from { opacity: 0; } to { opacity: 1; } }
+.velo-caja { max-width: min(28rem, calc(100vw - 2rem)); padding: 1.4rem 1.6rem; text-align: center; cursor: default;
+  background: var(--caja); border: 1px solid var(--linea); border-radius: .6rem;
+  box-shadow: 0 .6rem 2rem rgb(0 0 0 / .18); }
+.velo-caja p { margin: .35rem 0; }
+.velo-titulo { font-weight: 600; font-size: 1.1rem; }
+.velo-salida { margin-top: .9rem !important; }
+.velo-salida button { margin-right: .4rem; }
+.rueda-ocupado { display: inline-block; width: 2rem; height: 2rem; border: 3px solid var(--acento);
+  border-right-color: transparent; border-radius: 50%; animation: rueda-ocupado .8s linear infinite; }
+.barra-ocupado { position: fixed; top: 0; left: 0; right: 0; height: 3px; overflow: hidden;
   background: color-mix(in srgb, var(--acento) 25%, transparent); }
 .barra-ocupado::before { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--acento);
   animation: barra-ocupado 1.1s ease-in-out infinite; }
-.barra-ocupado[hidden] { display: none; }
 @keyframes barra-ocupado { from { left: -35%; } to { left: 100%; } }
 button.ocupado, button.ocupado:disabled { cursor: progress; opacity: .8; }
 button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { content: ""; display: inline-block;
@@ -686,5 +701,7 @@ button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { 
 @keyframes rueda-ocupado { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .barra-ocupado::before { animation: none; left: 0; width: 100%; opacity: .6; }
+  .velo-ocupado { animation: none; }
+  .rueda-ocupado { animation-duration: 2s; }
   button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { animation-duration: 2s; }
 }

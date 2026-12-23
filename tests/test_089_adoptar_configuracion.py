@@ -21,7 +21,7 @@ def test_configuracion_copia_la_linea_del_ct(abierto, doble):
     assert "tok-del-ct" not in tpl and "pw-del-ct" not in tpl, "solo llega la línea pedida"
     # Las demás variables del fichero se piden tapadas: su valor no llega a la web.
     assert ("importar_env", "201", "/opt/tienda/.env", "API_TOKEN", "DB_PASSWORD") in doble.llamadas, doble.llamadas
-    assert doble.texto_mapa == antes_mapa and ("capturar", 201) not in doble.llamadas
+    assert doble.texto_mapa == antes_mapa and not [x for x in doble.llamadas if x[0] == "capturar"]
     assert "tok-del-ct" not in html and "pw-del-ct" not in html
 
 

@@ -49,8 +49,8 @@ def test_tras_importar_simula_y_va_a_la_ficha(abierto, doble):
     r = abierto.post("/adoptar/201", {"accion_VIEJA_SOLO_CT": "secreto", "nombre_VIEJA_SOLO_CT": "vieja",
                                       "modo_VIEJA_SOLO_CT": "externa"})
     assert r.status_code == 303 and r.headers["Location"].endswith("/maquinas/201")
-    assert ("capturar", 201) in doble.llamadas
-    assert doble.llamadas.index(("ensayo", 201)) > doble.llamadas.index(("capturar", 201)), doble.llamadas
+    assert ("capturar", 201, "vieja") in doble.llamadas
+    assert doble.llamadas.index(("ensayo", 201)) > doble.llamadas.index(("capturar", 201, "vieja")), doble.llamadas
     html = abierto.get("/maquinas/201").get_data(as_text=True)
     assert 'id="hecho"' in html and "Importados 1 secreto(s)" in html
     assert 'id="hecho"' not in abierto.get("/maquinas/201").get_data(as_text=True), "se enseña una vez"

@@ -469,7 +469,7 @@ def test_adoptar(abierto, doble):
     assert e["captura"] == ["201", "env_key", "/opt/tienda/.env", "VIEJA_SOLO_CT", "services"]
     assert e["destinos"] == [{"ct": 201, "servicio": "tienda", "var": "VIEJA_SOLO_CT"}]
     assert "VIEJA_SOLO_CT=${SECRET:vieja}" in doble.plantillas["tienda"]
-    assert ("capturar", 201) in doble.llamadas and "VIEJA" in doble.vault["services"]
+    assert ("capturar", 201, "vieja") in doble.llamadas and "VIEJA" in doble.vault["services"]
 
 
 def test_adoptar_si_falla_la_captura_se_deshace(abierto, doble):

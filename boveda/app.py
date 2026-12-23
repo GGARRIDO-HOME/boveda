@@ -3642,7 +3642,7 @@ def _registrar(app: Flask) -> None:
                     motor().editar_plantilla(v["servicio"], lambda t, x=var, n=nombre: MT.fijar_linea_plantilla(
                         t, x, f"{x}=${{SECRET:{n}}}"))
                 _poner_configuracion(lineas_conf)
-                r = motor().capturar(ctv, g.sesion.clave())
+                r = motor().capturar(ctv, g.sesion.clave(), [n for _, n, _, _ in elegidas])
                 if not r.ok or "No se escribe nada" in r.texto:
                     raise Conflicto(f"La captura falló; se deshacen el mapa y la plantilla. {r.texto[-400:]}")
             except Exception:

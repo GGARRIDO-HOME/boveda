@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.9.7
+Seguridad: no
+
+Arreglos vistos al importar otra vez en una máquina de verdad. No cambia el receptor: no hace falta volver a pegar
+nada en los nodos. La versión mínima sigue en v0.9.3.
+
+- **Importar solo captura lo que marcas**: antes capturaba todos los secretos de la máquina. Si alguno que ya estaba
+  en la bóveda había cambiado allí («HUELLA≠»), la captura entera se paraba y no se importaba nada. Ahora se
+  capturan solo los marcados (`--secreto` se puede repetir). Los que cambiaron en la máquina se siguen viendo al
+  simular, pero ya no impiden importar los nuevos.
+- **Mientras la bóveda trabaja no se puede tocar nada**: un velo tapa la página y la difumina, con una rueda y lo
+  que lleva. Lo de debajo no recibe clics ni teclas. Si pasan 45 s, deja quitar el aviso sin repetir la acción.
+
 ## 0.9.6
 Seguridad: no
 

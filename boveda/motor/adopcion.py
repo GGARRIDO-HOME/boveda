@@ -26,7 +26,7 @@ secretos mal capturados sin que nadie lo viera.
     python -m boveda.motor.adopcion                        # informe: no escribe
     python -m boveda.motor.adopcion --escribir             # escribe en los ficheros
     python -m boveda.motor.adopcion --ct 917               # solo un guest
-    python -m boveda.motor.adopcion --ct 917 --secreto NOMBRE   # solo esa entrada
+    python -m boveda.motor.adopcion --ct 917 --secreto NOMBRE   # solo esa entrada (se puede repetir)
 
 Códigos de salida (3d-i, 2026-11-14): 0 si todo se capturó (y, con --escribir, se escribió);
 1 si hay algún fallo de captura, un secreto sin huella con --escribir, o la escritura falla.
@@ -700,11 +700,10 @@ def main(argv=None) -> int:
             solo_ct = a.split("=")[1]
         if a == "--ct" and args.index(a) + 1 < len(args):
             solo_ct = args[args.index(a) + 1]
-    # --secreto NOMBRE: solo esa entrada (la bóveda adopta una variable de un CT
-    # sin volver a capturar las demás de ese CT).
-    solo_secreto = None
-    if "--secreto" in args and args.index("--secreto") + 1 < len(args):
-        solo_secreto = args[args.index("--secreto") + 1]
+    # --secreto NOMBRE (se puede repetir): solo esas entradas. La bóveda adopta variables de un CT
+    # sin volver a capturar las demás de ese CT: si una de ellas cambió en la máquina, no debe
+    # impedir importar las nuevas (0.9.7).
+    solo_secretos = {args[i + 1] for i, a in enumerate(args) if a == "--secreto" and i + 1 < len(args)}
 
     d = _datos.datos()
     sops_dir = d.servicios.parent
@@ -755,7 +754,7 @@ def main(argv=None) -> int:
 
     for c in capturas_del_mapa:
         nombre = c[0]
-        if solo_secreto and nombre != solo_secreto:
+        if solo_secretos and nombre not in solo_secretos:
             continue
         ct = c[1]
         r = capturar_una(c, solo_ct)

@@ -498,18 +498,18 @@ class MotorDoble(Motor):
             raise ErrorMotor(f"no se pudo descifrar {k}")
         return bytearray(self.vault[seccion][k].encode())
 
-    def capturar(self, ct, clave):
+    def capturar(self, ct, clave, secretos=None):
         self._exigir_anclado()
         self._exigir_escritor()
         self._exigir_clave(clave)
-        self._anotar("capturar", ct)
+        self._anotar("capturar", ct, *(sorted(secretos) if secretos else []))
         f = self._fallo("capturar")
         if f:
             return f
         for s in ("services", "infrastructure"):
             for n, e in (self.mapa().get(s) or {}).items():
                 c = (e or {}).get("captura")
-                if c and str(c[0]) == str(ct):
+                if c and str(c[0]) == str(ct) and (not secretos or n in secretos):
                     self.vault[s][n.upper() if s == "services" else n] = "capturado-" + n
         return Resultado(0, "capturados")
 

@@ -894,9 +894,12 @@ class MotorPaquete(Motor):
             raise ErrorMotor(f"no se pudo descifrar {ruta} (¿la bóveda es destinataria del fichero?)")
         return bytearray(r.stdout)
 
-    def capturar(self, ct, clave: str) -> Resultado:
+    def capturar(self, ct, clave: str, secretos: list | None = None) -> Resultado:
         self._exigir_escritor()
-        return self._correr(self._mod(M_ADOPCION, "--escribir", "--ct", _donde(ct)), clave=clave, tiempo=600)
+        args = self._mod(M_ADOPCION, "--escribir", "--ct", _donde(ct))
+        for n in secretos or ():
+            args += ["--secreto", S.validar_nombre(n)]
+        return self._correr(args, clave=clave, tiempo=600)
 
     def huella_captura(self, ct, ruta: str, var: str, seccion: str):
         # Solo lectura: el hijo lee la variable del CT y devuelve su huella con pimienta. Sin clave.
