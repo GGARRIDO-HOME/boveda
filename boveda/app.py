@@ -1770,7 +1770,16 @@ def _registrar(app: Flask) -> None:
         claves_cuando, lugares = QE.cargar(cfg().estado)
         claves_maquina = lugares.get(destino) if claves_cuando else None        # 0.9.1: lo último que dijo
         hecho = HECHOS.pop(g.sesion.sid, None) if desbloqueada() else None
-        return render_template("maquina.html", m=m, bloques=bloques, hecho=hecho, ESTADOS=INF.ESTADOS, usados=usados,
+        capturados = 0                                          # 0.9.8: «Secretos que cambiaron en la máquina»
+        if desbloqueada():
+            try:
+                mapa = motor().mapa()
+                capturados = sum(1 for s in ("services", "infrastructure") for e in (mapa.get(s) or {}).values()
+                                 if isinstance(e, dict) and (e.get("captura") or [None])[0] is not None
+                                 and str(e["captura"][0]) == destino)
+            except Exception:                               # noqa: BLE001 - la ficha no se cae por esto
+                log.exception("secretos capturados de la máquina")
+        return render_template("maquina.html", m=m, bloques=bloques, hecho=hecho, capturados=capturados, ESTADOS=INF.ESTADOS, usados=usados,
                                migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), enteros=enteros,
                                enteros_abre=abre, pendientes=pend, solo_maquina=solo_maquina, nivel=nivel,
                                nivel_que=NV.QUE_PUEDE, sin_canal=sin_canal, claves_maquina=claves_maquina,
@@ -3644,7 +3653,9 @@ def _registrar(app: Flask) -> None:
                 _poner_configuracion(lineas_conf)
                 r = motor().capturar(ctv, g.sesion.clave(), [n for _, n, _, _ in elegidas])
                 if not r.ok or "No se escribe nada" in r.texto:
-                    raise Conflicto(f"La captura falló; se deshacen el mapa y la plantilla. {r.texto[-400:]}")
+                    raise Conflicto("La captura falló; se deshacen el mapa y la plantilla. Si dice «HUELLA≠», ese "
+                                    "secreto cambió en la máquina: míralo en «Secretos que cambiaron en la máquina», "
+                                    f"en su ficha. {r.texto[-400:]}")
             except Exception:
                 motor().editar_mapa(lambda t: antes_mapa)
                 for svc, tpl in antes_tpl.items():
@@ -3660,6 +3671,87 @@ def _registrar(app: Flask) -> None:
         if configuracion:
             texto += f" Y {len(configuracion)} de configuración ({', '.join(configuracion)})."
         return _adoptado(ct, ctv, texto, [aviso] if aviso else [], r.texto)
+
+    # ── 0.9.8: quedarse con el valor de la máquina ─────────────────────────────
+    # Un secreto que la bóveda ya guarda y que alguien cambió en la máquina (lo que paraba la importación en el CT 917:
+    # «HUELLA≠»). Entregar ahí pisaría el valor nuevo con el viejo. Aquí se ve cuáles son y, si el bueno es el de la
+    # máquina, la bóveda lo captura y guarda su huella nueva. Ningún valor sale: solo huellas con pimienta.
+    def _maquina_con_capturas(destino: str) -> str:
+        if not (INF.GUEST.fullmatch(destino) or S.MAQUINA.fullmatch(destino)):
+            abort(404)
+        if destino not in arbol()["maquinas"]:
+            abort(404)
+        return destino
+
+    def _destinos_fuera(mapa: dict, seccion: str, nombre: str, destino: str) -> list:
+        ds = ((mapa.get(seccion) or {}).get(nombre) or {}).get("destinos") or []
+        return sorted({str(d.get("ct")) for d in ds if isinstance(d, dict) and str(d.get("ct")) != destino})
+
+    def _pagina_cambiados(destino, codigo=200, error=None):
+        _, info = motor().comparar_maquina(destino)
+        mapa = motor().mapa()
+        for s in info["secretos"]:
+            s["fuera"] = _destinos_fuera(mapa, s["seccion"], s["nombre"], destino)
+        m = arbol()["maquinas"][destino]
+        return render_template("cambiados.html", destino=destino, m=m, info=info, error=error,
+                               distintos=[s for s in info["secretos"] if s["estado"] == "distinta"]), codigo
+
+    @app.get("/maquinas/<destino>/cambiados")
+    @requiere_desbloqueo
+    def cambiados(destino):
+        return _pagina_cambiados(_maquina_con_capturas(destino))
+
+    @app.post("/maquinas/<destino>/cambiados")
+    @requiere_desbloqueo
+    @escritura()
+    def cambiados_post(destino):
+        destino = _maquina_con_capturas(destino)
+        destv = int(destino) if destino.isdigit() else destino
+        nombres = list(dict.fromkeys(request.form.getlist("quedarse")))
+        if not nombres:
+            return _pagina_cambiados(destino, 400, error="No has marcado ninguno: marca los secretos cuyo valor "
+                                                         "bueno es el que hay ahora en la máquina.")
+        mapa = motor().mapa()
+        elegidos = []
+        for nombre in nombres:
+            seccion = MT.seccion_de(mapa, nombre)
+            e = ((mapa.get(seccion) or {}).get(nombre) or {}) if seccion else {}
+            c = e.get("captura") or []
+            if not c or str(c[0]) != destino:
+                raise S.EntradaInvalida(f"«{nombre}» no se captura de {destino}.")
+            if c[1] != "env_key" or len(c) < 5:
+                raise S.EntradaInvalida(f"«{nombre}» no está en un .env: hazlo desde la consola.")
+            _, info = motor().huella_captura(destino, c[2], c[3], c[4])
+            if not info["ok"]:
+                raise Conflicto(f"No se puede calcular la huella de {nombre}: {info['motivo']}. No se cambia nada.")
+            mostrada = request.form.get(f"huella_{nombre}", "")
+            if not mostrada or mostrada != info["huella"]:
+                raise Conflicto(f"{nombre} cambió otra vez en la máquina desde que se mostró. Vuelve a comprobarlo.")
+            elegidos.append((nombre, info["huella"]))
+        antes_mapa = motor().mapa_texto()
+        lista = [n for n, _ in elegidos]
+        with motor().escritor(f"web quedarse con el valor de {destino} ({por()})"):
+            op = ext("diario").abrir("quedarse-maquina", ",".join(lista), [destino], por())
+            try:
+                for nombre, huella in elegidos:
+                    motor().editar_mapa(lambda t, n=nombre, h=huella: MT.fijar_huella_origen(t, n, h))
+                r = motor().capturar(destv, g.sesion.clave(), lista)
+                if not r.ok or "No se escribe nada" in r.texto:
+                    raise Conflicto(f"La captura falló; se deja el mapa como estaba. {r.texto[-400:]}")
+            except Exception:
+                motor().editar_mapa(lambda t: antes_mapa)
+                ext("diario").cerrar(op, "fallida-deshecha")
+                raise
+            aviso = regenerar_huellas()
+            ext("diario").cerrar(op, "completada")
+        auditar("quedarse-maquina", ct=destino, secretos=lista)
+        fuera = sorted({x for n in lista for x in _destinos_fuera(mapa, MT.seccion_de(mapa, n), n, destino)})
+        avisos = [aviso] if aviso else []
+        if fuera:
+            avisos.append(f"Estos secretos también van a {', '.join(fuera)}: la próxima vez que apliques allí se "
+                          "escribirá este valor.")
+        return _adoptado(destino, destv, f"Guardado el valor que hay en la máquina de {len(lista)} secreto(s): "
+                                         f"{', '.join(lista)}.", avisos, r.texto)
 
     # ── Guardar ──────────────────────────────────────────────────────────────
     @app.get("/guardar")

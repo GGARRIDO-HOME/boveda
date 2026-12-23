@@ -67,6 +67,14 @@
 <section class="caja" aria-labelledby="pend-maquina"><h2 id="pend-maquina">Pendiente en {{ m.texto }}</h2>{{ lista(pendientes) }}</section>
 {% endif %}
 
+{% if capturados %}
+<section id="cambiados" aria-labelledby="cambiados-t">
+<h2 id="cambiados-t">Secretos que cambiaron en la máquina{{ ayuda("maquina.cambiados") }}</h2>
+<p>La bóveda guarda {{ capturados }} secreto(s) de esta máquina. Si alguien los cambió allí, aplicar cambios pisaría el valor nuevo con el suyo.
+  <a class="boton secundario" href="{{ url_for('cambiados', destino=m.clave) }}">Comprobar si alguno cambió</a></p>
+</section>
+{% endif %}
+
 {% if encontrados is defined or solo_maquina %}
 <section id="importar" aria-labelledby="importar-t">
 <h2 id="importar-t">Importar de {{ m.texto }}{{ ayuda("adoptar.que_es") }}</h2>

@@ -705,3 +705,5 @@ button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { 
   .rueda-ocupado { animation-duration: 2s; }
   button.ocupado::before, .hoja-cuerpo[aria-busy="true"] > p:only-child::before { animation-duration: 2s; }
 }
+/* 0.9.8: el nombre de un secreto en una tabla no se parte en trozos. */
+td.sin-cortar code { white-space: nowrap; overflow-wrap: normal; }

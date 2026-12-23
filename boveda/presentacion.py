@@ -33,7 +33,7 @@ NOMBRE_ACCION = {
     "programa-nuevo": "Añadió un programa", "programa-ensayo": "Ensayó un cambio de programa",
     "programa-valor": "Cambió un valor de configuración", "programa-retirar": "Retiró un programa",
     "programa-mover": "Movió un programa", "programa-datos": "Cambió los datos de un programa",
-    "destino-ensayo": "Ensayó un destino", "adoptar": "Adoptó variables de un CT",
+    "destino-ensayo": "Ensayó un destino", "adoptar": "Adoptó variables de un CT", "quedarse-maquina": "Se quedó con el valor de la máquina",
     "commit": "Guardó los cambios", "commit-rechazado": "Guardado rechazado", "subir": "Subió a la copia remota",
     "aceptar-motor": "Aceptó la versión y los datos", "aceptar-motor-fallido": "No pudo aceptar la versión",
     "cerrar-operacion": "Marcó resuelta una operación", "reanudar": "Reanudó una operación",

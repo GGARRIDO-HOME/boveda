@@ -75,6 +75,7 @@ class MotorDoble(Motor):
         self.fallar = {}
         self.llamadas = []
         self.solo_ct = {201: ["VIEJA_SOLO_CT"]}
+        self.cambiados = {}             # 0.9.8: {ct: {secreto: huella nueva}} lo que «comparar» ve cambiado
         self.sin_env = set()            # CT cuyo .env aún no existe: el ensayo dice NUEVO (capturas de la guía)
         self.commits = []
         self.sucios = set()
@@ -522,6 +523,26 @@ class MotorDoble(Motor):
         import hashlib as _h
         huella = _h.sha256(f"{ct}|{ruta}|{var}|{seccion}".encode()).hexdigest()[:16]
         return Resultado(0, "ok"), {"ok": True, "huella": huella, "longitud": 24, "motivo": ""}
+
+    def comparar_maquina(self, ct):
+        self._exigir_anclado()
+        self._anotar("comparar_maquina", ct)
+        f = self._fallo("comparar_maquina")
+        if f:
+            return f, {"ok": False, "motivo": str(f.texto), "secretos": []}
+        mapa = self.mapa()
+        secretos = []
+        for s in ("services", "infrastructure"):
+            for n, e in (mapa.get(s) or {}).items():
+                c = (e or {}).get("captura")
+                if not c or str(c[0]) != str(ct):
+                    continue
+                cambio = self.cambiados.get(str(ct), {}).get(n)
+                secretos.append({"nombre": n, "seccion": s, "tipo": c[1], "ruta": c[2] if c[1] == "env_key" else "",
+                                 "var": c[3] if c[1] == "env_key" else "",
+                                 "estado": "distinta" if cambio else "igual", "motivo": "",
+                                 "huella_nueva": cambio or ""})
+        return Resultado(0, "comparado"), {"ok": True, "motivo": "", "secretos": secretos}
 
     # 0.7.2: los .env que hay «en el destino» para importar (las pruebas lo cambian). Ruta -> contenido.
     env_guest = {"/opt/vacio/.env": "# de la app\nDB_PASSWORD=\"uno dos\"\nPUERTO=8080\nAPI_TOKEN='tok'\nexport RARA=1\n"}

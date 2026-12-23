@@ -529,3 +529,40 @@ def plantilla_nueva(servicio: str, variables: list) -> str:
     cab = (f"# Plantilla de {servicio} (creada desde la web de la bóveda)\n"
            "# Las referencias ${SECRET:x} se resuelven contra el vault al entregar.\n")
     return cab + "".join(f"{v}=\n" for v in variables)
+
+
+def fijar_huella_origen(texto: str, nombre: str, huella: str) -> str:
+    """0.9.8, «Quedarse con el valor de la máquina»: pone `origen.huella` de un secreto. Vale con `origen` en bloque
+    (`      huella: …` debajo) o en una línea (`    origen: {ct: 917, clave: X, huella: …}`). Con un comentario en esa
+    línea se niega: se perdería. El resultado se comprueba como en las demás ediciones."""
+    if not re.fullmatch(r"[0-9a-f]{8,64}", huella or ""):
+        raise EdicionImposible("la huella no tiene forma de huella")
+    previo = _cargar(texto)
+    seccion = seccion_de(previo, nombre)
+    if not seccion:
+        raise EdicionImposible(f"«{nombre}» no está en el mapa")
+    origen = (previo[seccion][nombre] or {}).get("origen")
+    if not isinstance(origen, dict):
+        raise EdicionImposible(f"«{nombre}» no tiene `origen` en el mapa")
+    lineas = texto.split("\n")
+    i, fin = _limites_entrada(lineas, seccion, nombre)
+    cab = [j for j in range(i + 1, fin) if re.match(r"^    origen:", lineas[j])]
+    if len(cab) != 1:
+        raise EdicionImposible(f"«{nombre}»: `origen` aparece {len(cab)} veces")
+    j = cab[0]
+    resto = lineas[j][len("    origen:"):].strip()
+    if resto.startswith("{"):
+        if "#" in resto:
+            raise EdicionImposible(f"«{nombre}»: `origen` lleva un comentario en su línea; edítalo a mano")
+        lineas[j] = f"    origen: {_flujo({**origen, 'huella': huella})}"
+    elif not resto or resto.startswith("#"):
+        hijos = [k for k in range(j + 1, fin) if re.match(r"^      huella:", lineas[k])]
+        if hijos:
+            lineas[hijos[0]] = f"      huella: {_escalar(huella)}"
+        else:
+            lineas.insert(j + 1, f"      huella: {_escalar(huella)}")
+    else:
+        raise EdicionImposible(f"«{nombre}»: `origen` tiene una forma que no se sabe editar")
+    esperado = copy.deepcopy(previo)
+    esperado[seccion][nombre]["origen"] = {**origen, "huella": huella}
+    return _verificar("\n".join(lineas), esperado, f"huella de {nombre}")

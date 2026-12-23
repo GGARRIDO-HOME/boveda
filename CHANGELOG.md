@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.9.8
+Seguridad: no
+
+No cambia el receptor: no hace falta volver a pegar nada en los nodos. La versión mínima sigue en v0.9.3.
+
+- **Secretos que cambiaron en la máquina**: en la ficha de cada máquina de la que la bóveda captura secretos,
+  «Comprobar si alguno cambió» lee cada uno allí y lo compara con el que guarda la bóveda. Solo compara huellas con
+  pimienta: el valor no sale de la máquina. Si alguno cambió (por ejemplo, lo cambió el propio proyecto), puedes
+  marcarlo y pulsar «Quedarse con el valor de la máquina». La bóveda lo captura, guarda su huella nueva en el mapa,
+  vuelve a simular y te lleva a la ficha. Si el valor cambió otra vez desde que se mostró, o la captura falla, no se
+  toca nada. Si ese secreto también va a otras máquinas, la ficha avisa de que la próxima vez que apliques allí se
+  escribirá el valor nuevo. Se anota en Actividad y en el diario.
+- Sin quedarte con el valor nuevo, aplicar cambios en esa máquina sigue escribiendo el de la bóveda.
+- El mensaje de una importación que falla por «HUELLA≠» dice dónde mirarlo.
+
 ## 0.9.7
 Seguridad: no
 

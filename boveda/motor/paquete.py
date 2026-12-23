@@ -177,6 +177,35 @@ def _info_huella(texto: str) -> dict:
             "motivo": "" if ok else str(crudo.get("motivo") or "no se pudo calcular")[:300]}
 
 
+ESTADOS_COMPARAR = ("igual", "distinta", "fallo", "sin_huella")
+
+
+def _info_comparar(texto: str) -> dict:
+    """0.9.8: la respuesta de `boveda.motor.adopcion --comparar`, validada. Lo que no encaja se descarta."""
+    try:
+        crudo = json.loads(texto)
+    except ValueError:
+        return {"ok": False, "motivo": "respuesta ilegible", "secretos": []}
+    if not isinstance(crudo, dict) or not isinstance(crudo.get("secretos"), list):
+        return {"ok": False, "motivo": "respuesta ilegible", "secretos": []}
+    secretos = []
+    for s in crudo["secretos"][:500]:
+        if not isinstance(s, dict) or s.get("estado") not in ESTADOS_COMPARAR:
+            continue
+        nombre = s.get("nombre")
+        if not isinstance(nombre, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", nombre):
+            continue
+        huella = s.get("huella_nueva") if isinstance(s.get("huella_nueva"), str) else ""
+        if huella and not re.fullmatch(r"[0-9a-f]{16}", huella):
+            huella = ""
+        secretos.append({"nombre": nombre,
+                         "seccion": s.get("seccion") if s.get("seccion") in ("services", "infrastructure") else "services",
+                         "tipo": str(s.get("tipo") or "")[:32], "ruta": str(s.get("ruta") or "")[:256],
+                         "var": str(s.get("var") or "")[:64], "estado": s["estado"],
+                         "motivo": str(s.get("motivo") or "")[:300], "huella_nueva": huella})
+    return {"ok": crudo.get("ok") is True, "motivo": str(crudo.get("motivo") or "")[:300], "secretos": secretos}
+
+
 def _info_destino(texto: str) -> dict:
     """La respuesta de `boveda.motor.localizar`, validada. Lo que no encaja se descarta: la salida
     la escribe el motor, pero el texto puede traer lo que quedó tras el tapado."""
@@ -906,6 +935,12 @@ class MotorPaquete(Motor):
         pedido = json.dumps({"ct": _donde(ct), "ruta": ruta, "var": var, "seccion": seccion})
         r = self._correr(self._mod(M_ADOPCION, "--huella"), entrada=pedido.encode(), tiempo=300)
         return r, _info_huella(r.texto)
+
+    def comparar_maquina(self, ct):
+        # Solo lectura, sin clave: el hijo lee cada secreto de la máquina y devuelve su huella con pimienta.
+        pedido = json.dumps({"ct": _donde(ct)})
+        r = self._correr(self._mod(M_ADOPCION, "--comparar"), entrada=pedido.encode(), tiempo=600)
+        return r, _info_comparar(r.texto)
 
     def importar_env(self, ct, ruta: str, secretos: dict | None = None) -> tuple:
         """0.7.2: sin `secretos`, los nombres de las variables de un .env que ya existe; con ellos ({VAR: secreto}), la

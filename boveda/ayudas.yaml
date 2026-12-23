@@ -591,6 +591,12 @@ maquina.root:
   dudas: "Para cambiar un fichero que ya existe, léelo antes: la página da la huella que se pone en «Huella de lo que hay»."
   cuidado: "Cada orden sale por tus avisos. Los ficheros de la bóveda y la clave con la que entra no se tocan."
 
+maquina.cambiados:
+  titulo: "Secretos que cambiaron en la máquina"
+  que: "Secretos que la bóveda ya guarda y que alguien cambió directamente en la máquina. La bóveda lee cada uno allí y compara huellas: el valor no sale de la máquina."
+  dudas: "Si el bueno es el de la máquina, márcalo y la bóveda se queda con él. Si es el de la bóveda, no marques nada."
+  cuidado: "Mientras no lo decidas, aplicar cambios en esa máquina pisa el valor nuevo con el de la bóveda."
+
 claves.por_uso:
   titulo: "Una clave por uso"
   que: "Una clave que entra en muchas máquinas las abre todas a quien la tenga. Mejor una por uso, generada en la máquina que la usa y autorizada solo donde hace falta."

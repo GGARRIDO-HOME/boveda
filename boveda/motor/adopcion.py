@@ -27,6 +27,7 @@ secretos mal capturados sin que nadie lo viera.
     python -m boveda.motor.adopcion --escribir             # escribe en los ficheros
     python -m boveda.motor.adopcion --ct 917               # solo un guest
     python -m boveda.motor.adopcion --ct 917 --secreto NOMBRE   # solo esa entrada (se puede repetir)
+    echo '{"ct": "917"}' | python -m boveda.motor.adopcion --comparar   # 0.9.8: qué cambió en la máquina (JSON)
 
 Códigos de salida (3d-i, 2026-11-14): 0 si todo se capturó (y, con --escribir, se escribió);
 1 si hay algún fallo de captura, un secreto sin huella con --escribir, o la escritura falla.
@@ -105,6 +106,72 @@ def huella_de_captura(ct: str, ruta: str, var: str, seccion: str) -> dict:
         return {"ok": False, "motivo": "la variable está vacía o no existe"}
     texto = valor if isinstance(valor, str) else valor[0][1]
     return {"ok": True, "huella": _huellas.hp(texto.rstrip("\n"), pim), "longitud": len(texto.rstrip("\n"))}
+
+
+# ── 0.9.8: los secretos que cambiaron en la máquina ─────────────────────────────────────────────────────────
+
+def comparar_ct(ct: str) -> dict:
+    """Cada secreto que la bóveda captura de `ct`, comparado con lo que hay ahora allí. SOLO LECTURA; ningún valor
+    sale: por secreto, {nombre, seccion, tipo, ruta, var, estado, motivo} y, si cambió, `huella_nueva` (con pimienta).
+    estado: «igual», «distinta», «fallo» (no se pudo leer) o «sin_huella» (el mapa no declara con qué comparar).
+    Es lo que paraba la importación en el CT 917: secretos ya guardados que el proyecto cambió en la máquina."""
+    if not DONDE_OK.fullmatch(str(ct or "")):
+        return {"ok": False, "motivo": "máquina no válida", "secretos": []}
+    pim = _huellas.cargar_pimienta()
+    if pim is None:
+        return {"ok": False, "motivo": "sin la pimienta de las huellas: no se puede comparar", "secretos": []}
+    mapa = _mapa()
+    salida = []
+    for c in _capturas_del_mapa(mapa):
+        nombre = c[0]
+        if str(c[1]) != str(ct):
+            continue
+        seccion = _seccion_de(mapa, nombre)
+        esp = str((((mapa.get(seccion) or {}).get(nombre) or {}).get("origen") or {}).get("huella") or "")
+        item = {"nombre": nombre, "seccion": seccion, "tipo": str(c[2]), "ruta": "", "var": "", "estado": "",
+                "motivo": "", "huella_nueva": ""}
+        if c[2] == "env_key" and len(c) >= 5:
+            item.update(ruta=str(c[3]), var=str(c[4]))
+        if not esp:
+            item["estado"] = "sin_huella"
+            salida.append(item)
+            continue
+        try:
+            r = capturar_una(c)
+        except Exception as e:                       # noqa: BLE001 - se dice el motivo, sin el valor
+            r = (nombre, None, None, f"no se pudo leer: {type(e).__name__}")
+        _, valor, _, err = r
+        if err or not valor:
+            item.update(estado="fallo", motivo=str(err or "la variable está vacía o no existe")[:200])
+            salida.append(item)
+            continue
+        coincide, _ = coincide_huella(esp, valor, pim)
+        item["estado"] = "igual" if coincide else "distinta"
+        if not coincide:
+            texto = valor if isinstance(valor, str) else valor[0][1]
+            item["huella_nueva"] = _huellas.hp(texto.rstrip("\n"), pim)
+        salida.append(item)
+    return {"ok": True, "motivo": "", "secretos": salida}
+
+
+def _seccion_de(mapa: dict, nombre: str) -> str:
+    for s in ("services", "infrastructure"):
+        if nombre in (mapa.get(s) or {}):
+            return s
+    return "services"
+
+
+def _main_comparar() -> int:
+    try:
+        pedido = json.loads(sys.stdin.read(4096) or "null")
+    except ValueError:
+        pedido = None
+    if not isinstance(pedido, dict):
+        print(json.dumps({"ok": False, "motivo": "la petición tiene que ser un objeto JSON", "secretos": []}))
+        return 2
+    r = comparar_ct(str(pedido.get("ct") or ""))
+    print(json.dumps(r, ensure_ascii=False))
+    return 0 if r["ok"] else 1
 
 
 # ── 0.7.2: importar un .env entero ──────────────────────────────────────────────────────────────────────────
@@ -693,6 +760,8 @@ def main(argv=None) -> int:
         return _main_huella()
     if "--importar" in args:
         return _main_importar()
+    if "--comparar" in args:
+        return _main_comparar()
     escribir = "--escribir" in args
     solo_ct = None
     for a in args:

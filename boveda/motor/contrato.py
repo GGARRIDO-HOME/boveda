@@ -160,6 +160,12 @@ class Motor(abc.ABC):
     # .env `ruta` del CT. SOLO LECTURA; el valor nunca sale. Sin clave: no descifra nada.
 
     @abc.abstractmethod
+    def comparar_maquina(self, ct) -> tuple: ...
+    # 0.9.8 (Resultado, {"ok", "motivo", "secretos": [{nombre, seccion, tipo, ruta, var, estado, motivo, huella_nueva}]}):
+    # cada secreto que se captura de `ct`, comparado con lo que hay allí ahora. estado: igual | distinta | fallo |
+    # sin_huella. Solo lectura, sin clave: ningún valor sale, solo huellas con pimienta.
+
+    @abc.abstractmethod
     def importar_env(self, ct, ruta: str, secretos: dict | None = None) -> tuple: ...
     # 0.7.2 (Resultado, dict): sin `secretos`, {"ok", "variables": [{nombre, gestionable, motivo}]} de un .env que ya
     # existe; con {VAR: secreto}, {"ok", "plantilla", "huellas": {VAR: huella con pimienta}}. Solo lectura, sin clave.
