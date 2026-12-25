@@ -550,11 +550,11 @@ class MotorPaquete(Motor):
         # Sin excepciones: un HEAD que no sea el último registrado (ni su descendiente registrado) no vale, aunque
         # coincida con el ancla. Un reset al ancla tras commits de la bóveda no se acepta en silencio.
         if PR.es_propio(self.cfg.diario, self.raiz) and not PR.head_aceptable(self.cfg.diario, self.raiz, head):
-            return head, sucio, False, "el HEAD de los datos no lo escribió la bóveda: revísalo y acéptalo en Salud", \
+            return head, sucio, False, "el HEAD de los datos no lo escribió la bóveda: revísalo y acéptalo en el Resumen, «Revisar y aceptar»", \
                 self._historia_ajena(ancla, head)
         if self._traido_sin_aceptar():
             return head, sucio, False, "lo último que trajiste del remoto cambia plantillas, el mapa o el vault: " \
-                "revísalo y acéptalo en Salud", self._historia_ajena(self._traido_sin_aceptar(), head)
+                "revísalo y acéptalo en el Resumen, «Revisar y aceptar»", self._historia_ajena(self._traido_sin_aceptar(), head)
         if not ancla:
             return head, sucio, False, "no hay ancla de los datos: acéptalos en Salud", ""
         if self._git("cat-file", "-e", f"{ancla}^{{commit}}").returncode != 0:

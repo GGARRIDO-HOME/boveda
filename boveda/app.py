@@ -521,14 +521,39 @@ def avisos_rapidos(a: dict) -> list:
     if abiertas:
         avisos.append(f"{len(abiertas)} operación(es) sin terminar")
     v = ext("verificacion").get("todo")
-    if v and not v.get("ok"):
-        avisos.append("La última verificación encontró diferencias")
+    if v and (v.get("graves") or v.get("rara")):
+        avisos.append("La última comprobación de los destinos encontró diferencias")
     cambios = sum(1 for x in a["maquinas"].values() if x["estado"] in ("cambios", "error"))
     if cambios:
         avisos.append(f"{cambios} máquina(s) con cambios sin entregar o errores")
     if m.ocupado():
         avisos.append("Hay una operación en curso")
     return avisos
+
+
+# 0.9.12: qué dice una comprobación de los destinos. Antes todo lo que no era «OK» contaba como «diferencias»: lo que la
+# bóveda no puede mirar desde aquí (sin la clave de infraestructura, sin lector para ese formato, de escritura manual) salía
+# en rojo en el Resumen, y la única diferencia de verdad (un fichero suelto) ni se enseñaba.
+VIVO_GRAVES = ("DISTINTO", "RANCIO", "NO EXISTE", "NO CAPTURADO")
+VIVO_NO_COMPROBABLES = ("n/d", "BLOQUEADO", "MANUAL")
+
+
+def veredicto_verificacion(ok: bool, filas: list) -> dict:
+    """{cuando…} se pone fuera. graves: las filas que no coinciden; sin_respuesta: las de máquinas que no contestaron;
+    rara: la comprobación salió mal sin que ninguna fila diga por qué; cuadra: nada de eso."""
+    graves = [f for f in filas if f.get("estado") in VIVO_GRAVES]
+    sin = [f for f in filas if f.get("estado") == "SIN RESPUESTA"]
+    rara = not ok and not graves and not sin
+    return {"ok": ok, "filas": filas, "graves": graves, "sin_respuesta": sin,
+            "no_comprobables": sum(f.get("estado") in VIVO_NO_COMPROBABLES for f in filas),
+            "bien": sum(f.get("estado") == "OK" for f in filas), "rara": rara,
+            "cuadra": not graves and not sin and not rara}
+
+
+def guardar_verificacion(r, filas) -> dict:
+    v = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"), **veredicto_verificacion(r.ok, filas)}
+    ext("verificacion")["todo"] = v
+    return v
 
 
 def _en_vault(clave: str, claves) -> bool:
@@ -2147,12 +2172,18 @@ def _registrar(app: Flask) -> None:
                                                              if malas else "todas al día."))
             if k == "destinos":
                 r, filas = motor().verificar()
-                ext("verificacion")["todo"] = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"),
-                                               "ok": r.ok, "filas": filas}
+                v = guardar_verificacion(r, filas)
                 auditar("verificar", resultado="ok" if r.ok else "fallo")
-                distintos = sum(f.get("estado") != "OK" for f in filas)
-                return True, f"{len(filas)} destino(s)" + (f", {distintos} distinto(s) (en el Resumen)." if distintos
-                                                          else ", todos coinciden.")
+                partes = [f"{v['bien']} bien"]
+                if v["graves"]:
+                    partes.append(f"{len(v['graves'])} distinto(s) (en el Resumen)")
+                if v["sin_respuesta"]:
+                    partes.append(f"{len(v['sin_respuesta'])} sin respuesta de su máquina")
+                if v["no_comprobables"]:
+                    partes.append(f"{v['no_comprobables']} que no se pueden comprobar desde aquí")
+                if v["rara"]:
+                    partes.append("la comprobación no terminó bien (en el Resumen)")
+                return True, f"{len(filas)} destino(s): " + ", ".join(partes) + "."
             if k == "nodos":
                 hechos = [(n, NW.actualizar_inventario(n)) for n in sorted(_nodos_conectados())]
                 malos = [n for n, (ok, _) in hechos if not ok]
@@ -2224,8 +2255,7 @@ def _registrar(app: Flask) -> None:
         if motivo:
             return error(f"Solo lectura: {motivo}.", 409)
         r, filas = motor().verificar()
-        ext("verificacion")["todo"] = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"),
-                                       "ok": r.ok, "filas": filas}
+        guardar_verificacion(r, filas)
         auditar("verificar", resultado="ok" if r.ok else "fallo")
         return redirect(url_for("inicio"))
 

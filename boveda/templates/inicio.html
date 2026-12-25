@@ -23,7 +23,7 @@
 <section class="caja" aria-labelledby="pendiente">{{ lista(pendientes) }}</section>
 <section class="caja" id="comprobacion">
   <h2>Comprobación de los destinos{{ ayuda("salud.verificar") }}</h2>
-  {% if verificacion %}<p class="{{ 'ok' if verificacion.ok else 'mal' }}">La última ({{ verificacion.cuando|fecha }}) {{ "cuadró" if verificacion.ok else "encontró diferencias" }}{% if verificacion.filas %}: {{ verificacion.filas|selectattr("estado", "equalto", "OK")|list|length }} de {{ verificacion.filas|length }} bien{% endif %}.</p>
+  {% if verificacion %}<p id="verificacion-veredicto" class="{{ 'mal' if verificacion.graves or verificacion.rara else ('ojo' if verificacion.sin_respuesta else 'ok') }}">La última ({{ verificacion.cuando|fecha }}) {% if verificacion.graves %}encontró {{ verificacion.graves|length }} diferencia(s){% elif verificacion.rara %}no terminó bien{% else %}cuadró{% endif %}{% if verificacion.filas %}: {{ verificacion.bien }} de {{ verificacion.filas|length }} bien{% endif %}{% if verificacion.sin_respuesta %}; {{ verificacion.sin_respuesta|length }} sin respuesta de su máquina{% endif %}{% if verificacion.no_comprobables %}; {{ verificacion.no_comprobables }} no se pueden comprobar desde aquí{{ ayuda("inicio.no_comprobables") }}{% endif %}.</p>
   {% else %}<p class="suave">Aún no se ha comprobado.</p>{% endif %}
   <form method="post" action="{{ url_for('verificar') }}" class="acciones">
     <input type="hidden" name="_csrf" value="{{ csrf }}">

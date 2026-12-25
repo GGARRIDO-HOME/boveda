@@ -114,28 +114,56 @@ def estado_cli(texto: str, rc: int) -> dict:
 
 
 _ESTADOS_VIVO = ("OK", "DISTINTO", "RANCIO", "n/d")
+# 0.9.12: los de los ficheros sueltos y los de escritura manual. Antes la web no los leía: un fichero DISTINTO (el token del
+# CI del CT 917, cambiado en la máquina) solo se notaba en que la comprobación «encontró diferencias», sin decir cuál.
+_ESTADOS_FICHERO = ("OK", "DISTINTO", "NO EXISTE", "NO CAPTURADO", "BLOQUEADO", "SIN RESPUESTA")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def verificar(texto: str) -> list:
-    """`verificar-vivo.py [--por-huellas]` -> [{ct, var, estado}] (sin huellas)."""
-    filas, ct = [], None
+    """`verificar-vivo.py [--por-huellas]` -> [{ct, var, estado, tipo}] (sin huellas). `tipo`: «env» (una variable de
+    un .env; `var` es la variable), «fichero» (un fichero suelto; `var` es el secreto) o «manual» (no se comprueba)."""
+    filas, ct, seccion = [], None, "env"
     for l in texto.splitlines():
-        s = l.strip()
-        m = re.match(r"^── CT(\S+)$", s)
-        if m:
-            ct = m.group(1)
+        s = _ANSI.sub("", l).strip()
+        if s.startswith("Destinos que son un fichero suelto"):
+            seccion, ct = "fichero", None
             continue
-        m = re.match(r"^(\S+): SIN RESPUESTA", s)
-        if m:
-            filas.append({"ct": m.group(1), "var": "—", "estado": "SIN RESPUESTA"})
+        if s.startswith("Destinos de escritura manual"):
+            seccion, ct = "manual", None
             continue
-        if ct is None:
-            continue
-        m = re.match(r"^(OK|DISTINTO|RANCIO|n/d)\s+([A-Za-z_][A-Za-z0-9_]*)\b", s)
-        if m:
-            filas.append({"ct": ct, "var": m.group(2), "estado": m.group(1)})
-        if s.startswith("────") or s.startswith("variables de .env"):
-            ct = None
+        if seccion == "env":
+            m = re.match(r"^── CT(\S+)$", s)
+            if m:
+                ct = m.group(1)
+                continue
+            m = re.match(r"^(\S+): SIN RESPUESTA", s)
+            if m:
+                filas.append({"ct": m.group(1), "var": "—", "estado": "SIN RESPUESTA", "tipo": "env"})
+                continue
+            if ct is None:
+                continue
+            m = re.match(r"^(OK|DISTINTO|RANCIO|n/d)\s+([A-Za-z_][A-Za-z0-9_.:=]*)", s)
+            if m:
+                filas.append({"ct": ct, "var": m.group(2), "estado": m.group(1), "tipo": "env"})
+            if s.startswith("────") or s.startswith("variables de .env"):
+                ct = None
+        elif seccion == "fichero":
+            m = re.match(r"^── (\S+)$", s)
+            if m:
+                ct = m.group(1)
+                continue
+            m = re.match(r"^SIN RESPUESTA no se pudo leer el guest (\S+)", s)
+            if m:
+                filas.append({"ct": m.group(1), "var": "—", "estado": "SIN RESPUESTA", "tipo": "fichero"})
+                continue
+            m = re.match(r"^(" + "|".join(_ESTADOS_FICHERO) + r")\s+([a-z0-9_]+)\b", s)
+            if m and ct is not None:
+                filas.append({"ct": ct, "var": m.group(2), "estado": m.group(1), "tipo": "fichero"})
+        else:
+            m = re.match(r"^MANUAL\s+([a-z0-9_]+)\s+ct (\S+)", s)
+            if m:
+                filas.append({"ct": m.group(2), "var": m.group(1), "estado": "MANUAL", "tipo": "manual"})
     return filas
 
 

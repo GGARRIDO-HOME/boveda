@@ -166,6 +166,11 @@ inicio.estado:
   titulo: "Estado de la bóveda"
   que: "Te dice si todo está en orden o si hay cosas que revisar. Mírala si algo te parece raro."
 
+inicio.no_comprobables:
+  titulo: "Destinos que no se pueden comprobar desde aquí"
+  que: "No son diferencias. Unos son de infraestructura y su clave no está en ninguna máquina, a propósito. Otros tienen un formato que la bóveda escribe pero no sabe leer de vuelta (una fila de una base de datos, un config.php dentro de un contenedor), o se escriben a mano."
+  dudas: "Para mirarlos, comprueba el servicio a mano: que arranca y que entra."
+
 nodos.que_es:
   titulo: "Qué son los nodos de Proxmox"
   que: "Un nodo es el servidor físico donde corren tus máquinas. La bóveda no te pide la contraseña del nodo: tú pegas una orden en su consola y, desde entonces, solo puede hacer lo que esa orden permite."

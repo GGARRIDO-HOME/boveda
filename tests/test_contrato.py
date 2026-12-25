@@ -126,8 +126,10 @@ def test_contrato_verificar_por_huellas(juguete):
     _, m = juguete
     r, filas = m.verificar()
     assert r.ok, r.texto
-    assert sorted((f["ct"], f["var"], f["estado"]) for f in filas) == [
+    assert sorted((f["ct"], f["var"], f["estado"]) for f in filas if f.get("tipo", "env") == "env") == [
         ("201", "API_TOKEN", "OK"), ("201", "DB_PASSWORD", "OK"), ("202", "NOTAS_KEY", "OK")]
+    # 0.9.12: los ficheros sueltos también salen (el doble no los tiene; el juguete, uno)
+    assert all(f["estado"] == "OK" for f in filas if f.get("tipo") == "fichero")
     r, filas = m.verificar("notas_clave")
     assert [(f["ct"], f["var"]) for f in filas] == [("202", "NOTAS_KEY")]
 

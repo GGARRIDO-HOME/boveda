@@ -12,7 +12,7 @@
 {% if abiertas %}{% set _ = fallos.append(abiertas|length ~ " operación(es) sin terminar") %}{% endif %}
 {% if huellas is not none and not huellas.ok %}{% set _ = fallos.append("Las huellas no están al día") %}{% endif %}
 {% if coherencia is not none and not coherencia.ok %}{% set _ = fallos.append("Las listas no cuadran") %}{% endif %}
-{% if verificacion and not verificacion.ok %}{% set _ = fallos.append("La última verificación encontró diferencias") %}{% endif %}
+{% if verificacion and (verificacion.graves or verificacion.rara) %}{% set _ = fallos.append("La última comprobación de los destinos encontró diferencias") %}{% endif %}
 {# 0.4.15: lo que ya se entregó después del ensayo no cuenta como pendiente #}
 {% set distintos = (deriva or []) | rejectattr("veredicto", "in", ["IDENTICO", "EQUIVALENTE"]) | rejectattr("entregado") | list %}
 {% if distintos %}{% set _ = fallos.append(distintos|length ~ " programa(s) con cambios sin entregar") %}{% endif %}
@@ -30,7 +30,7 @@ Versión y datos: {{ "aceptados" if motor.anclado else ("por aceptar: " ~ motor.
 Operaciones a medias: {{ abiertas|length }} · en curso: {{ "sí" if ocupado else "no" }}
 Huellas: {{ "sin comprobar" if huellas is none else ("al día" if huellas.ok else "no están al día") }}
 Coherencia: {{ "sin comprobar" if coherencia is none else ("cuadra" if coherencia.ok else (coherencia.fallos|length ~ " fallo(s)")) }}
-Comprobación de los destinos: {{ "sin hacer" if not verificacion else (("cuadró" if verificacion.ok else "diferencias") ~ " (" ~ (verificacion.filas|length) ~ " filas)") }}
+Comprobación de los destinos: {{ "sin hacer" if not verificacion else (("cuadró" if verificacion.cuadra else ((verificacion.graves|length) ~ " diferencia(s)" if verificacion.graves else ("sin respuesta de " ~ (verificacion.sin_respuesta|length) if verificacion.sin_respuesta else "no terminó bien"))) ~ " (" ~ (verificacion.filas|length) ~ " filas, " ~ verificacion.bien ~ " bien, " ~ verificacion.no_comprobables ~ " no comprobables)") }}
 Simulaciones: {{ (deriva or [])|length }} · sin alinear {{ distintos|length }} · sin simular nunca {{ sin_simular|length }}
 Valores sin secreto en el mapa: {{ n_sobrantes }}</pre>
 </div>
@@ -92,10 +92,10 @@ Valores sin secreto en el mapa: {{ n_sobrantes }}</pre>
   <h2>Comprobación de los destinos{{ ayuda("salud.verificar") }}</h2>
   {% if not verificacion %}<p class="suave">Aún no se ha comprobado: usa «Comprobar los destinos ahora», arriba.</p>{% endif %}
   {% if verificacion %}
-    <p class="{{ 'ok' if verificacion.ok else 'mal' }}">Última: {{ verificacion.cuando|fecha }} · {{ 'todo coincide' if verificacion.ok else 'hay diferencias' }}</p>
+    <p class="{{ 'ok' if verificacion.cuadra else 'mal' }}">Última: {{ verificacion.cuando|fecha }} · {{ 'coincide todo lo que se puede comprobar' if verificacion.cuadra else ('hay diferencias' if verificacion.graves or verificacion.rara else 'alguna máquina no respondió') }}</p>
     <div class="tabla"><table><caption class="solo-lector">Última verificación</caption><tr><th scope="col">CT</th><th scope="col">Variable</th><th scope="col">Estado</th></tr>
     {% for f in verificacion.filas %}<tr><td>{{ f.ct }}</td><td>{{ f.var }}</td>
-      <td class="{{ 'ok' if f.estado == 'OK' else 'mal' }}">{{ f.estado }}</td></tr>{% endfor %}
+      <td class="{{ 'ok' if f.estado == 'OK' else ('suave' if f.estado in ('n/d', 'BLOQUEADO', 'MANUAL') else 'mal') }}">{{ f.estado }}</td></tr>{% endfor %}
     </table></div>
   {% endif %}
 </section>

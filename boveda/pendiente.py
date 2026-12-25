@@ -132,15 +132,25 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
 
     # 5. La última comprobación de los destinos.
     v = A.ext("verificacion").get("todo")
-    if v and not v.get("ok"):
-        malas = [f for f in v.get("filas", []) if f.get("estado") != "OK"]
+    if v and (v.get("graves") or v.get("rara")):
+        # 0.9.12: solo lo que no coincide de verdad. Lo que no se puede comprobar desde aquí no es una diferencia.
+        malas = v.get("graves") or []
         poner("grave", "La última comprobación de los destinos encontró diferencias",
-              ", ".join(f"{f.get('ct')} · {f.get('var')}: {f.get('estado')}" for f in malas[:5])
-              + ("…" if len(malas) > 5 else "") + ".",
+              (", ".join(f"{f.get('ct')} · {f.get('var')}: {f.get('estado')}" for f in malas[:5])
+               + ("…" if len(malas) > 5 else "") + ".") if malas
+              else "La comprobación no terminó bien y no dice en qué destino: vuelve a lanzarla.",
               [_form(url_for("verificar"), "Comprobar los destinos ahora")], clave="verificacion")
         for ct in sorted({str(f.get("ct")) for f in malas}):
             if ct in a["maquinas"]:
                 poner("info", "Diferencias en la comprobación", "", [], en=f"maq:{ct}", clave="maq_verificacion")
+    if v and v.get("sin_respuesta"):
+        cts = sorted({str(f.get("ct")) for f in v["sin_respuesta"]})
+        poner("leve", f"{len(cts)} máquina(s) no respondieron a la comprobación",
+              ", ".join(cts) + ": sus destinos quedan sin comprobar. Si está apagada a propósito, no hay nada que hacer.",
+              [_form(url_for("verificar"), "Comprobar los destinos ahora")], clave="verificacion_sin_respuesta")
+        for ct in cts:
+            if ct in a["maquinas"]:
+                poner("info", "No respondió a la comprobación", "", [], en=f"maq:{ct}", clave="maq_verificacion")
 
     # 6. Valores del vault sin secreto en el mapa.
     try:

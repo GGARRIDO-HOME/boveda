@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.9.12
+Seguridad: no
+
+La comprobación de los destinos dice lo que encontró. No cambia el receptor. La versión mínima sigue en v0.9.10.
+
+- **Lo que no se puede comprobar ya no es una diferencia.** El Resumen decía «encontró diferencias: 85 de 99 bien» y dejaba
+  seis máquinas en «revisar», cuando lo que no era «OK» eran destinos que la bóveda no puede mirar desde aquí: los de
+  infraestructura (su clave no está en ninguna máquina, a propósito), formatos que escribe pero no sabe leer de vuelta y
+  los de escritura manual. Ahora salen como «N no se pueden comprobar desde aquí», con su «i».
+- **Una máquina que no responde** es un aviso leve aparte («N máquina(s) no respondieron a la comprobación»), no una
+  diferencia.
+- **Los ficheros sueltos se ven.** La web no leía esa parte de la comprobación: un fichero distinto (el token del CI de una
+  máquina, cambiado allí) solo hacía que saliera «encontró diferencias» sin decir cuál. Ahora sale con su nombre. Si la
+  comprobación sale mal sin que ninguna fila diga por qué, se dice así y no se da por buena.
+- **«Poner al día»** cuenta cada cosa por su nombre (bien, distintos, sin respuesta, no comprobables) en vez de llamar
+  «distinto» a todo lo que no es «OK».
+- El aviso de solo lectura dice dónde se acepta: en el Resumen, «Revisar y aceptar» (ya no hay «Salud» en el menú).
+
 ## 0.9.11
 Seguridad: no
 
