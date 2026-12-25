@@ -208,6 +208,7 @@ def test_entorno_en_lista_blanca_y_valor_por_stdin(instalado, monkeypatch):
                                        "PYTHONPYCACHEPREFIX", "BOVEDA_DATOS",
                                        "BOVEDA_AUDITORIA",          # 0.2.1: dónde anota marcar-bd sin huella
                                        "BOVEDA_NODOS_CONECTADOS",   # 0.4.8: dónde están los nodos conectados
+                                       "PYTHONSAFEPATH",            # 0.9.10: los nietos no miran en el repo de datos
                                        "BOVEDA_PYTHON"}             # 0.8.6: el python del motor, para los hooks
     env = e["env"]
     assert set(env) <= permitidas | {"PWD", "SHLVL", "_", "LC_CTYPE"}

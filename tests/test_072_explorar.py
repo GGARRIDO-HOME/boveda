@@ -103,7 +103,7 @@ def test_servicios_no_lleva_argumentos(maquina):
 
 
 def test_la_version_del_receptor_es_la_de_hoy():
-    assert of.VERSION_RECEPTOR == "0.9.3"      # 0.9.3: catálogo de root; 0.9.2: firmada; 0.9.1: niveles y claves_listar; 0.9.0: entrada en un nodo (0.7.4: dar_acceso; 0.7.3: autorizar…)
+    assert of.VERSION_RECEPTOR == "0.9.10"     # 0.9.10: inventario con `fallos`, dar_acceso firmada; 0.9.3: catálogo de root; 0.9.2: firmada; 0.9.1: niveles y claves_listar; 0.9.0: entrada en un nodo (0.7.4: dar_acceso; 0.7.3: autorizar…)
 
 
 # ── el transporte ───────────────────────────────────────────────────────────────────────────────────
@@ -255,7 +255,7 @@ def test_variables_de_env():
 def test_plantilla_importada_respeta_el_fichero():
     plantilla, valores = AD.plantilla_importada(ENV, {"DB_PASSWORD": "app_db_password", "API_TOKEN": "app_api_token"})
     assert plantilla == ENV.replace('DB_PASSWORD="uno dos"', 'DB_PASSWORD="${SECRET:app_db_password}"') \
-        .replace("API_TOKEN='tok'", "API_TOKEN='${SECRET:app_api_token}'")
+        .replace("API_TOKEN='tok'", "API_TOKEN='${SECRET:app_api_token}'").replace("# comentario\n", "")
     assert valores == {"DB_PASSWORD": "uno dos", "API_TOKEN": "tok"}
     assert "uno dos" not in plantilla and "tok'" not in plantilla
 
@@ -372,11 +372,20 @@ def test_la_pagina_de_importar_propone(con_destino, doble):
     assert ("importar_env", "vps-web", "/srv/app/.env") in doble.llamadas
 
 
+def vistas(nav, destino, ruta):
+    """Las variables que enseñó la página de importar: el formulario las devuelve y se comprueba que son las mismas."""
+    import re as _re
+    html = nav.get(f"/maquinas/{destino}/importar?ruta={ruta}").get_data(as_text=True)
+    m = _re.search(r'name="vistas" value="([^"]*)"', html)
+    return m.group(1) if m else ""
+
+
 def _importar(nav, **kw):
     datos = {"ruta": "/srv/app/.env", "servicio": "app", "reinicio": "compose", "unidad": "",
              "accion_DB_PASSWORD": "secreto", "nombre_DB_PASSWORD": "app_db_password", "modo_DB_PASSWORD": "externa",
              "accion_API_TOKEN": "secreto", "nombre_API_TOKEN": "app_api_token", "modo_API_TOKEN": "interna",
              "accion_PUERTO": "configuracion", **kw}
+    datos.setdefault("vistas", vistas(nav, "vps-web", datos["ruta"]))
     return nav.post("/maquinas/vps-web/importar", datos)
 
 
@@ -435,7 +444,7 @@ def test_importar_dos_veces_el_mismo_fichero_se_niega(con_destino, doble):
 def test_importar_un_nombre_que_ya_existe_se_niega(con_destino, doble):
     assert _importar(con_destino).status_code == 200
     doble.env_guest["/srv/otra/.env"] = "DB_PASSWORD=x\n"
-    r = con_destino.post("/maquinas/vps-web/importar", {"ruta": "/srv/otra/.env", "servicio": "otra",
+    r = con_destino.post("/maquinas/vps-web/importar", {"ruta": "/srv/otra/.env", "servicio": "otra", "vistas": "DB_PASSWORD",
                                                         "reinicio": "ninguno", "accion_DB_PASSWORD": "secreto",
                                                         "nombre_DB_PASSWORD": "app_db_password"})
     assert r.status_code == 400 and "Ya hay un secreto" in r.get_data(as_text=True)
@@ -506,9 +515,9 @@ class _TransporteConDestinos:
     def lugar_nodo(self, n):
         return op.Lugar(n, "nodo")
 
-    def inventario(self, nodo):
+    def inventario_nodo(self, nodo):
         assert nodo == "nodo5", f"inventario pedido a un destino ({nodo})"
-        return []
+        return {"guests": [], "nivel": "", "fallos": []}
 
     def huellas_copias(self, lugar, huellas):
         assert lugar.nodo == "nodo5" or lugar.objetivo == of.OBJETIVO_LOCAL, lugar

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Arranque de la bóveda en un nodo Proxmox. Se ejecuta como root en el nodo (shell web o consola).
 #
-#   bash arranque-proxmox.sh --firmante allowed_signers                       CT nuevo, etiqueta v0.9.9
+#   bash arranque-proxmox.sh --firmante allowed_signers                       CT nuevo, etiqueta v0.9.10
 #   bash arranque-proxmox.sh --firmante allowed_signers --ct-existente 140   retoma un CT ya creado
 #   bash arranque-proxmox.sh --firmante allowed_signers --fuente /root/boveda --solo-nodo --ct-existente 140
 #                                                       solo el nodo, con la bóveda ya instalada dentro del CT (ruta B)
@@ -10,7 +10,7 @@
 #   --ctid N (140)                  --ip dhcp|A.B.C.D/NN (dhcp)     --gw A.B.C.D (solo con --ip fija)
 #   --puente vmbrN (vmbr0)          --almacen NOMBRE (local)        --memoria MiB (2048)
 #   --disco GiB (16)                --hostname NOMBRE (boveda)
-#   --etiqueta vX.Y.Z (v0.9.9)      --fuente URL-GIT (el repo de la bóveda)  o  --bundle FICHERO
+#   --etiqueta vX.Y.Z (v0.9.10)      --fuente URL-GIT (el repo de la bóveda)  o  --bundle FICHERO
 #   --firmante FICHERO              obligatorio: el allowed_signers que publica la release
 #   --ct-existente N                no crea el CT: retoma uno ya creado
 #   --solo-nodo                     con --ct-existente: no toca el CT; solo prepara este nodo (copias y orden forzada)
@@ -41,7 +41,7 @@ ALMACEN=local
 MEMORIA=2048
 DISCO=16
 HOST_CT=boveda
-ETIQUETA=v0.9.9
+ETIQUETA=v0.9.10
 FUENTE=https://github.com/GGARRIDO-HOME/boveda.git
 FUENTE_DADA=0
 BUNDLE=""
@@ -50,8 +50,10 @@ CT_EXISTENTE=""
 # Raíces de los CT: NUNCA /etc entero (un root ahí es root en el CT para cualquier cron, sudo o unidad). 0.5 (D2): /opt,
 # /srv y dos subdirectorios concretos de /etc donde viven secretos (postfix y las claves TLS).
 RAICES=/opt,/srv,/etc/postfix,/etc/ssl/private
+RAICES_DADAS=0
 # 0.5 (D1): por defecto la bóveda llega a todos los CT y VM del nodo menos ella misma y los de --excluir.
 CTS_NODO=todos
+CTS_DADOS=0
 EXCLUIR=""
 NODO=""
 RAICES_NODO=""
@@ -92,8 +94,8 @@ while [ $# -gt 0 ]; do
     --bundle) BUNDLE=$val ;;
     --firmante) FIRMANTE=$val ;;
     --ct-existente) CT_EXISTENTE=$val ;;
-    --raices) RAICES=$val ;;
-    --cts-nodo) CTS_NODO=$val ;;
+    --raices) RAICES=$val; RAICES_DADAS=1 ;;
+    --cts-nodo) CTS_NODO=$val; CTS_DADOS=1 ;;
     --excluir) EXCLUIR=$val ;;
     --nodo) NODO=$val ;;
     --raices-nodo) RAICES_NODO=$val ;;
@@ -254,17 +256,20 @@ ct_instalar() {  # $1 = etiqueta, $2 = firmantes: el instalador del código ya v
 ct_limpiar() { rm -f /root/boveda-arranque/boveda.bundle; }
 ct_claves() {  # la clave SSH de los nodos la genera boveda, como su usuario. La de firma NO se genera
   # aquí: la crea el asistente (cifrada, en tmpfs), y su pública llega al nodo con --firmante-nodos
-  install -d -m 0700 -o boveda -g boveda /var/lib/boveda/.ssh
+  # Todo lo de /var/lib/boveda se hace como boveda: es suyo, y un enlace plantado ahí llevaría a root a cambiar el dueño
+  # de otra carpeta (auditoría 2026-12).
+  # shellcheck disable=SC2016
+  runuser -u boveda -- sh -c 'umask 077 && mkdir -p "$1"' _ /var/lib/boveda/.ssh
   [ -f /var/lib/boveda/.ssh/id_ed25519_nodos ] || runuser -u boveda -- \
     ssh-keygen -q -t ed25519 -N '' -C boveda-nodos -f /var/lib/boveda/.ssh/id_ed25519_nodos
 }
 ct_pub() { cat "$1"; }
 ct_oferta() {  # 0.4.9: el nodo se ofrece a la bóveda. $1 nodo, $2 IP, $3 tipo, $4 clave de servidor (ya validados)
-  local d=/var/lib/boveda/nodos-ofrecidos
-  install -d -m 0700 -o boveda -g boveda "$d"
+  # Como boveda y con un temporal de nombre al azar (ver ct_claves).
+  # shellcheck disable=SC2016
   printf '{"version": 1, "nodo": "%s", "host": "%s", "puerto": 22, "tipo": "%s", "blob": "%s"}\n' "$1" "$2" "$3" "$4" \
-    > "$d/.$1.tmp"
-  chown boveda:boveda "$d/.$1.tmp" && chmod 0600 "$d/.$1.tmp" && mv -f "$d/.$1.tmp" "$d/$1.json"
+    | runuser -u boveda -- sh -c 'umask 077 && mkdir -p "$1" && t=$(mktemp "$1/.oferta.XXXXXX") && cat > "$t" \
+        && mv -fT "$t" "$1/$2.json"' _ "${BOVEDA_RAIZ_CT:-}/var/lib/boveda/nodos-ofrecidos" "$1"
 }
 ct_ip() { ip -4 -o addr show dev eth0 | awk '/scope global/ { print $4 }' | sed -n 1p; }
 ct_ts_estado() { tailscale status --json 2>/dev/null | grep -o '"BackendState": *"[A-Za-z]*"' || true; }
@@ -626,6 +631,21 @@ ajustar_exclusiones
 paso "nodo: orden forzada, instalada desde la copia verificada"
 en_ct ct_pub /var/lib/boveda/.ssh/id_ed25519_nodos.pub > "$TRABAJO/clave.pub"
 [ -s "$TRABAJO/clave.pub" ] || fallo "no se pudo leer la clave pública del CT"
+# Un nodo que ya tiene límites se queda con los suyos, también al volver a pegar este guion para poner el receptor al día:
+# instalar_nodo.py amplía, nunca estrecha, así que las de fábrica reponían las carpetas que el dueño quitó (/srv) y abrían a
+# la bóveda todas las máquinas de un nodo donde solo llegaba a dos. Para ampliar, --cts-nodo y --raices.
+LIMITES_NODO="$RAIZ_NODO/etc/boveda/orden-forzada-limites.json"
+de_los_limites() {  # $1 = campo: una lista, separada por comas, o «todos»
+  python3 -I -c 'import json, sys
+v = json.load(open(sys.argv[1]))[sys.argv[2]]
+print(v if isinstance(v, str) else ",".join(v))' "$LIMITES_NODO" "$1" \
+    || fallo "no se pudieron leer los límites que ya tiene el nodo ($LIMITES_NODO)"
+}
+if [ -f "$LIMITES_NODO" ]; then
+  [ "$RAICES_DADAS" = 1 ] || RAICES=$(de_los_limites raices)
+  [ "$CTS_DADOS" = 1 ] || CTS_NODO=$(de_los_limites cts)
+  echo "El nodo ya tiene límites y se quedan: máquinas $CTS_NODO, carpetas $RAICES"
+fi
 case ",$CTS_NODO," in *",$CTID,"*) fallo "la lista de CT del nodo no puede incluir la bóveda ($CTID)" ;; esac
 # La bóveda nunca se llega a sí misma: su CT va siempre en los excluidos.
 EXCLUIR=${EXCLUIR:+$EXCLUIR,}$CTID

@@ -432,29 +432,6 @@ class Operaciones:
                             "contenido": base64.b64encode(contenido or b"").decode()}).encode()
         return self._correr(lugar, "firmada", [str(indice)], sobre, TOPE_SALIDA_TEXTO)
 
-    def dar_acceso(self, lugar: Lugar, nombre: str, linea: str) -> dict:
-        """0.7.4: «Darle acceso directo»: el nodo instala en su CT `lugar.objetivo` el receptor de una máquina llamada
-        `nombre`, con la clave pública `linea`. -> {"receptor", "clave_servidor"} (la clave de servidor del CT, que
-        llega por el nodo: no hace falta fiarse de la primera conexión)."""
-        if lugar.objetivo in (CERROJO_NODO, of.OBJETIVO_LOCAL):
-            raise OrdenRechazada("dar acceso directo es a un CT de un nodo")
-        _validar("objetivo", lugar.objetivo)
-        _validar("destino", nombre)
-        crudo = " ".join((linea or "").split()[:2]).encode("ascii", errors="replace")
-        if not of.linea_autorizable(crudo):
-            raise OrdenRechazada("eso no es una clave pública «tipo blob»")
-        salida = self._correr(lugar, "dar_acceso", [nombre], crudo + b"\n", TOPE_SALIDA_TEXTO)
-        try:
-            d = json.loads(salida.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            raise ComprobacionFallida("dar_acceso: respuesta que no es JSON")
-        clave = d.get("clave_servidor") if isinstance(d, dict) else None
-        if not isinstance(clave, str) or not clave.startswith("ssh-ed25519 ") \
-                or not of.linea_autorizable(clave.encode()) \
-                or not isinstance(d.get("receptor"), str) or not re.fullmatch(r"[0-9.]{1,20}", d["receptor"]):
-            raise ComprobacionFallida("dar_acceso: respuesta sin una clave de servidor válida")
-        return {"receptor": d["receptor"], "clave_servidor": clave}
-
     def postfix_recargar(self, lugar: Lugar, mapa: str) -> None:
         if lugar.objetivo != CERROJO_NODO:
             raise OrdenRechazada("postfix_recargar va al nodo")
@@ -625,6 +602,20 @@ def motivo_del_nodo(error) -> str:
     return ""
 
 
+def respuesta_de_acceso(salida: str) -> dict:
+    """Lo que contesta el nodo a `dar_acceso` (que va firmada: motor/root.py) -> {"receptor", "clave_servidor"}: la clave
+    de servidor del CT llega por el nodo, así no hace falta fiarse de la primera conexión."""
+    try:
+        d = json.loads(salida)
+    except ValueError:
+        raise ComprobacionFallida("dar_acceso: respuesta que no es JSON") from None
+    clave = d.get("clave_servidor") if isinstance(d, dict) else None
+    if not isinstance(clave, str) or not clave.startswith("ssh-ed25519 ") or not of.linea_autorizable(clave.encode()) \
+            or not isinstance(d.get("receptor"), str) or not re.fullmatch(r"[0-9.]{1,20}", d["receptor"]):
+        raise ComprobacionFallida("dar_acceso: respuesta sin una clave de servidor válida")
+    return {"receptor": d["receptor"], "clave_servidor": clave}
+
+
 class Orden(Operaciones):
     """Las operaciones por la orden forzada del nodo: la clave de la bóveda, sin shell ni `pct exec` libre."""
 
@@ -668,7 +659,8 @@ class Orden(Operaciones):
         return self.inventario_nodo(nodo)["guests"]
 
     def inventario_nodo(self, nodo: str) -> dict:
-        """0.9.1: el inventario con el nivel del propio nodo. -> {"guests": [...], "nivel": "lectura"|…|""}."""
+        """0.9.1: el inventario con el nivel del propio nodo. -> {"guests": [...], "nivel": "lectura"|…|"", "fallos"}.
+        0.9.10: `fallos`, lo que el nodo no pudo preguntar ([] si nada); None si su receptor es anterior y lo calla."""
         salida = self._correr(self.lugar_nodo(nodo), "inventario", [], None, TOPE_SALIDA_TEXTO * 4)
         try:
             d = json.loads(salida.decode("utf-8"))
@@ -688,7 +680,10 @@ class Orden(Operaciones):
                                **({"nivel": g["nivel"]} if g.get("nivel") in of.NIVELES else {}),
                                **({"agente": g.get("agente") if g.get("agente") in ("no", "activado", "responde")
                                    else "no"} if g["tipo"] == "vm" else {})})
-        return {"guests": limpio, "nivel": d.get("nivel") if d.get("nivel") in of.NIVELES else ""}
+        fallos = d.get("fallos")
+        return {"guests": limpio, "nivel": d.get("nivel") if d.get("nivel") in of.NIVELES else "",
+                "fallos": [re.sub(r"[^\w\s:/.-]", "", str(f))[:120] for f in fallos[:8]] if isinstance(fallos, list)
+                else None}
 
     def buscar(self, lugar: Lugar) -> list:
         """Ficheros con aspecto de secretos del guest: [(ruta, tamaño, fecha epoch)]. Sin contenidos."""

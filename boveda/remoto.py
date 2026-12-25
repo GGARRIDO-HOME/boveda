@@ -245,10 +245,10 @@ def _entorno(cfg) -> dict:
 
 
 def _desarmado(raiz) -> list:
-    """Lo que git ejecuta por configuración no sale de `.git/`: los hooks son los de `ops/hooks/` del repo (código
-    vigilado por el ancla, como en el motor) o ninguno; y solo hablan ssh y las carpetas locales."""
-    hooks = pathlib.Path(raiz) / "ops" / "hooks"
-    return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks if hooks.is_dir() else '/dev/null'}",
+    """Lo que git ejecuta por configuración no sale de `.git/`, y aquí no hay hooks: un merge escribe el árbol y DESPUÉS
+    lanza `post-merge`, así que los de `ops/hooks/` serían los recién traídos, que nadie ha aceptado (auditoría
+    2026-12). Solo hablan ssh y las carpetas locales."""
+    return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}",
             "-c", "commit.gpgsign=false", "-c", "credential.helper=", "-c", "protocol.allow=never",
             "-c", "protocol.ssh.allow=always", "-c", "protocol.file.allow=always"]
 
@@ -256,7 +256,7 @@ def _desarmado(raiz) -> list:
 def _git(cfg, raiz, *args, tiempo=TIEMPO) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["git", "-C", str(raiz), *_desarmado(raiz), *args], capture_output=True, text=True,
-                              timeout=tiempo, env=_entorno(cfg), stdin=subprocess.DEVNULL)
+                              errors="replace", timeout=tiempo, env=_entorno(cfg), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args, 124, "", f"git tardó más de {tiempo} s")
 
@@ -395,6 +395,22 @@ def quitar(cfg, raiz) -> Resultado:
     return Resultado(r.returncode == 0, "Remoto quitado. Los datos siguen aquí." if r.returncode == 0 else _salida(r))
 
 
+def _enlaces_nuevos(cfg, raiz, ref: str):
+    """Las rutas que el remoto añade o cambia y que son un enlace (120000) o un submódulo (160000). None si no se pudo
+    mirar."""
+    r = _git(cfg, raiz, "diff-tree", "-r", "-z", "--no-renames", "--raw", "HEAD", ref, tiempo=60)
+    if r.returncode != 0:
+        return None
+    trozos, salida = r.stdout.split("\0"), []
+    for cabecera, ruta in zip(trozos[0::2], trozos[1::2]):
+        campos = cabecera.split(" ")
+        if len(campos) < 5 or not cabecera.startswith(":"):
+            return None
+        if campos[1] in ("120000", "160000"):
+            salida.append(re.sub(r"[^\w./ @+-]", "?", ruta)[:120])
+    return salida
+
+
 def traer(cfg, raiz) -> Resultado:
     """Trae lo nuevo del remoto, solo si avanza (fast-forward). Con cambios sin guardar, git solo deja seguir si lo que
     llega no toca esos ficheros. Si las dos copias se separaron, no mezcla: lo dice."""
@@ -415,6 +431,13 @@ def traer(cfg, raiz) -> Resultado:
         return Resultado(False, f"Las dos copias se han separado: aquí hay {delante} commit(s) que el remoto no tiene y "
                                 f"allí {detras} que aquí no están. La bóveda no las mezcla sola. Mira qué cambió en el "
                                 "remoto y quién lo hizo antes de seguir.", {"delante": delante, "detras": detras})
+    enlaces = _enlaces_nuevos(cfg, raiz, f"refs/remotes/{NOMBRE}/{rama_}")
+    if enlaces is None:
+        return Resultado(False, "No pude mirar qué trae el remoto, así que no he traído nada.")
+    if enlaces:
+        return Resultado(False, "Lo que llega del remoto trae enlaces simbólicos o submódulos, y la bóveda no los usa: "
+                                f"{', '.join(enlaces[:5])}. No he traído nada. Mira quién los puso y quítalos del "
+                                "remoto.", {"enlaces": enlaces[:20]})
     m = _git(cfg, raiz, "merge", "--ff-only", "--no-edit", f"refs/remotes/{NOMBRE}/{rama_}")
     if m.returncode != 0:
         return Resultado(False, f"No pude avanzar: {_salida(m)}")

@@ -54,6 +54,7 @@ Después, en la máquina que tenía su privada, «Borrar una clave SSH» (o bór
 ## Lo que no se puede (y por qué)
 
 - La clave con la que entra la bóveda no se toca desde aquí: se rota en Claves SSH → «Clave de entrada».
-- Ningún `authorized_keys` se escribe entero, ni los ficheros de la bóveda en la máquina: así la bóveda no puede
-  ampliarse los permisos con una orden.
+- Ningún `authorized_keys` se escribe entero, ni los ficheros de la bóveda en la máquina. Es un freno a errores: con el
+  nivel `root`, otro fichero (una tarea de cron, una unidad) puede dar cualquier permiso. Por eso antes de firmar se ve
+  entero lo que se va a escribir.
 - Cada paso es una orden firmada y cada una sale por tus avisos. Si algo no lo pediste tú, lo sabrás.

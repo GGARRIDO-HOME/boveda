@@ -9,7 +9,7 @@ command=, comentario). Y el nivel que dice cada uno.
 
 Salida: JSON {"lugares": {CLAVE: {"ok": true, "nivel", "privadas", "autorizadas"} | {"ok": false, "motivo"}}}, con
 CLAVE la de la máquina en el árbol (número de guest, nombre de destino, o «nodo:NOMBRE»). Código 0 si ha podido mirar
-(lo que no contesta va en su sitio); 1 sin datos.
+(lo que no contesta va en su sitio); 1 sin datos. En un nodo, `sin_lista` si no pudo listar sus máquinas.
 """
 from __future__ import annotations
 
@@ -55,10 +55,19 @@ def mirar(c) -> dict:
             lugares[f"nodo:{n}"] = {"ok": False, "motivo": _motivo(e)}
             continue
         lugares[f"nodo:{n}"] = _listar(c, c.lugar_nodo(n), inv.get("nivel", ""))
+        fallos = "; ".join(inv.get("fallos") or [])
+        if fallos:
+            lugares[f"nodo:{n}"]["sin_lista"] = f"no se sabe qué máquinas tiene en marcha: {fallos}"[:200]
         for g in inv["guests"]:
             if len(lugares) >= MAX_LUGARES:
                 break
-            if not g["permitido"] or g["estado"] != "running" or (g["tipo"] == "vm" and g.get("agente") != "responde"):
+            if not g["permitido"] or g["estado"] == "stopped" or \
+                    (g["estado"] == "running" and g["tipo"] == "vm" and g.get("agente") != "responde"):
+                continue
+            if g["estado"] != "running":
+                # 0.9.10 (R1-01): si el nodo no sabe si está en marcha, se dice; antes desaparecía de la lista.
+                lugares[g["id"]] = {"ok": False, "nivel": g.get("nivel", ""),
+                                    "motivo": f"no se ha mirado: su nodo no sabe si está en marcha ({g['estado']})"}
                 continue
             lugares[g["id"]] = _listar(c, op.Lugar(n, g["id"]), g.get("nivel", ""))
     libres = getattr(getattr(c, "libres", None), "conexiones", {}) or {}

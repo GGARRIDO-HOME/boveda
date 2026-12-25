@@ -39,7 +39,7 @@ MUTANTES = [
      "    if delante:\n        return Resultado(False, f\"Las dos copias", "    if False:\n        return Resultado(False, f\"Las dos copias",
      f"{R}test_conectar_subir_y_traer_de_punta_a_punta"),
     ("060: los hooks de .git/hooks se ejecutan", F,
-     "core.hooksPath={hooks if hooks.is_dir() else '/dev/null'}", "core.fsmonitor=false",
+     "core.hooksPath={os.devnull}", "core.fsmonitor=false",
      f"{R}test_los_hooks_del_repo_no_se_ejecutan_si_no_son_los_vigilados"),
     ("060: clonar pisa una carpeta llena", F,
      '    if destino.exists() and (not destino.is_dir() or any(destino.iterdir())):\n        return Resultado(False, f"{destino} no está vacía',

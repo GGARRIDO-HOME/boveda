@@ -66,7 +66,6 @@ DE_LA_AUDITORIA = {
     "clave-entrada": ("clave-entrada", "Clave de entrada en nodos y destinos: «{paso}» por {quien}, {resultado} "
                                        "(fase: {fase}). Míralo en Claves SSH › Clave de entrada."),
     "aceptar-motor": ("version", "{quien} aceptó otra versión del motor o de los datos."),
-    "versiones-actualizar": ("version", "{quien} instaló una versión de la bóveda: {resultado}."),
     "repositorio-conectar": ("repositorio", "{quien} cambió la copia remota: {resultado}."),
     "repositorio-quitar": ("repositorio", "{quien} quitó la copia remota: {resultado}."),
     "nodo-conectar": ("infraestructura", "{quien} conectó el nodo {nodo}."),
@@ -117,6 +116,18 @@ def _leer(ruta: pathlib.Path) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _por_que_no_se_lee(ruta: pathlib.Path) -> str:
+    """'' si se lee o si no existe todavía; si no, el motivo."""
+    try:
+        return "" if isinstance(json.loads(ruta.read_text()), dict) else "su contenido no es el de la bóveda"
+    except FileNotFoundError:
+        return ""
+    except OSError as e:
+        return e.strerror or type(e).__name__
+    except ValueError:
+        return "está dañado"
+
+
 def destino_visible(canal: dict) -> str:
     """A dónde llega, sin secretos: el destinatario, el chat o el servidor del webhook (sin ruta: suele llevar el
     token)."""
@@ -149,7 +160,20 @@ class Avisos:
         d.setdefault("hora", HORA_DEFECTO)
         return d
 
+    def problema(self) -> str:
+        """Por qué los avisos no funcionan, o ''. Un fichero que existe y no se lee NO es «no hay canales»: antes la
+        primera entrada desde un sitio nuevo lo reescribía vacío y un fallo pasajero dejaba la bóveda muda para siempre
+        (auditoría 2026-12)."""
+        for ruta in (self.ruta, self.ruta_secretos):
+            motivo = _por_que_no_se_lee(ruta)
+            if motivo:
+                return f"{ruta}: {motivo}"
+        return ""
+
     def _guardar(self, d: dict) -> None:
+        problema = self.problema()
+        if problema:
+            raise Error(f"no se puede leer la configuración de los avisos y no se escribe encima ({problema})")
         _escribir(self.ruta, d)
 
     def canales(self) -> list:
@@ -188,10 +212,10 @@ class Avisos:
             canal = {"id": secrets.token_hex(4), "tipo": tipo, "nombre": nombre.strip(), "datos": datos,
                      "creado": _ahora_iso(self.reloj), "por": quien, "comprobado": ""}
             d["canales"].append(canal)
+            self._guardar(d)
             sec = _leer(self.ruta_secretos)
             sec[canal["id"]] = {k: v for k, v in secretos.items() if v}
             _escribir(self.ruta_secretos, sec)
-            self._guardar(d)
         ok, motivo = self.mandar_codigo(canal["id"])
         return canal, ok, motivo
 
@@ -293,8 +317,9 @@ class Avisos:
                 continue
         return salida
 
-    def avisar(self, evento: str, texto: str, asunto: str | None = None) -> None:
-        """Manda `texto` por cada canal comprobado. Sin canales, solo queda en el registro de avisos."""
+    def avisar(self, evento: str, texto: str, asunto: str | None = None, esperar: float = 0) -> None:
+        """Manda `texto` por cada canal comprobado. Sin canales, solo queda en el registro de avisos. `esperar`: segundos
+        que se da al envío antes de volver, para lo que reinicia la web justo después (el hilo moriría con ella)."""
         canales = self.comprobados()
         asunto = asunto or EVENTOS.get(evento, "Aviso")
         if not canales:
@@ -310,7 +335,10 @@ class Avisos:
                     resultado[c["id"]] = [False, f"no se pudo lanzar el envío ({type(e).__name__})"]
             self._anotar(evento, texto, resultado)
         if self.en_segundo_plano:
-            threading.Thread(target=hacer, name=f"aviso-{evento}", daemon=True).start()
+            hilo = threading.Thread(target=hacer, name=f"aviso-{evento}", daemon=True)
+            hilo.start()
+            if esperar:
+                hilo.join(esperar)
         else:
             hacer()
 
@@ -325,6 +353,8 @@ class Avisos:
                 return False
             sitios.append(h)
             del sitios[:-MAX_SITIOS]
+            if self.problema():
+                return False
             self._guardar(d)
         return True
 
@@ -364,7 +394,8 @@ class Avisos:
             d = self.leer()
             d["nocturna"] = {"dia": ahora.date().isoformat(), "cuando": _ahora_iso(self.reloj),
                              "hallazgos": hallazgos[:100], "mirado": mirado}
-            self._guardar(d)
+            if not self.problema():
+                self._guardar(d)
 
     def personas(self, actuales: dict) -> list:
         """Las personas y sus passkeys desde la última vez: -> textos de lo nuevo. `actuales`: {usuario: nº passkeys}.
@@ -373,6 +404,8 @@ class Avisos:
             d = self.leer()
             antes = d.get("personas")
             d["personas"] = actuales
+            if self.problema():
+                return []
             self._guardar(d)
         if not isinstance(antes, dict):
             return []

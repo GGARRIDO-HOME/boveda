@@ -55,10 +55,12 @@ def _datos(nombre: str):
     return sec, ent, destinos, cts
 
 
-def _sin_deriva(nombre: str, cts: list) -> None:
-    for c in cts:
-        if not rot.verificar_vivo(c, nombre):
-            raise Fallo(f"El CT{c} NO usa lo que dice el vault. Arréglalo antes de rotar.")
+def _sin_deriva(nombre: str, cts: list) -> list:
+    """-> los CT donde no se ha podido comparar nada. Fallo si alguno no usa lo del vault."""
+    mal, sin = rot.mirar_vivo(cts, nombre)
+    if mal:
+        raise Fallo(f"El CT{mal} NO usa lo que dice el vault. Arréglalo antes de rotar.")
+    return sin
 
 
 def ensayo(nombre: str) -> int:
@@ -68,8 +70,7 @@ def ensayo(nombre: str) -> int:
     if clave not in vault:
         raise Fallo(f"{clave} no está en el vault.")
     print(f"  Herramienta {ent['herramienta']} · usuario {ent.get('usuario', '?')} · destinos: {len(destinos)}")
-    _sin_deriva(nombre, cts)
-    print("      ✓ punto de partida limpio")
+    rot.decir_vivo(_sin_deriva(nombre, cts), "punto de partida limpio")
     if rot.prueba_funcional(ent, vault[clave], "con el valor ACTUAL") is False:
         raise Fallo("La prueba no pasa ni con el valor de ahora: está mal escrita o el servicio no responde.")
     print(f"  Ensayo: se generaría una contraseña nueva (no se muestra) y se cambiaría en: "

@@ -22,6 +22,10 @@ OTRO = "otro-valor-de-juguete-abcdefghijk"
 ENV_VIEJO = b"TOKEN=viejo\nLOG=info\n"
 ENV_NUEVO = f"TOKEN={SECRETO}\nLOG=info\n".encode()
 
+SECRETOS = """services:
+  app_token: {rotacion: externa, destinos: [{ct: 201, servicio: app, var: TOKEN}, {ct: 201, servicio: app-worker, var: TOKEN}]}
+  otro: {rotacion: externa, destinos: [{ct: 201, servicio: otra, var: OTRO}]}
+"""
 REGISTRO = textwrap.dedent("""\
     services:
       app_token: {rotacion: interna}
@@ -35,7 +39,8 @@ REGISTRO = textwrap.dedent("""\
 @pytest.fixture
 def datos(tmp_path, monkeypatch):
     (tmp_path / "ops").mkdir()
-    (tmp_path / "ops/vault-mapa.yaml").write_text(REGISTRO)
+    # 0.9.10: los secretos, con el destino que tienen: sin él, el desplegador se niega (test_0910_auditoria_desplegar.py).
+    (tmp_path / "ops/vault-mapa.yaml").write_text(REGISTRO + SECRETOS)
     (tmp_path / "boveda.yaml").write_text("topologia:\n  nodo_por_defecto: nodo1\n")
     for svc, tpl in (("app", "# cabecera\nTOKEN=${SECRET:app_token}\nLOG=info\n"),
                      ("app-worker", "TOKEN=${SECRET:app_token}\n"),
@@ -410,6 +415,8 @@ REGISTRO_PROGRAMAS = textwrap.dedent("""\
 
 def _registro(datos, texto):
     (datos / "ops/vault-mapa.yaml").write_text(texto)
+    with open(datos / "ops/vault-mapa.yaml", "a") as f:
+        f.write(SECRETOS)
 
 
 def _ordenes_nuevas(n):

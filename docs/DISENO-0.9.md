@@ -93,7 +93,10 @@ una operación «ejecutar comando».**
 
 **Lo que ni el root de la bóveda puede tocar**, para que el techo siga en la consola: los límites, el firmante, las
 passkeys registradas, el propio receptor (`/etc/boveda`, `/usr/local/lib/boveda`) y la línea con la que la bóveda entra.
-Sin esto, la bóveda podría ampliarse los permisos a sí misma con una sola operación firmada.
+Esto es un freno a errores, **no una barrera**: el nivel `root` equivale a root completo. Escribir un fichero en
+`/etc/cron.d` o una unidad de systemd ejecuta lo que sea como root, también lo que cambia los límites. Lo que protege es tu
+firma: cada orden se firma una a una con la passkey, y antes de firmar se enseña entera, con el contenido del fichero
+(auditoría 2026-12; hasta la 0.9.9 este documento prometía menos que root).
 
 Con el catálogo, «crear una clave en el CT X y dar su pública a los CT que la necesiten» es:
 `clave_generar` en X → la bóveda guarda la pública (un secreto de tipo ssh **sin privada**: «clave de fuera») →

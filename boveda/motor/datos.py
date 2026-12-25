@@ -49,6 +49,8 @@ import pathlib
 import re
 from dataclasses import dataclass, field
 
+from . import enlaces
+
 DISPOSICION = {
     "mapa": "ops/vault-mapa.yaml",
     "servicios": "vault/sops/services.sops.env",
@@ -261,7 +263,12 @@ class Datos:
     def plantilla(self, servicio: str) -> pathlib.Path:
         if not re.match(r"^[a-z0-9][a-z0-9-]*$", servicio):
             raise ErrorDatos(f"nombre de servicio inválido: {servicio!r}")
-        return self.raiz / self.disposicion["plantillas"].format(servicio=servicio)
+        ruta = self.raiz / self.disposicion["plantillas"].format(servicio=servicio)
+        try:
+            enlaces.exigir_sin_enlaces(self.raiz, ruta)
+        except enlaces.EsEnlace as e:
+            raise ErrorDatos(str(e)) from None
+        return ruta
 
     def relativa(self, ruta: pathlib.Path) -> str:
         return str(pathlib.Path(ruta).relative_to(self.raiz))

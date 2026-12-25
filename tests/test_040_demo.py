@@ -58,3 +58,17 @@ def test_cambiar_boveda_yaml_desancla(montada):
     yaml_.write_text(yaml_.read_text() + "  maquinas:\n    otra: {ssh: alguien@otra.ejemplo.org}\n")
     e = motor.estado_motor()
     assert not e.anclado and "boveda.yaml" in " ".join(e.sucio)
+
+
+def test_buscar_copias_en_la_demo_sale_en_verde(montada):
+    """0.9.10: se compara la ruta, no solo la máquina: la demo recién montada no puede tener copias sin declarar (ni
+    dar por buenas las que se pongan)."""
+    info, motor = montada
+    clave = S.abrir_identidad(info["identidad"].read_bytes(), info["frase"]).decode().strip()
+    env = info["raiz"] / "cts" / "201" / "opt" / "tienda" / ".env"
+    r = motor.buscar_copias("tienda_db", clave)
+    assert r.rc == 0, r.texto
+    (env.parent.parent / "olvidado").mkdir()
+    shutil.copy(env, env.parent.parent / "olvidado" / ".env")
+    r = motor.buscar_copias("tienda_db", clave)
+    assert r.rc == 1 and "olvidado/.env" in r.texto

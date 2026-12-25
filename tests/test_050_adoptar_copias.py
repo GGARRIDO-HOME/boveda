@@ -30,8 +30,8 @@ class Falso:
             raise op.NoExiste("no")
         return self.ficheros[ruta].encode()
 
-    def inventario(self, nodo):
-        return self.guests
+    def inventario_nodo(self, nodo):
+        return {"guests": self.guests, "nivel": "", "fallos": []}
 
     def huellas_copias(self, lugar, huellas):
         self.pedidos.append(lugar.objetivo)

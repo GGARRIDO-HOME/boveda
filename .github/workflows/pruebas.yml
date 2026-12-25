@@ -67,9 +67,14 @@ jobs:
         run: pip install -e '.[pruebas]'
 
       - name: pytest (doble, desbloqueo real e instalador)
-        # Las de contrato se saltan solas sin BOVEDA_MOTOR_REAL: el repo de datos es
-        # privado y aún no hay deploy key de solo lectura.
         run: python -m pytest -q tests
+
+      # 0.9.10: la web con el motor de verdad (sops, age y el juguete de boveda/demo.py). Se saltaban siempre, y al volver a
+      # correrlas cuatro se habían quedado viejas sin que nadie lo viera (auditoría 2026-12).
+      - name: pytest de contrato (la web con el motor real)
+        env:
+          BOVEDA_MOTOR_REAL: paquete
+        run: python -m pytest -q tests/test_contrato.py
 
       # 0.7.2: el receptor de un destino contra un sshd de verdad. El runner es de usar y tirar: el alta se instala
       # como root (/etc/boveda, /usr/local/lib/boveda, /root/.ssh/authorized_keys), como en una máquina real.

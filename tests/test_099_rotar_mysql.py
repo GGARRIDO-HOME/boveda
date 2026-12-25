@@ -45,6 +45,8 @@ def mysql(tmp_path, monkeypatch):
         estado["destinos"] = clave
         return []
 
+    monkeypatch.setenv("BOVEDA_DIARIO", str(tmp_path))
+    monkeypatch.setattr(bd, "PAUSA", 0, raising=False)
     monkeypatch.setattr(bd, "roles_mysql", lambda: {"moodle": ("MOODLE_DB", "902", "moodle", "localhost")})
     monkeypatch.setattr(bd, "leer_vault", lambda: {"MOODLE_DB": VIEJA})
     monkeypatch.setattr(bd, "generar", lambda: NUEVA)
@@ -104,6 +106,8 @@ def test_si_no_se_puede_devolver_la_anterior_no_se_toca_nada_mas(mysql, capsys, 
 
     def cambiar(ct, rol, host, clave):
         llamadas.append(clave)
+        if clave == NUEVA:
+            mysql["base"] = NUEVA           # 0.9.10: si falla la vuelta, se le pregunta a la base cuál tiene
         return clave == NUEVA
 
     monkeypatch.setattr(bd, "mysql_cambiar", cambiar)

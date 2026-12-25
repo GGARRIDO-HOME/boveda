@@ -43,6 +43,7 @@ Uso:
 import sys, yaml, re, subprocess, hashlib, json
 
 from .. import datos as _datos
+from ..lineas import lineas
 from .. import entorno
 from .. import registro
 from ..entorno import comillas
@@ -71,7 +72,7 @@ def cargar_secrets() -> dict:
     r = subprocess.run(["sops", "-d", str(env_path)], capture_output=True, text=True, timeout=30)
     if r.returncode != 0:
         return secrets
-    for linea in r.stdout.splitlines():
+    for linea in lineas(r.stdout):
         if "=" in linea and not linea.startswith("#"):
             k, v = linea.split("=", 1)
             secrets[k.strip()] = v
@@ -83,8 +84,8 @@ def render_env(servicio: str, secrets: dict) -> str:
         return None
     text = tpl.read_text()
     lineas_out = []
-    for linea in text.splitlines():
-        if linea.startswith("#") or not linea.strip():
+    for linea in lineas(text):
+        if linea.lstrip().startswith("#") or not linea.strip():
             continue
         def sust(m):
             return secrets.get(m.group(1).upper(), m.group(0))

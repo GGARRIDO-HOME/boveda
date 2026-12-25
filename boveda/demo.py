@@ -105,10 +105,11 @@ esac
 
 DOCKER_FALSO = r'''#!/bin/bash
 # docker FALSO: cada CT de juguete tiene un «contenedor» juguete-<ct> cuyo
-# entorno es la copia del .env tomada en el último `compose up` (.vivo.env).
+# entorno es la copia del .env tomada en el último `compose up` (.proceso: sin «env» en el nombre, porque la búsqueda de
+# copias no declaradas la tomaría, con razón, por una copia más).
 D=__DEMO__
 CT="${DEMO_CT:-0}"
-vivos() { ls "$D"/cts/"$CT"/opt/*/.vivo.env 2>/dev/null; }
+vivos() { ls "$D"/cts/"$CT"/opt/*/.proceso 2>/dev/null; }
 case "$1" in
   ps)
     shift
@@ -128,7 +129,7 @@ case "$1" in
     shift
     case "$*" in
       *"ps"*) exit 0 ;;
-      *"up"*) [ -f .env ] && cp .env .vivo.env && chmod 600 .vivo.env; echo "recreado (falso)"; exit 0 ;;
+      *"up"*) [ -f .env ] && cp .env .proceso && chmod 600 .proceso; echo "recreado (falso)"; exit 0 ;;
       *) exit 0 ;;
     esac ;;
   exec) exit 1 ;;
@@ -341,7 +342,7 @@ def montar(destino: pathlib.Path, motor: pathlib.Path | None = None, frase: str 
         base = destino / "cts" / ct / "opt" / svc
         base.mkdir(parents=True, exist_ok=True)
         (base / "docker-compose.yml").write_text(f"services:\n  {svc}:\n    image: juguete\n")
-        for nombre in (".env", ".vivo.env"):
+        for nombre in (".env", ".proceso"):
             (base / nombre).write_text(texto)
             (base / nombre).chmod(0o600)
 

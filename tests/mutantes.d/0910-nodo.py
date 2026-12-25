@@ -1,0 +1,23 @@
+"""0.9.10 · Mutantes de lo que el nodo no deja hacer sin tu passkey."""
+MUTANTES = [
+    ('0910: el nodo deja tocar todo /etc/postfix', 'boveda/conectores/orden_forzada.py',
+     '        return any(_postfix_ajeno(x) for x in rutas) or any(',
+     '        return any(',
+     'tests/test_0910_auditoria_nodo.py::test_de_postfix_solo_el_mapa_de_contrasenas'),
+    ('0910: un ejecutable en el nodo', 'boveda/conectores/orden_forzada.py',
+     '        if op == "escribir" and _modo_que_queda(args[1], args[2]) & 0o111:',
+     '        if False:',
+     'tests/test_0910_auditoria_nodo.py::test_en_el_nodo_no_se_escribe_un_ejecutable'),
+    ('0910: dar acceso sin passkey', 'boveda/conectores/orden_forzada.py',
+     '    if op in OPERACIONES_DE_ROOT or op == "dar_acceso":',
+     '    if op in OPERACIONES_DE_ROOT:',
+     'tests/test_074_acceso.py::test_sin_la_firma_de_una_passkey_el_nodo_no_da_acceso'),
+    ('0910: dar acceso a un CT que ya tiene receptor', 'boveda/conectores/orden_forzada.py',
+     '[ ! -e /etc/boveda/LIMITES ] || exit 24\n',
+     '',
+     'tests/test_074_acceso.py::test_un_ct_que_ya_tiene_receptor_no_se_toca'),
+    ('0910: se firma sin ver el fichero', 'boveda/firma_web.py',
+     '    if pedido.get("op") != "root_fichero_escribir":',
+     '    if True:',
+     'tests/test_0910_auditoria_nodo.py::test_la_pagina_de_firmar_ensena_el_fichero_entero'),
+]

@@ -37,7 +37,7 @@ MUTANTES = [
      "        if False:",
      f"{F}test_la_marca_de_otra_etiqueta_o_vieja_no_acepta"),
     ("053-M1: el desbloqueo no enseña el parche", "boveda/app.py",
-     "                parche = motor().diff_motor()",
+     "                parche, entero = motor().revision()",
      "                parche = \"\"",
      f"{F}test_con_datos_cambiados_el_desbloqueo_ensena_el_parche_entero"),
 ]

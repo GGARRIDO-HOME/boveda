@@ -22,6 +22,7 @@ QUE NO HACE, a proposito:
 import getpass, subprocess, sys, yaml, hashlib
 
 from .. import datos as _datos
+from ..contrato import SIN_COMPARAR
 from . import _orden
 V, R, A, G, N, FIN = ("\033[32m", "\033[31m", "\033[33m", "\033[90m",
                       "\033[1m", "\033[0m")
@@ -91,13 +92,17 @@ def menu(lista, claves):
           f"{A}!{FIN}{G} nadie lo ha pensado todavia{FIN}")
 
 
+def con_env(ent) -> list:
+    """Los CT a los que este secreto llega por su .env (los escribe el desplegador)."""
+    return sorted({str(d["ct"]) for d in (ent.get("destinos") or [])
+                   if isinstance(d, dict) and d.get("ct") and not d.get("formato")})
+
+
 def desplegar(nombre, ent, valor) -> bool:
     ok = True
-    envs = sorted({str(d["ct"]) for d in (ent.get("destinos") or [])
-                   if isinstance(d, dict) and d.get("ct") and not d.get("formato")})
-    for ct in envs:
+    for ct in con_env(ent):
         print(f"  {G}desplegando el .env del CT{ct}...{FIN}")
-        r = correr([sys.executable, "-m", "boveda.motor.desplegador", ct, "--aplicar", "--desatendido"])
+        r = correr([*_orden.PYTHON, "-m", "boveda.motor.desplegador", ct, "--aplicar", "--desatendido"])
         for l in r.stdout.splitlines():
             if any(x in l for x in ("desplegado", "HEALTHY", "UNHEALTHY", "ERROR")):
                 print(f"      {G}{l.strip()}{FIN}")
@@ -105,7 +110,7 @@ def desplegar(nombre, ent, valor) -> bool:
     for d in (ent.get("destinos") or []):
         if not (isinstance(d, dict) and d.get("formato")):
             continue
-        cmd = [sys.executable, "-m", "boveda.motor.escritores",
+        cmd = [*_orden.PYTHON, "-m", "boveda.motor.escritores",
                "--ct", str(d["ct"]), "--ruta", d["fichero"], "--formato", d["formato"]]
         if d.get("var"):    cmd += ["--clave", d["var"]]
         if d.get("dentro"): cmd += ["--dentro", d["dentro"]]
@@ -150,7 +155,7 @@ def main() -> int:
     # de rotar convierte un fallo del mapa en un susto.
     if isinstance(ent.get("prueba_funcional"), dict) and actual:
         print(f"\n  {G}Comprobando que la prueba declarada pasa con el valor de hoy...{FIN}")
-        r = correr([sys.executable, "-m", "boveda.motor.rotacion.rotar",
+        r = correr([*_orden.PYTHON, "-m", "boveda.motor.rotacion.rotar",
                     "--secreto", nombre], t=120)
         linea = next((l for l in r.stdout.splitlines() if "prueba funcional" in l), "")
         print("  " + linea.strip() if linea else f"  {A}(sin salida de la prueba){FIN}")
@@ -189,8 +194,14 @@ def main() -> int:
     if input(f"  ¿Seguir? [s/N] ").strip().lower() not in ("s", "si", "sí"):
         print(f"  {G}Cancelado. No se ha tocado nada.{FIN}"); return 0
 
+    for ct in con_env(ent):
+        r = correr(_orden.desplegador(ct, "--previa"))
+        if r.returncode:
+            print(f"  {R}No se podría desplegar en el CT{ct}: no se ha tocado nada.{FIN} {_orden.motivo(r)}")
+            return 1
+
     print(f"\n  {G}escribiendo en el vault...{FIN}")
-    r = correr([sys.executable, "-m", "boveda.motor.vault.poner", CLAVE], entrada=nuevo, t=120)
+    r = correr([*_orden.PYTHON, "-m", "boveda.motor.vault.poner", CLAVE], entrada=nuevo, t=120)
     print("  " + (r.stdout or r.stderr).strip().splitlines()[0] if (r.stdout or r.stderr).strip() else "")
     if r.returncode:
         print(f"  {R}No se escribio. Nada mas que hacer.{FIN}"); return 1
@@ -199,7 +210,7 @@ def main() -> int:
         print(f"  {A}El despliegue dio error. Verifico igualmente para ver que ha quedado.{FIN}")
 
     print(f"\n  {G}verificando...{FIN}")
-    r = correr([sys.executable, "-m", "boveda.motor.rotacion.rotar",
+    r = correr([*_orden.PYTHON, "-m", "boveda.motor.rotacion.rotar",
                 "--secreto", nombre, "--verificar"], t=900)
     print("\n".join("  " + l for l in r.stdout.splitlines() if l.strip()))
 
@@ -208,6 +219,11 @@ def main() -> int:
         if ent.get("revocar"):
             print(f"  {G}{ent['revocar']}{FIN}")
         print(f"  {G}Y commitea el vault:  git add {_sops().relative_to(_d().raiz)} && git commit{FIN}\n")
+        return 0
+
+    if r.returncode == SIN_COMPARAR:
+        print(f"\n  {A}Guardado y entregado, SIN VERIFICAR.{FIN} Comprueba a mano que el servicio funciona ANTES de "
+              f"revocar el anterior.\n")
         return 0
 
     print(f"\n  {R}NO ha quedado verificado.{FIN} {A}NO revoques el valor anterior:"

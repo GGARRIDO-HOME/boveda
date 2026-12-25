@@ -19,6 +19,7 @@ import os
 import pathlib
 import re
 import threading
+import time
 import uuid
 
 CAMPOS_PROHIBIDOS = re.compile(
@@ -64,6 +65,29 @@ def _leer(fichero: pathlib.Path) -> list:
             except ValueError:
                 continue
     return out
+
+
+class Rechazos:
+    """Lo que se rechaza sin saber quién es se anota una vez por clase y ventana, con cuántas se callaron. Cada línea de
+    la auditoría es un fsync: anotarlas todas dejaba a cualquiera de la tailnet llenar el disco (auditoría 2026-12)."""
+    VENTANA = 600
+
+    def __init__(self, auditoria, reloj=time.monotonic):
+        self._auditoria, self._reloj = auditoria, reloj
+        self._vistos: dict = {}
+        self._lock = threading.Lock()
+
+    def anotar(self, accion: str, quien: str, codigo: int, **campos) -> None:
+        ahora, clave = self._reloj(), (accion, quien, codigo)
+        with self._lock:
+            desde, calladas = self._vistos.get(clave, (None, 0))
+            if desde is not None and ahora - desde < self.VENTANA:
+                self._vistos[clave] = (desde, calladas + 1)
+                return
+            self._vistos[clave] = (ahora, 0)
+        if calladas:
+            campos["calladas_antes"] = calladas
+        self._auditoria.anotar(accion, quien, codigo=codigo, **campos)
 
 
 class Auditoria:

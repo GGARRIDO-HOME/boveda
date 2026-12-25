@@ -32,6 +32,14 @@
 {# 0.8.14 (A1): sin «¿Seguro?»: la simulación de arriba ya es la confirmación. 0.9.9: salvo si se pierde algo. #}
 <form method="post" action="{{ url_for('entregar_aplicar') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+  {% if ajenos %}
+  <div class="aviso grave" id="secretos-ajenos" role="alert">
+    <p><strong>La plantilla pide secretos que el mapa no destina a ese programa:</strong></p>
+    <ul>{% for s, n in ajenos %}<li><code>{{ n }}</code> en {{ s }}</li>{% endfor %}</ul>
+    <p>Al aplicar se escribirían en esta máquina. Si no lo pusiste tú, no apliques: mira el historial de la plantilla.</p>
+    <label><input type="checkbox" name="entregar_ajenos" value="1" required> Sí, ese programa tiene que recibirlos</label>
+  </div>
+  {% endif %}
   {% if perdidas %}
   <div class="aviso grave" id="se-perderian" role="alert">
     <p><strong>Al aplicar se quitarán de la máquina {{ perdidas|length }} variable(s) que la bóveda no conoce:</strong>

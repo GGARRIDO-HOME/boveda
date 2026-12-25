@@ -163,7 +163,7 @@ def test_derivada_cancelada_no_cambia_el_vault_ni_los_destinos(toy3, entorno, mo
     monkeypatch.setattr("builtins.input", lambda _: (_ for _ in ()).throw(EOFError()))
     assert rot.rotar("admin_auth", True) == 1
     assert (toy3 / "vault/sops/services.sops.env").read_bytes() == antes
-    assert not [a for a in entorno.argvs if a[1:3] == ["-m", "boveda.motor.escritores"]]
+    assert not [a for a in entorno.argvs if a[1:5] == ["-I", "-B", "-m", "boveda.motor.escritores"]]
     assert "no se ha cambiado nada" in capsys.readouterr().out
 
 

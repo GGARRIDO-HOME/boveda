@@ -10,6 +10,10 @@
 {% else %}
 <p>Vas a firmar esto. Cada máquina solo hace lo suyo, una vez y antes de {{ ((lote.caduca - lote.emitido) // 60) }} minutos:</p>
 <ul id="resumen-firma">{% for r in p.resumen %}<li>{{ r }}</li>{% endfor %}</ul>
+{% if contenido %}
+<p>El fichero, entero, como quedará. Con root, un fichero puede dar cualquier permiso en esa máquina: tu firma es la única protección.</p>
+<pre id="contenido-firma">{{ contenido }}</pre>
+{% endif %}
 <section class="caja" data-firma-lote data-csrf="{{ csrf }}" data-opciones="{{ url_for('firma_web.firmar_opciones') }}" data-enviar="{{ url_for('firma_web.firmar_enviar') }}">
   <button type="button" data-firma="firmar">Firmar con tu passkey</button>
   <p class="suave" data-firma-mensaje role="status"></p>

@@ -708,6 +708,13 @@ def volver():
     return _accion("volver_version")
 
 
+def _avisar(texto: str) -> None:
+    try:
+        A.ext("avisos").avisar("version", texto, esperar=8)
+    except Exception:                                                 # noqa: BLE001 - un aviso no para el cambio
+        A.log.exception("avisar de una versión")
+
+
 def _accion(verbo: str):
     accion = "versiones-instalar" if verbo == "instalar_version" else "versiones-volver"
     etiqueta = str(request.form.get("etiqueta", ""))
@@ -732,10 +739,15 @@ def _accion(verbo: str):
             return _pagina(error=str(err), codigo=err.codigo)
     marca = _marcar_version_elegida(etiqueta)
     A.auditar(accion, etiqueta=etiqueta, resultado="pedido")
+    # Cambiar de versión es cambiar el código que guarda los secretos: sale por los avisos, y antes de pedirlo, porque el
+    # ayudante reinicia la web (auditoría 2026-12: no salía ninguno). Un canal caído no impide instalar.
+    _avisar(f"{A.por()} pidió {'instalar la versión' if verbo == 'instalar_version' else 'volver a la versión'} "
+            f"{etiqueta} de la bóveda.")
     try:
         _llamar_ayudante(verbo, etiqueta)
     except ErrorAyudante as err:
         A.auditar(accion, etiqueta=etiqueta, resultado="fallo")
+        _avisar(f"El cambio a la versión {etiqueta} no se hizo: el ayudante se negó o falló.")
         if marca is not None:
             marca.unlink(missing_ok=True)
         return _pagina(error=f"El ayudante no hizo el cambio: {err}", codigo=502)

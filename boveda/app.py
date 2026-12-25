@@ -33,7 +33,8 @@ from . import seguridad as S
 from .config import Config
 from .motor import CONTRATO, CambiadoPorOtro, ErrorMotor, Motor, MotorDesanclado, Ocupado
 from .motor import claves as CL
-from .registros import Auditoria, CacheEnsayos, Diario, ValorEnRegistro
+from .motor.contrato import SE_PERDERIAN, SIN_COMPARAR
+from .registros import Auditoria, CacheEnsayos, Diario, Rechazos, ValorEnRegistro
 
 COOKIE = "boveda_sid"
 CSP = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
@@ -73,10 +74,11 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     AY.registrar(app)
     PRE.registrar(app)
     app.context_processor(lambda: {"modo_taller": config.modo == "taller", "modo_personal": config.modo == "personal"})
+    auditoria = Auditoria(config.auditoria)
     app.extensions["boveda"] = {
         "motor": motor, "reloj": reloj, "sesiones": S.Sesiones(reloj),
         "limitador": S.Limitador(reloj, config.intentos, config.ventana_min * 60),
-        "auditoria": Auditoria(config.auditoria), "diario": Diario(config.diario),
+        "auditoria": auditoria, "rechazos": Rechazos(auditoria, reloj), "diario": Diario(config.diario),
         "ensayos": CacheEnsayos(config.estado / "ensayos.json"), "verificacion": {},
         # 0.8.14 (A8): lo último que vio Explorar en cada máquina (rutas y nombres de variables; nunca un valor).
         "exploraciones": CacheEnsayos(config.estado / "exploraciones.json"),
@@ -633,6 +635,14 @@ def _nombres_de_secretos(mapa: dict) -> set:
             | {str(k).lower() for sec in S.SECCIONES for k in vault.get(sec, ())})
 
 
+def _nombre_libre(nombre: str, mapa: dict) -> None:
+    """Un valor que está en el vault sin entrada en el mapa (un sobrante) no se pisa: puede ser el único sitio donde
+    queda (auditoría 2026-12)."""
+    if nombre in _nombres_de_secretos(mapa) and MT.seccion_de(mapa, nombre) is None:
+        raise S.EntradaInvalida(f"En el vault ya hay un valor con el nombre «{nombre}» que no está en el mapa. Elige otro "
+                                "nombre, o quítalo antes en «Sobrantes».")
+
+
 def nombres_propuestos(svc: str, variables, existentes=()) -> dict:
     """0.5.1 (I5): el nombre que se propone para el secreto de cada variable de un programa: `programa_variable`
     en minúsculas, sin repetir el programa si la variable ya empieza por él (`prueba` + `PRUEBA_TOKEN` →
@@ -1184,6 +1194,13 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
     """El valor de `p` al vault, huellas, y despliegue en cada destino de `p.datos["cts"]`, con su operación en el
     diario. Lo usan la rotación externa y «Cambiar valor». -> (resultados, avisos, ok, escrito)."""
     resultados, avisos = [], []
+    for ct in p.datos["cts"]:
+        # Solo si se NEGARÍA: una máquina que no contesta ya sale en rojo en el ensayo, y cambiar el valor es a veces lo
+        # urgente (el anterior ya está revocado).
+        r = motor().previa(ct, clave)
+        if r.rc == SE_PERDERIAN:
+            raise Conflicto(f"No se ha cambiado nada, ni siquiera el vault: no se podría desplegar en {ct}. "
+                            f"{r.texto.strip()[-400:]}")
     op = ext("diario").abrir(tipo, nombre, [str(c) for c in p.datos["cts"]], por())
     r = motor().poner(nombre, p.datos["seccion"], p.valor, clave)
     ok = r.ok
@@ -1211,6 +1228,16 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
     elif not resultados[0]["ok"]:
         ext("diario").cerrar(op, "fallo-vault")
     return resultados, avisos, ok, resultados[0]["ok"]
+
+
+def verificar_lo_nuevo(nombre: str) -> tuple:
+    """Tras cambiar o rotar: ¿lo usan sus destinos? -> (ok, filas, avisos). No haber podido comparar nada no es un fallo
+    (hay destinos sin lector, y tienen que poder rotarse), pero tampoco es «verificado»: se dice."""
+    r, filas = motor().verificar(nombre)
+    if r.rc != SIN_COMPARAR:
+        return r.ok, filas, []
+    return True, filas, ["SIN VERIFICAR: la bóveda no sabe leer ninguno de sus destinos, así que no se ha comparado "
+                         "nada. Comprueba a mano que el servicio funciona con el valor nuevo."]
 
 
 def _rol_de(f: dict) -> str:
@@ -1580,6 +1607,7 @@ def _registrar(app: Flask) -> None:
                 # 0.7.2: las máquinas de boveda.yaml que van por el ssh del sistema (0.4) y aún no son un destino. La
                 # 0.7 retira ese transporte: el aviso sale en todas las páginas, no solo en Destinos.
                 "n_por_migrar": _cuantas_por_migrar() if desbloqueada() and not cfg().instalacion else 0,
+                "avisos_rotos": _avisos_rotos(),
                 # 0.8: el número de la campana y de «Operaciones» (barato: el diario y la caché de simulaciones).
                 "n_avisos": n_avisos() if not cfg().instalacion and (cfg().acceso != "clave" or g.get("acceso")) else 0,
                 # 0.8.3: «Guardar (N)» / «Subir (N)» en la cabecera; solo con la sesión abierta (la página lo pide).
@@ -1607,6 +1635,10 @@ def _registrar(app: Flask) -> None:
                    f"Hay {medias} operación(es) a medias: reanúdala o márcala como resuelta en el Resumen."
                    if medias else None)
         return {"cerrojo": quien, "bloqueo_aplicar": bloqueo}
+
+    def _avisos_rotos() -> str:
+        av = app.extensions["boveda"].get("avisos")
+        return av.problema() if av is not None and not cfg().instalacion and desbloqueada() else ""
 
     def _cuantas_por_migrar() -> int:
         from . import destinos as DS
@@ -1902,11 +1934,19 @@ def _registrar(app: Flask) -> None:
         _, leido = motor().importar_env(destino, ruta)
         if not leido["ok"]:
             raise Conflicto(f"No se pudo leer {ruta}: {leido['motivo']}")
+        # Lo que se decide es lo que se vio: si el fichero cambió entre la página y el botón, una variable nueva entraba
+        # como configuración, en claro, sin que nadie la mirase (auditoría 2026-12).
+        if sorted(request.form.get("vistas", "").split(",")) != sorted(v["nombre"] for v in leido["variables"]):
+            raise Conflicto(f"Las variables de {ruta} no son las que viste: vuelve a abrir la página de importar.")
         mapa = motor().mapa()
         ocupados = _nombres_de_secretos(mapa)
         secretos, modos = {}, {}
         for v in leido["variables"]:
             if request.form.get(f"accion_{v['nombre']}", "configuracion") != "secreto":
+                if not v["gestionable"] and v["motivo"] != "está vacía" and S.parece_secreto(v["nombre"]):
+                    raise S.EntradaInvalida(f"{v['nombre']} parece un secreto y no se puede guardar como tal: "
+                                            f"{v['motivo']}. Tal cual, su valor quedaría en claro en la plantilla. "
+                                            "Arregla esa línea en la máquina y vuelve a importar.")
                 continue
             if not v["gestionable"]:
                 raise S.EntradaInvalida(f"{v['nombre']} no se puede guardar como secreto: {v['motivo']}.")
@@ -1925,6 +1965,14 @@ def _registrar(app: Flask) -> None:
         _, info = motor().importar_env(destino, ruta, secretos)
         if not info["ok"]:
             raise Conflicto(f"No se pudo preparar la importación: {info['motivo']}")
+        if info["raras"]:
+            raise S.EntradaInvalida("Hay líneas que no tienen la forma VARIABLE=valor y su contenido quedaría en claro en "
+                                    f"la plantilla: línea(s) {', '.join(map(str, info['raras']))} de {ruta}. "
+                                    "Arréglalas en la máquina y vuelve a importar.")
+        for linea in info["plantilla"].split("\n"):
+            if "=" in linea and "${SECRET:" not in linea and coincidencias_con_vault(linea.split("=", 1)[1]):
+                raise S.EntradaInvalida(f"{linea.split('=', 1)[0]} tiene un valor que ya es un secreto de la bóveda: "
+                                        "márcala como secreto, no como configuración.")
         ctv = int(destino) if destino.isdigit() else destino
         entrada = {"ct": ctv, "env": ruta, **({"unidad": unidad} if unidad else {}),
                    **({"reinicio": reinicio} if reinicio != "compose" else {})}
@@ -2350,17 +2398,18 @@ def _registrar(app: Flask) -> None:
             return None
         version = bool(e.modo == "produccion" and e.head and e.head != e.ancla)
         datos = bool(e.sucio or (e.datos_head and e.datos_head != e.datos_ancla))
-        parche = ""
+        parche, entero = "", True
         if datos:
             # Revisión de seguridad 0.5.3 (MEDIUM-1): el parche entero, no solo los nombres: lo que se acepta (hooks,
             # ops/) se ejecuta con la identidad abierta.
             try:
-                parche = motor().diff_motor()
-            except Exception:
-                parche = ""
+                parche, entero = motor().revision()
+            except Exception:                   # sin poder enseñarlo no se ofrece aceptarlo (auditoría 2026-12)
+                log.exception("no se pudo calcular qué cambió en los datos")
+                parche, entero = "", False
         return {"version": version, "datos": datos, "head": e.head, "datos_head": e.datos_head,
                 "diff_stat": e.diff_stat, "parche": parche, "sucio": e.sucio, "motivo": e.motivo,
-                "aceptable": (version or datos) and not e.sucio}
+                "aceptable": (version or datos) and not e.sucio and entero, "entero": entero}
 
     def _pagina_desbloqueo(codigo=200, **extra):
         from . import versiones_web as VW
@@ -2455,6 +2504,7 @@ def _registrar(app: Flask) -> None:
 
     def _alta(nombre: str, seccion: str, modo: str, valor: bytearray, destinos: list, extra: dict) -> list:
         """Mapa + vault (+ huellas). Bajo el escritor. Devuelve avisos."""
+        _nombre_libre(nombre, motor().mapa())
         entrada = {"rotacion": modo, "creado": datetime.date.today().isoformat(), **extra, "destinos": destinos}
         motor().editar_mapa(lambda t: MT.anadir_entrada(t, seccion, nombre, entrada))
         r = motor().poner(nombre, seccion, valor, g.sesion.clave())
@@ -2580,10 +2630,13 @@ def _registrar(app: Flask) -> None:
         destinos = [{"nombre": f["secreto"], "indice": f["indice"]} for f in formateados]
         # 0.9.9: lo que solo tiene la máquina se perdería al aplicar. Se enseña y hay que confirmarlo.
         perdidas = sorted({v for b in bloques for v in (b.get("solo_ct") or [])})
-        p = nuevo_pendiente("desplegar", {"cts": [ct], "destinos": destinos, "perdidas": perdidas})
+        # 0.9.10: un secreto que el mapa no destina a ese programa, pedido por la plantilla, se confirma aparte.
+        ajenos = sorted({(b["servicio"], n) for b in bloques for n in b.get("ajenos") or []})
+        p = nuevo_pendiente("desplegar", {"cts": [ct], "destinos": destinos, "perdidas": perdidas,
+                                          "ajenos": [f"{s}:{n}" for s, n in ajenos]})
         auditar("ensayo", ct=ct)
         hay_error = any(b["veredicto"] == "ERROR" for b in bloques) or any(not f["info"]["ok"] for f in formateados)
-        return render_template("ensayo.html", bloques=bloques, formateados=formateados, perdidas=perdidas,
+        return render_template("ensayo.html", bloques=bloques, formateados=formateados, perdidas=perdidas, ajenos=ajenos,
                                pendiente=None if hay_error else p.id, ct=ct, texto=r.texto, aviso=aviso)
 
     @app.post("/entregar/aplicar")
@@ -2597,6 +2650,11 @@ def _registrar(app: Flask) -> None:
             return error("Al aplicar se quitarían de la máquina variables que la bóveda no conoce ("
                          + ", ".join(previo.datos["perdidas"]) + "). Impórtalas antes, o marca «Sí, quitarlas de la "
                          "máquina» si de verdad sobran.", 400)
+        if previo is not None and previo.tipo == "desplegar" and previo.datos.get("ajenos") \
+                and request.form.get("entregar_ajenos") != "1":
+            return error("La plantilla pide secretos que el mapa no destina a ese programa ("
+                         + ", ".join(previo.datos["ajenos"]) + "). Mira quién lo puso. Si es a propósito, declara el "
+                         "destino en el mapa o marca la casilla de la simulación.", 400)
         p = tomar_pendiente("desplegar")
         resultados, ok = [], True
         with motor().escritor(f"web entregar {p.datos['cts']} ({por()})"):
@@ -2612,7 +2670,8 @@ def _registrar(app: Flask) -> None:
                 if not r.ok:
                     break
             for ct in (p.datos["cts"] if ok else []):
-                r = motor().desplegar(ct, g.sesion.clave(), p.datos.get("perdidas") or None)
+                r = motor().desplegar(ct, g.sesion.clave(), p.datos.get("perdidas") or None,
+                                      p.datos.get("ajenos") or None)
                 ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
                 resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
                 if r.ok:
@@ -3133,8 +3192,8 @@ def _registrar(app: Flask) -> None:
             if modo == "derivada" and not ok:
                 _cancelar_entrega(p.datos, "fallida")  # si el aplicar no llegó a correr, la entrega sigue ahí
         if ok:
-            rv, filas = motor().verificar(nombre)
-            ok = rv.ok
+            ok, filas, sin = verificar_lo_nuevo(nombre)
+            avisos += sin
         pendientes = copias_pendientes(nombre) if rotado else []
         auditar("rotar", secreto=nombre, modo=modo, resultado="ok" if ok else "fallo",
                 copias_pendientes=len(pendientes))
@@ -3239,8 +3298,15 @@ def _registrar(app: Flask) -> None:
             for linea in plan["lineas"]:
                 motor().editar_plantilla(linea["svc"], lambda t, v=linea["var"]: MT.quitar_linea_plantilla(t, v))
                 ext("diario").paso(op, f"{linea['svc']}:{linea['var']}", "quitada")
-            quitadas = sorted({linea["var"] for linea in plan["lineas"]}) or None   # 0.9.9: estas sí se quitan
+            # 0.9.9: estas sí se quitan. 0.9.10: cada una solo en el .env de su programa: una variable que se llama igual en
+            # otra máquina y puso alguien a mano se borraba sin que nadie la viera (auditoría 2026-12). Y también las que ya
+            # no están en la plantilla porque un intento anterior la cambió y luego falló: si no, repetir no acababa nunca.
+            desp = despliegues()
+            suyas = {(linea["svc"], linea["var"]) for linea in plan["lineas"]} \
+                | {(d["servicio"], d["var"]) for d in f["destinos"] if d.get("servicio") in desp and d.get("var")
+                   and (d.get("formato") or "env") == "env"}
             for ct in plan["cts"]:
+                quitadas = sorted(f"{svc}:{var}" for svc, var in suyas if desp[svc]["ct"] == ct) or None
                 r = motor().desplegar(ct, g.sesion.clave(), quitadas)
                 ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
                 resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
@@ -3404,8 +3470,8 @@ def _registrar(app: Flask) -> None:
             S.borrar(p.valor)
         filas = []
         if ok and f["destinos"]:
-            rv, filas = motor().verificar(nombre)
-            ok = rv.ok
+            ok, filas, sin = verificar_lo_nuevo(nombre)
+            avisos += sin
         auditar("valor-cambiado", secreto=nombre, resultado="ok" if ok else ("vault" if escrito else "fallo"))
         texto = "" if ok else ("El valor está en el vault, pero algún destino falló: revisa la operación en el Resumen."
                                if escrito else "No se cambió nada: el vault no aceptó el valor.")
@@ -3664,6 +3730,7 @@ def _registrar(app: Flask) -> None:
         for _, nombre, _, _ in elegidas:
             if MT.seccion_de(mapa, nombre):
                 raise S.EntradaInvalida(f"«{nombre}» ya existe en el mapa.")
+            _nombre_libre(nombre, mapa)
         # La huella que se declara es la del valor que hay AHORA en el CT. Si el formulario trae la que se
         # enseñó, debe coincidir: si el valor cambió desde entonces, no se adopta.
         huellas = {}

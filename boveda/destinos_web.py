@@ -15,9 +15,11 @@ vez, durante 15 minutos, y el programa no lleva ningún secreto.
 Las máquinas de la 0.4 (`topologia.maquinas` de boveda.yaml, que van por el ssh del sistema) salen en «Por migrar»:
 darlas de alta aquí con el MISMO nombre las pasa a la clave de la bóveda sin tocar el mapa.
 """
+import base64
+import json
 import re
 
-from flask import Blueprint, Response, g, render_template, request, url_for
+from flask import Blueprint, Response, g, redirect, render_template, request, url_for
 
 from . import app as A
 from . import destinos as DS
@@ -353,8 +355,9 @@ DS_LIBRE = "boveda-libre"                 # instalar_nodo.COMENTARIO_LIBRE
 @A.escritura()
 def acceso_directo():
     """El nodo instala en su CT el receptor de una máquina (con lo que el nodo ya permite) y devuelve la clave de
-    servidor del CT; aquí se da de alta como destino restringido con esa clave, sin preguntar a la red cuál es."""
-    import json
+    servidor del CT; aquí se da de alta como destino restringido con esa clave, sin preguntar a la red cuál es.
+    0.9.10: aquí solo se arma la orden; se hace al firmarla (`acceso_firmado`)."""
+    from . import firma_web as FW
     guest = request.form.get("guest", "")
     m = A.arbol()["maquinas"].get(guest) if re.fullmatch(r"[1-9][0-9]{0,8}", guest) else None
     if m is None or m.get("tipo") != "CT" or not m.get("nodo"):
@@ -367,25 +370,64 @@ def acceso_directo():
             raise DS.ErrorDestinos(f"{nombre} ya es un nodo o un destino de esta bóveda")
     except DS.ErrorDestinos as e:
         return _pagina(400, aviso=str(e))
-    r = A.motor().dar_acceso(m["nodo"], guest, nombre)
-    A.auditar("acceso-directo", ct=guest, nodo=m["nodo"], destino=nombre, resultado="ok" if r.ok else "fallo")
-    if not r.ok:
-        return _pagina(502, resultado=(nombre, False, r.texto))
+    pub = NC.publica(_estado())
+    if not pub:
+        return _pagina(400, aviso="La bóveda no tiene clave de entrada: créala en «Nodos».")
+    # 0.9.10: instala una clave que se queda en esa máquina, así que la firma la persona (antes bastaba la clave SSH de la
+    # bóveda; auditoría 2026-12). El nodo no la hace sin una passkey registrada en su consola.
+    pedido = {"sitio": {"clase": "maquina", "nombre": guest}, "op": "dar_acceso", "args": [nombre],
+              "contenido": base64.b64encode((" ".join(pub.split()[:2]) + "\n").encode()).decode()}
+    r = A.motor().root("preparar", json.dumps(pedido).encode())
     try:
-        tipo, blob = json.loads(r.texto.strip().splitlines()[-1])["clave_servidor"].split()
-    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-        return _pagina(502, aviso="El motor no devolvió la clave de servidor del CT: no se da de alta.")
+        lote = json.loads(r.texto)["lote"]
+    except (ValueError, KeyError, TypeError):
+        return _pagina(502, resultado=(nombre, False, "El motor no pudo armar la orden: " + r.texto[-300:]))
+    resumen = [f"En el nodo {m['nodo']}: instalar en el CT {guest} el receptor de la bóveda y la clave con la que entra "
+               f"({NC.huella(pub.split()[1])}), y darlo de alta como destino «{nombre}» en {host}:{puerto}."]
+    return FW.pedir_firma(lote, "acceso:dar", resumen, url_for("destinos_web.acceso_resultado"),
+                          pedido={**pedido, "nodo": m["nodo"], "host": host, "puerto": puerto})
+
+
+def acceso_firmado(p: dict, firma: dict, pk: dict) -> dict:
+    """Desde /firmar/enviar, con la firma ya comprobada aquí: la manda el motor y, si el CT contesta con su clave de
+    servidor, se da de alta con ella. -> lo que enseña `acceso_resultado`."""
+    pedido = p["pedido"]
+    guest, nombre, nodo = pedido["sitio"]["nombre"], pedido["args"][0], pedido["nodo"]
+    orden = {k: pedido[k] for k in ("sitio", "op", "args", "contenido")}
+    with A.motor().escritor(f"web acceso directo a {guest} ({A.por()})"):
+        r = A.motor().root("enviar", json.dumps({**orden, "lote": p["lote"], "firma": firma}).encode())
     try:
-        DS.guardar(_estado(), nombre, host=host, puerto=puerto, usuario="root", modo="restringido", tipo=tipo,
-                   blob=blob)
+        datos = json.loads(r.texto)
+        ok = r.ok and datos["ok"] is True
+        tipo, blob = json.loads(datos["salida"])["clave_servidor"].split() if ok else ("", "")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        datos, ok = {}, False
+    A.auditar("acceso-directo", ct=guest, nodo=nodo, destino=nombre, passkey=pk["nombre"],
+              resultado="ok" if ok else "fallo")
+    if not ok:
+        motivo = str((datos if isinstance(datos, dict) else {}).get("error") or r.texto or "falló")[-400:]
+        return {"acceso": True, "nombre": nombre, "ok": False, "texto": motivo}
+    try:
+        DS.guardar(_estado(), nombre, host=pedido["host"], puerto=pedido["puerto"], usuario="root", modo="restringido",
+                   tipo=tipo, blob=blob)
     except DS.ErrorDestinos as e:
-        return _pagina(400, aviso=str(e))
-    A.auditar("destino-alta", destino=nombre, host=host, huella=NC.huella(blob), modo="restringido",
+        return {"acceso": True, "nombre": nombre, "ok": False, "texto": str(e)}
+    A.auditar("destino-alta", destino=nombre, host=pedido["host"], huella=NC.huella(blob), modo="restringido",
               reconectado="no")
     ok, texto = _comprobar_y_configurar(nombre, "restringido")
-    texto += (f" El mapa sigue llegando al CT {guest} por su nodo; cuando lo saques de él, cambia «ct: {guest}» por "
-              f"«ct: {nombre}».")
-    return _pagina(200 if ok else 502, resultado=(nombre, ok, texto))
+    return {"acceso": True, "nombre": nombre, "ok": ok,
+            "texto": f"{texto} El mapa sigue llegando al CT {guest} por su nodo; cuando lo saques de él, cambia "
+                     f"«ct: {guest}» por «ct: {nombre}»."}
+
+
+@bp.get("/destinos/acceso-directo")
+@A.requiere_desbloqueo
+def acceso_resultado():
+    from . import firma_web as FW
+    r = FW.resultados().pop(g.sesion.sid, None)
+    if not (isinstance(r, dict) and r.get("acceso")):
+        return redirect(url_for("destinos_web.pagina"))
+    return _pagina(200 if r["ok"] else 502, resultado=(r["nombre"], r["ok"], r["texto"]))
 
 
 # ── 0.7.3: rotar la clave de entrada (motor/clave_entrada.py) ────────────────────────────────────────

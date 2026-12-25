@@ -38,12 +38,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import subprocess
 import sys
 
 import yaml
 
 from . import datos as _datos
+from .lineas import lineas
 
 VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
 
@@ -75,7 +77,7 @@ def vault() -> dict:
     if r.returncode:
         sys.exit(f"No se pudo descifrar el vault: {r.stderr[:200]}")
     d = {}
-    for l in r.stdout.splitlines():
+    for l in lineas(r.stdout):
         if "=" in l and not l.strip().startswith("#"):
             k, _, v = l.partition("=")
             v = v.strip().strip('"').strip("'")
@@ -95,7 +97,9 @@ SCRIPT_NODO = r"""
 for f in /etc/postfix/sasl_passwd /etc/postfix/main.cf /root/.pgpass /etc/aliases; do
   [ -r "$f" ] && { echo "#F:$f"; cat "$f" 2>/dev/null; }
 done
-echo "##CTS $(pct list 2>/dev/null | awk 'NR>1 && $2=="running" {print $1}' | tr '\n' ' ')"
+# Sin `pct` (un host que no es Proxmox) no hay CT. Con él, que falle no es lo mismo que no tener ninguno.
+if command -v pct >/dev/null 2>&1; then L=$(pct list 2>/dev/null) || echo "##SINLISTA"; fi
+echo "##CTS $(printf '%s\n' "$L" | awk 'NR>1 && $2=="running" {print $1}' | tr '\n' ' ')"
 """
 
 SCRIPT_CT = r"""
@@ -146,6 +150,8 @@ def cosechar(correr=_ssh, tiempo_ct: int = TIEMPO_CT, solo: set = None, lista_no
         for linea in r.stdout.splitlines():
             if linea.startswith("##CTS"):
                 cts = linea.split()[1:]
+            elif linea == "##SINLISTA":
+                sin_mirar.append(f"{n} (pct list falló: no se sabe qué CT tiene en marcha)")
             else:
                 buf.append(linea)
         if r.returncode != 0:
@@ -220,15 +226,26 @@ def buscar_por_orden(t, secretos: dict, solo: set | None = None) -> tuple:
     for n in sorted(set(t.conexiones) - destinos):
         mirar(t.lugar_nodo(n), f"{n} (ficheros del nodo)")
         try:
-            guests = t.inventario(n)
+            inv = t.inventario_nodo(n)
         except _op.ErrorOrden as e:
             sin_mirar.append(f"{n} (inventario: {e})")
             continue
-        for g in guests:
+        fallos = inv.get("fallos")
+        if fallos:
+            sin_mirar.append(f"{n} (no se sabe qué máquinas tiene en marcha: {'; '.join(fallos)})")
+        elif fallos is None and not inv["guests"]:
+            # Un receptor anterior a la 0.9.10 manda la misma lista vacía si el nodo no tiene máquinas que si no pudo
+            # leerlas.
+            sin_mirar.append(f"{n} (no dice ninguna máquina y su receptor es antiguo: vuelve a pegar su orden de alta)")
+        for g in inv["guests"]:
             if solo and g["id"] not in solo:
                 continue
-            if not g["permitido"] or g["estado"] != "running":
+            if not g["permitido"] or g["estado"] == "stopped":
                 continue                     # excluido o parado: no hay nada vivo que mirar
+            if g["estado"] != "running":
+                # Ni en marcha ni parada: el nodo no lo sabe (R1-01), o está en pausa. No se ha mirado: no es un verde.
+                sin_mirar.append(f"{'VM' if g['tipo'] == 'vm' else 'CT'}{g['id']} (estado: {g['estado']})")
+                continue
             if g["tipo"] == "vm" and g.get("agente") != "responde":
                 sin_mirar.append(f"VM{g['id']} (sin agente de QEMU)")
                 continue
@@ -236,20 +253,71 @@ def buscar_por_orden(t, secretos: dict, solo: set | None = None) -> tuple:
     return hallazgos, sin_mirar
 
 
-def declarados(mapa: dict, nombre: str) -> set:
-    """Ubicaciones donde ESTE secreto sí debe estar, segun el registro."""
+# La copia que deja la propia bóveda junto a lo que escribe (orden_forzada.SUFIJO_COPIA).
+COPIA_PROPIA = re.compile(r"\.bak-[0-9]{8}-[0-9]{6}\Z")
+
+
+def por_fichero(texto: str) -> list:
+    """[(dónde, texto)] de lo cosechado por ssh en una máquina: el entorno de sus contenedores («docker:») y cada
+    fichero («#F:ruta»)."""
+    partes = re.split(r"^#F:(.*)$", texto, flags=re.M)
+    return [("docker:", partes[0]), *zip(partes[1::2], partes[2::2])]
+
+
+def declarados(mapa: dict, nombre: str) -> dict:
+    """{máquina: [{"ruta", "var", "dentro"}]}: dónde va a escribir la rotación ESTE secreto, según el registro. Un
+    destino sin `fichero` está en el .env de su programa, o en el del principal de su CT.
+
+    Solo los destinos. El `origen` dice de dónde salió el valor: si sigue ahí y no es un destino, la rotación dejaría
+    esa copia con el valor viejo, que es justo lo que se busca aquí."""
+    programas = mapa.get("despliegues") or {}
+    principal = {}
+    for p in sorted(programas.values(), key=lambda p: bool(p.get("secundario"))):
+        principal.setdefault(str(p.get("ct")), p.get("env"))
     for sec in ("services", "infrastructure"):
         e = (mapa.get(sec) or {}).get(nombre.lower())
         if e:
-            out = set()
+            out: dict = {}
             for d in (e.get("destinos") or []):
-                if isinstance(d, dict) and d.get("ct"):
-                    out.add(str(d["ct"]))
-            org = e.get("origen") or {}
-            if org.get("ct"):
-                out.add(str(org["ct"]))
+                if not (isinstance(d, dict) and d.get("ct")):
+                    continue
+                ct = str(d["ct"])
+                suyos = out.setdefault(ct, [])
+                if d.get("formato") != "postgres_fila":           # una fila de una base no es un fichero
+                    env = (programas.get(d.get("servicio")) or {}).get("env") or principal.get(ct)
+                    suyos.append({"ruta": str(d.get("fichero") or env or ""), "var": bool(d.get("var")),
+                                  "dentro": bool(d.get("dentro"))})
             return out
-    return set()
+    return {}
+
+
+def destino_de(donde: str, destinos: list, halladas: set) -> str:
+    """Por qué `donde` es uno de los sitios declarados en esa máquina, o «» si no lo es. (Auditoría 2026-12, S4a-03:
+    antes bastaba con que la máquina tuviera alguno, y una copia en otro fichero pasaba por declarada.)
+
+    Comparar rutas a secas dejaría la búsqueda siempre en rojo. También son el sitio declarado:
+      · la copia `.bak-<sello>` que la bóveda deja al escribirlo;
+      · el entorno de un contenedor, si el secreto está declarado ahí como variable: Docker no dice de qué fichero la
+        cargó, pero ese fichero, si es otro, sale por su cuenta;
+      · la ruta de DENTRO de un contenedor, que desde fuera se ve por su volumen: con `dentro` basta el nombre del
+        fichero; sin él, tiene que coincidir también su carpeta, y no haberse encontrado la declarada tal cual;
+      · la descripción libre de un destino manual, si nombra ese fichero."""
+    if donde.startswith("docker:"):
+        return "contenedor" if any(d["var"] for d in destinos) else ""
+    ruta = COPIA_PROPIA.sub("", donde)
+    if any(ruta == d["ruta"] for d in destinos):
+        return "ruta"
+    partes = ruta.split("/")
+    for d in destinos:
+        suyas = d["ruta"].split("/")
+        if not d["ruta"].startswith("/"):
+            if partes[-1] in re.findall(r"[\w.-]+", d["ruta"]):
+                return "manual"
+        elif d["dentro"] and partes[-1] == suyas[-1]:
+            return "volumen"
+        elif partes[-2:] == suyas[-2:] and d["ruta"] not in halladas:
+            return "volumen"
+    return ""
 
 
 def main(argv=None) -> int:
@@ -286,17 +354,30 @@ def main(argv=None) -> int:
     sospechas = 0
     for nombre, valor in sorted(secretos.items()):
         ok = declarados(mapa, nombre)
+        encontrado = []                                  # (máquina, dónde dentro de ella, cómo se enseña)
         for ubic, texto, *ya in cosecha:
-            if (ya[0] != nombre) if ya else (valor not in texto):
-                continue
-            # ¿Esta ubicacion esta declarada para este secreto?
-            guest = ubic.split(":")[0].replace("CT", "").replace("VM", "").split(" ")[0]
-            if guest in ok:
+            maquina = ubic.split(":")[0].replace("CT", "").replace("VM", "").split(" ")[0]
+            if ya:
+                if ya[0] == nombre:
+                    encontrado.append((maquina, ubic.partition(":")[2], ubic))
+            else:
+                encontrado += [(maquina, donde, f"{ubic}:{donde}") for donde, t in por_fichero(texto) if valor in t]
+        en_docker = 0
+        for maquina, donde, ubic in encontrado:
+            por = destino_de(donde, ok.get(maquina, []), {d for m, d, _ in encontrado if m == maquina})
+            if por:
+                en_docker += por == "contenedor"
+                if por == "volumen":
+                    print(f"  {GRIS}{nombre}: {ubic} se toma por el destino declarado, visto desde fuera de su "
+                          f"contenedor.{FIN}")
                 continue
             sospechas += 1
             print(f"  {AMAR}NO DECLARADO{FIN} {nombre:32} en {ubic}")
-            print(f"               {GRIS}huella {h(valor)} · el mapa declara: "
-                  f"{sorted(ok) or 'nada'}{FIN}")
+            suyos = sorted(f"{m}:{d['ruta'] or '(sin fichero)'}" for m, ds in ok.items() for d in ds)
+            print(f"               {GRIS}huella {h(valor)} · el mapa declara: {', '.join(suyos) or 'nada'}{FIN}")
+        if en_docker:
+            print(f"  {GRIS}{nombre}: además, en el entorno de {en_docker} contenedor(es) de máquinas donde está "
+                  f"declarado como variable.{FIN}")
 
     print(f"\n{'─'*72}")
     if sospechas:

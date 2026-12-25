@@ -39,10 +39,13 @@ mapa. Si sale ambigua, se para.
 Para infrastructure hace falta la clave 'infra', que no vive en ninguna
 maquina:  SOPS_AGE_KEY_FILE=/dev/shm/.infra.key python3 ops/vault-poner.py ...
 """
-import hashlib, os, pathlib, subprocess, sys
+import hashlib, pathlib, subprocess, sys
 import yaml
 
 from .. import datos as _datos
+from .. import enlaces
+from ..lineas import lineas, tiene_separador_raro
+from . import cifrar
 VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
 
 
@@ -80,7 +83,7 @@ def descifrar(fichero: pathlib.Path) -> dict:
             sys.exit(f"{ROJO}{fichero.name} no es un mapa YAML.{FIN}")
         return d
     d = {}
-    for l in txt.splitlines():
+    for l in lineas(txt):
         if "=" in l and not l.strip().startswith("#"):
             k, _, v = l.partition("=")
             d[k.strip()] = v
@@ -131,19 +134,16 @@ def elegir_fichero(clave: str) -> tuple:
 def devolver(original: bytes, fichero: pathlib.Path) -> int:
     """Deja el fichero exactamente como estaba y lo comprueba.
 
-    Se llama cuando la escritura ha salido mal de cualquiera de las tres formas
-    posibles. La peor deja el vault EN CLARO en disco, y en ese estado no vale
-    con imprimir un `git checkout`: el fichero descifrado sigue ahi hasta que
-    alguien lea el aviso. `original` son los bytes cifrados de antes de tocar
-    nada, asi que devolverlos no depende ni de git ni de la clave de sops.
+    Se llama cuando lo guardado, ya cifrado, no es lo que se queria guardar.
+    `original` son los bytes cifrados de antes de tocar nada, asi que
+    devolverlos no depende ni de git ni de la clave de sops.
     """
-    fichero.write_bytes(original)
+    enlaces.escribir(fichero, original, 0o600)
     if fichero.read_bytes() != original:
         print(f"  {ROJO}NO SE PUDO RESTAURAR.{FIN} "
               f"{AMAR}Hazlo a mano YA:  git checkout -- {fichero.relative_to(_d().raiz)}{FIN}")
         return 1
-    print(f"  {VERDE}Restaurado{FIN} {fichero.name} tal y como estaba. "
-          f"{GRIS}El vault no se ha quedado en claro.{FIN}")
+    print(f"  {VERDE}Restaurado{FIN} {fichero.name} tal y como estaba.")
     return 1
 
 
@@ -180,30 +180,19 @@ def main() -> int:
     elif antes == valor:
         print(f"  {AMAR}'{clave}' ya vale exactamente eso ({h(valor)}). No se toca nada.{FIN}")
         return 0
+    if SOPS == _servicios() and tiene_separador_raro(valor):
+        sys.exit(f"{ROJO}El valor lleva un salto de línea que no es normal (por ejemplo U+2028): no se guarda.{FIN}")
     if "\n" in valor and SOPS == _servicios():
         sys.exit(f"{ROJO}El valor tiene saltos de linea: no cabe en un .env.{FIN}\n"
                  f"  {GRIS}Un secreto multilinea va en infrastructure.sops.yaml.{FIN}")
     claves[clave] = valor
 
-    # El cifrado de ANTES, en memoria. Si algo sale mal a partir de aqui, el
-    # fichero de disco ya esta pisado y hay que poder devolverlo. Avisar de que
-    # el vault quedo en claro no es lo mismo que dejarlo cifrado: paso el
-    # 2026-09-08 llamando a esta herramienta desde otro repositorio.
+    # El cifrado de ANTES, en memoria: si al releer falta algo, hay que poder devolverlo.
     original = SOPS.read_bytes()
-
-    # El temporal nace en 0600, no se crea y luego se chmod: entre esas dos
-    # llamadas el vault en claro estaria legible para todo el mundo.
-    tmp = SOPS.with_suffix(".poniendo")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(serializar(SOPS, claves))
-    tmp.replace(SOPS)
-
-    r = subprocess.run(["sops", "-e", "-i", str(SOPS)], cwd=_d().raiz,
-                       capture_output=True, text=True, timeout=60)
-    if r.returncode or "ENC[" not in SOPS.read_text(errors="replace"):
-        print(f"  {ROJO}No se pudo cifrar.{FIN} {r.stderr[:200]}")
-        return devolver(original, SOPS)
+    motivo = cifrar.guardar(SOPS, serializar(SOPS, claves), _d().raiz)
+    if motivo:
+        print(f"  {ROJO}No se pudo cifrar:{FIN} {motivo}. {GRIS}{SOPS.name} sigue como estaba.{FIN}")
+        return 1
 
     # Releer. Que sops no diera error no prueba que el valor este dentro.
     # Y no basta con mirar la clave tocada: reserializar el fichero entero

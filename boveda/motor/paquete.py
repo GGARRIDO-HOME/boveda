@@ -44,6 +44,7 @@ from .. import propio as PR
 from .. import remoto as REM
 from .. import seguridad as S
 from ..config import Config, ErrorConfig
+from . import enlaces as ENL
 from . import interpretes as I
 from .contrato import (CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
                        Resultado, rutas_entornos as _rutas_entornos)
@@ -60,7 +61,8 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 MAQUINA_ARG = re.compile(r"[a-z][a-z0-9.-]{0,62}")      # como seguridad.MAQUINA: nunca empieza por guion
 # Lo que decide a quién se cifra o qué se ejecuta al hacer commit: si cambia, se desancla. El mapa es
 # DATO aunque viva en ops/.
-VIGILADO = ("ops/", ".sops.yaml", "boveda.yaml", ".githooks/", ".pre-commit-config.yaml", f":(exclude){MAPA}")
+VIGILADO = ("ops/", ".sops.yaml", "boveda.yaml", ".githooks/", ".pre-commit-config.yaml",
+            ":(glob)**/.gitattributes", ":(glob)**/.gitmodules", f":(exclude){MAPA}")
 VERIFICADO = "VERIFICADO"
 MARCA_VERSION_ELEGIDA = "version-elegida"   # 0.5.3: la versión que el dueño eligió en «Versiones» (su commit)
 CADUCIDAD_VERSION_ELEGIDA = 24 * 3600       # una marca de más de un día no acepta nada
@@ -90,7 +92,10 @@ FIRMAR_SI_CAMBIA = "si-cambia"          # el mismo valor que conectores/elegir.M
 M_ROTAR_BD = "boveda.motor.rotacion.rotar_clave_bd"
 M_DERIVADA = "boveda.motor.rotacion.derivada_web"
 M_BOVEDA_CLI = "boveda.motor.rotacion.boveda_cli"
-LEEN_CT = (M_DESPLEGADOR, M_ENTREGA, M_ESTADO)   # los ensayos que leen los ficheros de los CT
+LEEN_CT = (M_DESPLEGADOR, M_ENTREGA, M_ESTADO, M_ROTAR_BD)   # los ensayos que leen los ficheros de los CT
+# Más que la suma de los pasos de una rotación y de su vuelta atrás, que ya llevan cada uno su tope: con 900 s, la web
+# podía matarla con la contraseña cambiada y nada deshecho (auditoría 2026-12, S4b-05).
+TIEMPO_ROTAR = 3600
 ROL = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 OP_ID = re.compile(r"^[0-9a-f]{12}$")
 COPIA = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -158,7 +163,10 @@ def _info_importar(texto: str, secretos) -> dict:
     if not isinstance(plantilla, str) or not isinstance(huellas, dict) or set(huellas) != set(secretos) \
             or not all(isinstance(h, str) and re.fullmatch(r"[0-9a-f]{16}", h) for h in huellas.values()):
         return {"ok": False, "motivo": "respuesta ilegible"}
-    return {"ok": True, "plantilla": plantilla, "huellas": huellas}
+    raras = crudo.get("raras")
+    if not isinstance(raras, list) or not all(isinstance(n, int) for n in raras):
+        return {"ok": False, "motivo": "respuesta ilegible"}
+    return {"ok": True, "plantilla": plantilla, "huellas": huellas, "raras": raras[:20]}
 
 
 def _info_huella(texto: str) -> dict:
@@ -298,16 +306,23 @@ class MotorPaquete(Motor):
         self._fd_cerrojo = None
 
     # ── utilidades ───────────────────────────────────────────────────────────
-    def _git_cfg(self) -> list:
+    def _git_cfg(self, hooks: bool = False) -> list:
         """Git desarmado: lo que git EJECUTA por configuración no puede salir de `.git/` (ni versionado
-        ni anclado). Los hooks son los de `ops/hooks/` del repo de datos, que son código vigilado: el
-        pre-commit (cifrado, huellas al día, colados) se sigue ejecutando; el de `.git/hooks` no."""
-        return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={self.raiz / 'ops' / 'hooks'}",
+        ni anclado). Sin hooks en todo lo que solo lee: `git status` ya ejecuta `post-index-change`, y es lo que
+        se usa para decidir si lo recién traído es de fiar (auditoría 2026-12). Con `hooks`, solo en el commit
+        propio, que pasa antes por el ancla: los de `ops/hooks/` del repo de datos, que son código vigilado (el
+        pre-commit: cifrado, huellas al día, colados); los de `.git/hooks`, nunca."""
+        ganchos = self.raiz / "ops" / "hooks" if hooks else os.devnull
+        return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={ganchos}",
                 "-c", "commit.gpgsign=false", "-c", "core.sshCommand=ssh", "-c", "credential.helper="]
 
     def _git(self, *args, tiempo=30) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "-C", str(self.raiz), *self._git_cfg(), *args], capture_output=True,
-                              text=True, timeout=tiempo, env=self._entorno())
+        """En bytes y decodificado aquí: con `text=True`, un byte que no es UTF-8 en un fichero traído lanzaba y dejaba la
+        revisión en blanco, y un «\\r» suelto se convertía en salto de línea (auditoría 2026-12)."""
+        r = subprocess.run(["git", "-C", str(self.raiz), *self._git_cfg(), *args], capture_output=True,
+                           timeout=tiempo, env=self._entorno())
+        return subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "replace"),
+                                           r.stderr.decode("utf-8", "replace"))
 
     def _entorno(self, clave: str | None = None, firmar_nodos: bool | str = False) -> dict:
         env = {k: os.environ[k] for k in LISTA_BLANCA if k in os.environ}
@@ -324,6 +339,9 @@ class MotorPaquete(Motor):
         env["NO_COLOR"] = "1"
         # `-I` ignora las variables PYTHON*: por eso el hijo lleva también `-B`.
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        # Refuerzo del -I de cada lanzamiento: un `python -m` que se olvide no mira en el directorio actual, que es
+        # el repo de datos (auditoría 2026-12).
+        env["PYTHONSAFEPATH"] = "1"
         env["PYTHONPYCACHEPREFIX"] = str(self.cfg.estado / "pycache")
         # 0.5: los nodos conectados desde la web (página «Nodos»). Con ellos, el motor llega a los CT por la orden
         # forzada de cada nodo y les manda la configuración firmada (boveda/conectores/elegir.py).
@@ -534,6 +552,9 @@ class MotorPaquete(Motor):
         if PR.es_propio(self.cfg.diario, self.raiz) and not PR.head_aceptable(self.cfg.diario, self.raiz, head):
             return head, sucio, False, "el HEAD de los datos no lo escribió la bóveda: revísalo y acéptalo en Salud", \
                 self._historia_ajena(ancla, head)
+        if self._traido_sin_aceptar():
+            return head, sucio, False, "lo último que trajiste del remoto cambia plantillas, el mapa o el vault: " \
+                "revísalo y acéptalo en Salud", self._historia_ajena(self._traido_sin_aceptar(), head)
         if not ancla:
             return head, sucio, False, "no hay ancla de los datos: acéptalos en Salud", ""
         if self._git("cat-file", "-e", f"{ancla}^{{commit}}").returncode != 0:
@@ -548,11 +569,86 @@ class MotorPaquete(Motor):
                 "Sin commit:\n" + "\n".join(f"  {f}" for f in sucio)
         return head, [], True, "", ""
 
+    # En un repo que no lleva el diario de la bóveda, un HEAD ajeno no se distingue de uno propio. Lo que sí se sabe es
+    # qué llegó al pulsar «Traer»: si toca lo que la bóveda gestiona, queda apuntado hasta que el dueño lo acepte.
+    def _marca_traido(self) -> pathlib.Path:
+        return self.cfg.estado / "traido-sin-aceptar"
+
+    def _traido_sin_aceptar(self) -> str:
+        """El HEAD de antes de lo traído que falta por aceptar, o ''."""
+        try:
+            repo, _, sha = self._marca_traido().read_text().strip().partition("\n")
+        except OSError:
+            return ""
+        return sha if repo == str(self.raiz) and SHA.match(sha) else ""
+
     def _historia_ajena(self, ancla: str, head: str) -> str:
         """Los commits que no escribió la bóveda: hash, autor y fecha. Nunca el asunto (es texto libre)."""
         rango = [f"{ancla}..{head}"] if SHA.match(ancla or "") else [head]
-        out = self._git("log", "--format=%h %an %ad", "--date=short", "-n", "20", *rango).stdout
-        return S.sin_ansi(out).strip()
+        out = S.sin_ansi(self._git("log", "--format=%h %an %ad", "--date=short", "-n", "20", *rango).stdout).strip()
+        total = self._git("rev-list", "--count", *rango).stdout.strip()
+        if total.isdigit() and int(total) > 20:
+            out += f"\n… y {int(total) - 20} commit(s) más"
+        return out
+
+    # Nada de lo que un repo trae (`.gitattributes`, un visor externo) decide qué se enseña al revisar.
+    DIFF_LLANO = ("--text", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
+
+    # Lo que se enseña al revisar tiene tope, para que la página se abra. Si algo no cabe, no se puede aceptar aquí.
+    TOPE_REVISION = 1_000_000
+    TOPE_LISTA = 300
+
+    def _parche(self, desde: str, *rutas) -> str:
+        return S.a_la_vista(self._git("diff", *self.DIFF_LLANO, f"{desde}..HEAD", "--", *rutas).stdout)
+
+    def _secretos_nuevos(self, desde: str) -> list:
+        """[(programa, secreto)] que pide cada plantilla ahora y no pedía en `desde`. Se comparan los dos ficheros, no se
+        lee el parche: una línea hecha para parecer una cabecera del parche cambiaba el programa o se escondía."""
+        def pide(commit, ruta):
+            return set(re.findall(r"\$\{SECRET:([^}\s]{1,64})\}", self._git("show", f"{commit}:{ruta}").stdout, re.I))
+        nombres = self._git("diff", "--name-only", "--no-renames", "-z", f"{desde}..HEAD", "--", "services/").stdout
+        return sorted((ruta.split("/")[1], n) for ruta in nombres.split("\0") if ruta.endswith("/.env.template")
+                      for n in pide("HEAD", ruta) - pide(desde, ruta))
+
+    def _vault_que_cambia(self, desde: str) -> list:
+        """Una línea por fichero del vault que cambia, con los nombres que entran y salen (van en claro). Cuáles cambian de
+        valor no se sabe: al guardar se cifra todo otra vez."""
+        def nombres(commit, ruta):
+            r = self._git("show", f"{commit}:{ruta}")
+            return {n for n in re.findall(r"^([A-Za-z0-9_]+)[=:]", r.stdout, re.M) if not n.startswith("sops")}
+        salida = []
+        for ruta in self._git("diff", "--name-only", "--no-renames", "-z", f"{desde}..HEAD", "--",
+                              "vault/").stdout.split("\0"):
+            if ruta:
+                antes, ahora = (nombres(c, ruta) if ruta.startswith("vault/sops/") else set() for c in (desde, "HEAD"))
+                salida.append(ruta + "".join(f" · {que}: {', '.join(sorted(ns)[:40])}{'…' if len(ns) > 40 else ''}"
+                                             for que, ns in (("entran", ahora - antes), ("salen", antes - ahora)) if ns))
+        return salida
+
+    def _lo_demas(self, desde: str) -> tuple:
+        """-> (texto, ¿entero?). Lo que cambia y no está en VIGILADO: los secretos que una plantilla empieza a pedir, el
+        parche de las plantillas y del mapa (no llevan valores: referencias, huellas y configuración) y la lista de
+        ficheros. Antes un commit ajeno que solo tocaba una plantilla se aceptaba sin que su nombre saliera (auditoría
+        2026-12)."""
+        lista = S.a_la_vista(self._git("diff", "--stat=160", *self.DIFF_LLANO, f"{desde}..HEAD").stdout).strip("\n")
+        if not lista.strip():
+            return "", True
+        partes, nuevos = [], self._secretos_nuevos(desde)
+        vault = self._vault_que_cambia(desde)
+        if vault:
+            partes.append("EL VAULT CAMBIA, y los valores no se pueden enseñar aquí. Si no lo guardaste tú desde la bóveda, puede "
+                          "traer valores viejos o de otro:\n" + "\n".join(f"  {S.a_la_vista(x)}" for x in vault) + "\n")
+        if nuevos:
+            partes.append("Secretos que las plantillas empiezan a pedir:\n" +
+                          "\n".join(f"  {S.a_la_vista(s)} ← {S.a_la_vista(n)}" for s, n in nuevos) + "\n")
+        parche = self._parche(desde, "services/", MAPA)
+        if parche.strip():
+            partes.append("Plantillas y mapa:\n" + parche[:self.TOPE_REVISION])
+        filas = lista.split("\n")
+        if len(filas) > self.TOPE_LISTA:                 # la última es el total
+            filas = [*filas[:self.TOPE_LISTA], f" … y {len(filas) - 1 - self.TOPE_LISTA} fichero(s) más", filas[-1]]
+        partes.append("Todo lo que cambia:\n" + "\n".join(filas) + "\n")
+        return "\n".join(partes), len(parche) <= self.TOPE_REVISION
 
     def aceptar_motor(self, esperado: str, datos_esperado: str | None = None) -> str:
         """El dueño acepta lo que vio. `esperado` es el commit del motor (en taller, vacío); `datos_esperado`,
@@ -569,15 +665,24 @@ class MotorPaquete(Motor):
             raise ErrorMotor("ops/ de los datos tiene cambios sin commit: no se puede anclar un repo que no está en git")
         if not SHA.match(e.datos_head or ""):
             raise ErrorMotor("no se pudo leer HEAD de los datos")
+        if not self.revision()[1]:
+            raise ErrorMotor("los cambios de los datos no caben en la revisión, así que no se pueden aceptar sin haberlos "
+                             "visto. Míralos en la consola con git diff y deshazlos en el remoto si no son tuyos")
         self._escribir_ancla(e.head, e.datos_head)
+        with contextlib.suppress(FileNotFoundError):
+            self._marca_traido().unlink()
         if PR.es_propio(self.cfg.diario, self.raiz):
             # Lo que el dueño acepta pasa a ser el último HEAD propio: a partir de aquí es el que vale.
             PR.registrar_head(self.cfg.diario, self.raiz, e.datos_head, por="aceptado")
         return e.head or e.datos_head
 
-    def diff_motor(self, limite: int = 200_000) -> str:
-        """El parche de lo vigilado en los datos desde su ancla. Si el HEAD no lo escribió la bóveda,
-        primero, los commits ajenos (hash, autor, fecha)."""
+    def diff_motor(self) -> str:
+        return self.revision()[0]
+
+    def revision(self) -> tuple:
+        """-> (lo que hay que leer antes de aceptar, ¿está entero?). El parche de lo vigilado en los datos desde su ancla:
+        va lo primero, para que ningún relleno lo empuje fuera. Si el HEAD no lo escribió la bóveda, delante, los commits
+        ajenos (hash, autor, fecha), y detrás, todo lo demás que cambia."""
         ancla = self._ancla().get("datos", "")
         cabecera = ""
         head = self._git("rev-parse", "HEAD").stdout.strip()
@@ -592,12 +697,16 @@ class MotorPaquete(Motor):
                         f"pero anterior al ancla ({ancla[:12]}). Lo que sigue es lo que se deshace al "
                         f"volver atrás.\n")
         if not ancla or self._git("cat-file", "-e", f"{ancla}^{{commit}}").returncode != 0:
-            return cabecera
-        cuerpo = S.sin_ansi(self._git("diff", f"{ancla}..HEAD", "--", *VIGILADO).stdout)
+            return cabecera, True
+        cuerpo = self._parche(ancla, *VIGILADO)
         if cabecera.startswith("Los datos han RETROCEDIDO") and not cuerpo.strip():
             cuerpo = "(ningún fichero vigilado cambia entre el ancla y el HEAD)\n"
-        d = cabecera + cuerpo
-        return d if len(d) <= limite else d[:limite] + "\n… (cortado: míralo entero con git diff)"
+        traido = self._traido_sin_aceptar()
+        demas, entero = self._lo_demas(traido or ancla) if (cabecera or traido) else ("", True)
+        if len(cuerpo) > self.TOPE_REVISION:
+            cuerpo, entero = cuerpo[:self.TOPE_REVISION] + "\n", False
+        aviso = "" if entero else "FALTA PARTE: hay más cambios de los que caben aquí. No se puede aceptar sin verlos.\n\n"
+        return aviso + cabecera + cuerpo + ("\n" + demas if demas else ""), entero
 
     def _retrocede(self, head: str, ancla: str) -> bool:
         """¿Es el HEAD un antepasado del ancla (los datos están por detrás del ancla)?"""
@@ -633,7 +742,9 @@ class MotorPaquete(Motor):
 
     def _ruta_plantilla(self, servicio: str) -> pathlib.Path:
         S.validar_servicio(servicio)
-        return self.raiz / "services" / servicio / ".env.template"
+        ruta = self.raiz / "services" / servicio / ".env.template"
+        self._sin_enlaces(ruta)
+        return ruta
 
     def plantilla(self, servicio: str) -> str | None:
         try:
@@ -767,6 +878,7 @@ class MotorPaquete(Motor):
 
     def _cas(self, ruta: pathlib.Path, funcion, crear: bool = False) -> None:
         self._exigir_escritor()
+        self._sin_enlaces(ruta)
         if ruta.exists():
             leido = ruta.read_bytes()
         elif crear:
@@ -781,11 +893,15 @@ class MotorPaquete(Motor):
         if hashlib.sha256(actual).hexdigest() != huella:
             raise CambiadoPorOtro(f"{ruta.name} cambió desde que se leyó: no se escribe encima")
         ruta.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ruta.with_name(f".{ruta.name}.escribiendo")
         modo = ruta.stat().st_mode & 0o7777 if ruta.exists() else 0o644
-        tmp.write_text(nuevo, encoding="utf-8")
-        os.chmod(tmp, modo)
-        os.replace(tmp, ruta)
+        self._sin_enlaces(ruta)
+        ENL.escribir(ruta, nuevo.encode("utf-8"), modo)
+
+    def _sin_enlaces(self, ruta: pathlib.Path) -> None:
+        try:
+            ENL.exigir_sin_enlaces(self.raiz, ruta)
+        except ENL.EsEnlace as e:
+            raise ErrorMotor(str(e)) from None
 
     def editar_mapa(self, funcion) -> None:
         self._cas(self.raiz / MAPA, funcion)
@@ -843,13 +959,21 @@ class MotorPaquete(Motor):
         r = self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct)), clave=clave, tiempo=300)
         return r, I.ensayo(r.texto)
 
-    def desplegar(self, ct, clave: str, quitar: list | None = None) -> Resultado:
+    def previa(self, ct, clave: str) -> Resultado:
+        return self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--previa"), clave=clave, tiempo=300)
+
+    def desplegar(self, ct, clave: str, quitar: list | None = None, ajenos: list | None = None) -> Resultado:
         self._exigir_escritor()
         args = self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--aplicar", "--desatendido")
         for v in sorted(set(quitar or ())):
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", v):
+            if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,63}:)?(?=.{1,128}\Z)"
+                                r"[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*", v):
                 raise S.EntradaInvalida("Nombre de variable no válido.")
             args += ["--quitar", v]
+        for v in sorted(set(ajenos or ())):
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}:[A-Z0-9_]{1,64}", v):
+                raise S.EntradaInvalida("Secreto no válido.")
+            args += ["--ajeno", v]
         return self._correr(args, clave=clave, tiempo=900)
 
     def poner(self, nombre: str, seccion: str, valor: bytes, clave: str) -> Resultado:
@@ -977,14 +1101,6 @@ class MotorPaquete(Motor):
         return self._correr(self._mod(M_NODOS, accion, nodo, *extra), clave=clave if accion == "configurar" else None,
                             tiempo=600 if accion == "explorar" else 300 if accion in ("inventario", "buscar") else 120)
 
-    def dar_acceso(self, nodo: str, guest: str, nombre: str) -> Resultado:
-        """0.7.4: «Darle acceso directo» a un CT por su nodo (motor/nodos.py acceso)."""
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", nodo or "") \
-                or not re.fullmatch(r"[1-9][0-9]{0,8}", str(guest or "")) \
-                or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", nombre or "") or nombre in ("local", "nodo"):
-            raise ErrorMotor("petición de acceso directo no válida")
-        return self._correr(self._mod(M_NODOS, "acceso", nodo, str(guest), nombre), tiempo=300)
-
     def enviar_aviso(self, carga: bytes) -> Resultado:
         """0.9.0: un aviso por un canal (motor/avisos.py). La carga, con los secretos del canal, va por stdin."""
         if not isinstance(carga, bytes) or not carga or len(carga) > 64 * 1024:
@@ -1044,7 +1160,7 @@ class MotorPaquete(Motor):
         args = self._mod(M_ROTAR_BD, "--rol", rol) + (["--aplicar"] if aplicar else [])
         if aplicar:
             self._exigir_escritor()
-        return self._correr(args, clave=clave, tiempo=900)
+        return self._correr(args, clave=clave, tiempo=TIEMPO_ROTAR if aplicar else 900)
 
     def derivada_ensayo(self, nombre: str, clave: str):
         r = self._correr(self._mod(M_DERIVADA, "ensayo", S.validar_nombre(nombre)), clave=clave, tiempo=900)
@@ -1060,7 +1176,7 @@ class MotorPaquete(Motor):
         if not re.fullmatch(r"/[^\0]+/boveda-[0-9a-f]{12}", ruta or ""):
             raise ErrorMotor("la entrega no es una ruta de la bóveda")
         return self._correr(self._mod(M_DERIVADA, "aplicar", S.validar_nombre(nombre), ruta), clave=clave,
-                            tiempo=900)
+                            tiempo=TIEMPO_ROTAR)
 
     def derivada_cancelar(self, ruta: str) -> Resultado:
         # Destruir una entrega sin el ancla (p. ej., al arrancar, o en una bóveda recién creada) sí, pero el
@@ -1093,11 +1209,18 @@ class MotorPaquete(Motor):
         ficheros = [f for f in self.cambios()["ficheros"] if self.GESTIONADOS.match(f)]
         if not ficheros:
             return Resultado(1, "No hay cambios de la bóveda que guardar.")
+        # Segunda red del guardado cifrado (motor/vault/cifrar.py): lo que se confirma aquí se sube después, y un repo
+        # de datos creado por la bóveda no tiene un pre-commit que lo pare.
+        en_claro = [f for f in ficheros if f.startswith("vault/sops/") and (self.raiz / f).is_file()
+                    and b"ENC[" not in (self.raiz / f).read_bytes()]
+        if en_claro:
+            return Resultado(1, f"No se guarda nada: {', '.join(en_claro)} no está cifrado. Descarta ese cambio "
+                                f"(git checkout -- {' '.join(en_claro)}) o cífralo con sops antes de publicar.")
         r = self._correr(["git", *self._git_cfg(), "add", "--", *ficheros], tiempo=60)
         if not r.ok:
             return r
         # Sin --no-verify: el pre-commit y el commit-msg se ejecutan, los de ops/hooks (vigilados).
-        r = self._correr(["git", *self._git_cfg(), *self._autor(), "commit", "-m", mensaje, "--", *ficheros],
+        r = self._correr(["git", *self._git_cfg(hooks=True), *self._autor(), "commit", "-m", mensaje, "--", *ficheros],
                          tiempo=300)
         if r.ok and PR.es_propio(self.cfg.diario, self.raiz):
             # Un commit de la bóveda en su repo: su HEAD queda en el diario para que no se rechace después.
@@ -1120,6 +1243,12 @@ class MotorPaquete(Motor):
 
     def traer(self) -> Resultado:
         self._exigir_escritor()
+        antes = self._git("rev-parse", "HEAD").stdout.strip()
         r = REM.traer(self.cfg, self.raiz)
+        despues = self._git("rev-parse", "HEAD").stdout.strip()
+        if SHA.match(antes) and despues != antes and not PR.es_propio(self.cfg.diario, self.raiz):
+            tocados = self._git("diff", "--name-only", "--no-renames", "-z", f"{antes}..{despues}").stdout.split("\0")
+            if any(self.GESTIONADOS.match(f) for f in tocados) and not self._traido_sin_aceptar():
+                ENL.escribir(self._marca_traido(), f"{self.raiz}\n{antes}\n".encode(), 0o600)
         return Resultado(0 if r.ok else 1, r.texto)
 

@@ -11,7 +11,9 @@ informe). Mientras tanto se interpreta su texto, con dos reglas:
 import ast
 import re
 
-_VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Con punto o guion también: una máquina puede tener `FOO.BAR=1`, y si la simulación se la calla no hay casilla que marcar y
+# aplicar se niega sin remedio (auditoría 2026-12). Lo que no tiene forma de nombre no se enseña: puede ser un trozo de valor.
+_VAR = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*$")
 # El destino de una línea `CT…`: un guest (número) o, desde la 0.4, una máquina con nombre (`CTweb1`, y en la 0.7.1
 # los destinos por SSH). Antes solo se aceptaban números y el ensayo y el plan de una máquina con nombre salían
 # vacíos en la web («(sin leer)», ERROR): lo destapó el ensayo real de la 0.7.1.
@@ -32,16 +34,21 @@ def _lista_nombres(txt: str) -> list:
     return sorted(x for x in l if isinstance(x, str) and _VAR.match(x))
 
 
+AJENOS = re.compile(r"OJO: la plantilla de '([a-z0-9][a-z0-9-]*)' pide ([A-Z0-9_, ]+), y el mapa no le destina")
+
+
 def ensayo(texto: str) -> list:
     """`desplegar-secretos.sh <CT>` (ensayo) -> [{ct, servicio, ruta, veredicto,
-    diff, solo_ct, solo_tpl, error}]."""
+    diff, solo_ct, solo_tpl, ajenos, error}]. `ajenos`: secretos que pide la plantilla y el mapa no destina a ese
+    programa (0.9.10). Se buscan en todo el texto: salen por stderr, que va detrás de los bloques."""
     bloques, b = [], None
+    ajenos = {s: [n.strip() for n in ns.split(",")] for s, ns in AJENOS.findall(texto)}
     for linea in texto.splitlines():
         s = linea.strip()
         m = re.match(r"^═══ CT" + _DESTINO + r" · (\S+) · (\S+)$", s)
         if m:
             b = {"ct": _destino(m.group(1)), "servicio": m.group(2), "ruta": m.group(3), "veredicto": "?",
-                 "diff": [], "solo_ct": [], "solo_tpl": [], "error": ""}
+                 "diff": [], "solo_ct": [], "solo_tpl": [], "ajenos": ajenos.get(m.group(2), []), "error": ""}
             bloques.append(b)
             continue
         if b is None:

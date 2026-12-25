@@ -60,7 +60,8 @@ def test_las_tablas_del_desplegador_con_varios_secundarios(tmp_path):
 
 REGISTRO = textwrap.dedent("""\
     services:
-      app_token: {rotacion: interna}
+      app_token: {rotacion: interna, destinos: [{ct: 201, servicio: app, var: TOKEN}, {ct: 201, servicio: w1, var: TOKEN},
+                                                {ct: 201, servicio: w2, var: TOKEN}]}
     despliegues:
       app: {ct: 201, env: /opt/app/.env, unidad: app-backend}
       w1: {ct: 201, env: /opt/app/w1.env, secundario: true}
@@ -156,7 +157,7 @@ def test_importar_un_segundo_fichero_de_la_misma_carpeta(con_destino, doble):  #
     doble.env_guest["/srv/app/secretos.env"] = "CRON_SECRET=x\n"
     html = con_destino.get("/maquinas/vps-web/importar?ruta=/srv/app/secretos.env").get_data(as_text=True)
     assert 'value="app-secretos"' in html, "con «app» ya tomado, propone el nombre del fichero"
-    r = con_destino.post("/maquinas/vps-web/importar", {"ruta": "/srv/app/secretos.env", "servicio": "app-secretos",
+    r = con_destino.post("/maquinas/vps-web/importar", {"ruta": "/srv/app/secretos.env", "servicio": "app-secretos", "vistas": "CRON_SECRET",
                                                         "reinicio": "ninguno", "accion_CRON_SECRET": "secreto",
                                                         "nombre_CRON_SECRET": "app_cron_secret"})
     assert r.status_code == 200, r.get_data(as_text=True)[-600:]

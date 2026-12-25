@@ -262,6 +262,17 @@ def test_la_nocturna_encuentra_lo_que_se_movio(abierto, doble, app):
     assert "cambió fuera de la bóveda" in abierto.get("/configuracion/avisos").get_data(as_text=True)
 
 
+def test_una_fecha_imposible_de_una_maquina_no_tumba_la_comprobacion(abierto, doble, app):
+    """Auditoría 2026-12: la fecha la da la máquina. Una del año 33658 hacía perder TODO lo encontrado."""
+    _alta_comprobada(abierto, doble, app)
+    app.extensions["boveda"]["ensayos"].guardar(201, [{"ct": 201, "servicio": "tienda", "veredicto": "IDENTICO"}])
+    doble.respuesta_nocturna = {"nodos": {"ser6": {"ok": False, "motivo": "ErrorConexion"}}, "destinos": {},
+                                "ficheros": {"201": {"ok": True, "ficheros": {"/opt/tienda/.env": 999999999999}}}}
+    assert abierto.post("/configuracion/avisos/nocturna", {}).status_code == 200
+    texto = doble.avisos[-1]["texto"]
+    assert "ser6 no contesta" in texto and "/opt/tienda/.env cambió" in texto and "fecha imposible" in texto
+
+
 def test_la_nocturna_sin_novedad_no_avisa(abierto, doble, app):
     _alta_comprobada(abierto, doble, app)
     n = len(doble.avisos)

@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -55,6 +54,8 @@ from . import datos as _datos
 from . import entorno
 from .entorno import comillas as C
 from . import huellas as _huellas
+from .lineas import lineas, tiene_separador_raro
+from .vault import cifrar as _cifrar
 
 VERDE, ROJO, AMAR, GRIS, FIN_ = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
 
@@ -196,11 +197,31 @@ def _comillas(v: str) -> str:
     return ""
 
 
+def exigir_importable(texto: str) -> None:
+    """Lo que nunca puede venir de una máquina (auditoría 2026-12). Una referencia `${SECRET:x}` escrita allí acabaría en
+    la plantilla y la entrega le llevaría ese secreto. Se mira el texto ENTERO: también vale en un comentario con un
+    espacio delante, en una línea sin «=» o en una variable repetida. No se dice qué secreto pide: se dice la línea."""
+    for n, linea in enumerate(lineas(texto), 1):
+        if "${SECRET:" in linea.upper():
+            raise NoSeImporta(f"la línea {n} lleva una referencia a un secreto de la bóveda (${{SECRET:…}}). Un fichero "
+                              "de una máquina no debería tenerla: mira quién la puso antes de importar nada")
+    if tiene_separador_raro(texto):
+        raise NoSeImporta("el fichero lleva saltos de línea que no son normales (por ejemplo U+2028): límpialo en la "
+                          "máquina antes de importarlo")
+
+
+def lineas_raras(texto: str) -> list:
+    """Los números de las líneas que no son ni VARIABLE=valor, ni un comentario, ni una línea vacía."""
+    return [n for n, l in enumerate(lineas(texto.replace("\r\n", "\n")), 1)
+            if l.strip() and not l.lstrip().startswith("#") and not LINEA_ENV.fullmatch(l)]
+
+
 def variables_de_env(texto: str) -> list:
     """[{nombre, gestionable, motivo}] en el orden del fichero. Gestionable = se puede guardar como secreto: nombre en
     mayúsculas, una sola vez, sin `export` y con un valor de una línea."""
     vistas, salida = {}, []
-    for linea in texto.splitlines():
+    exigir_importable(texto)
+    for linea in lineas(texto.replace("\r\n", "\n")):
         m = LINEA_ENV.fullmatch(linea)
         if not m or linea.startswith("#"):
             continue
@@ -219,7 +240,9 @@ def variables_de_env(texto: str) -> list:
 def plantilla_importada(texto: str, secretos: dict) -> tuple:
     """El .env de un servicio que ya existe -> (plantilla, {VAR: valor}). Las líneas de `secretos` ({VAR: nombre del
     secreto}) pasan a `VAR=${SECRET:nombre}` (con las comillas que tenían); las demás se quedan tal cual: son
-    configuración, y la persona lo ha decidido así. NoSeImporta si una variable pedida no se puede gestionar."""
+    configuración, y la persona lo ha decidido así. Los comentarios de la máquina no pasan: el render nunca los entrega,
+    y uno como `# CLAVE_VIEJA=…` se guardaba en claro y se subía al remoto (auditoría 2026-12). NoSeImporta si una
+    variable pedida no se puede gestionar."""
     disponibles = {v["nombre"]: v for v in variables_de_env(texto)}
     for var, nombre in secretos.items():
         v = disponibles.get(var)
@@ -229,17 +252,19 @@ def plantilla_importada(texto: str, secretos: dict) -> tuple:
             raise NoSeImporta(f"{var} no se puede guardar como secreto: {v['motivo']}")
         if not SECRETO_OK.fullmatch(nombre):
             raise NoSeImporta(f"nombre de secreto no válido para {var}")
-    lineas, valores = [], {}
-    for linea in texto.splitlines():
+    salida, valores = [], {}
+    for linea in lineas(texto.replace("\r\n", "\n")):
+        if linea.lstrip().startswith("#"):
+            continue
         m = LINEA_ENV.fullmatch(linea)
         if m and not linea.startswith("#") and m.group(2) in secretos:
             crudo = m.group(3)
             q = _comillas(crudo)
             valores[m.group(2)] = crudo[1:-1] if q else crudo
-            lineas.append(f"{m.group(2)}={q}${{SECRET:{secretos[m.group(2)]}}}{q}")
+            salida.append(f"{m.group(2)}={q}${{SECRET:{secretos[m.group(2)]}}}{q}")
         else:
-            lineas.append(linea)
-    return "\n".join(lineas) + "\n", valores
+            salida.append(linea)
+    return "\n".join(salida) + "\n", valores
 
 
 def _leer_env_entero(ct: str, ruta: str) -> str:
@@ -279,7 +304,7 @@ def importar_env(pedido) -> dict:
         # La misma regla que la captura (`valor_env` y la huella de `coincide_huella`): lo que se declara es lo que
         # luego se comprueba al escribir.
         huellas = {var: _huellas.hp((valor_env(texto, var) or "").rstrip("\n"), pim) for var in valores}
-        return {"ok": True, "plantilla": plantilla, "huellas": huellas}
+        return {"ok": True, "plantilla": plantilla, "huellas": huellas, "raras": lineas_raras(texto)}
     except (NoSeImporta, ErrorRemoto) as e:
         return {"ok": False, "motivo": str(e)[:300]}
     finally:
@@ -903,16 +928,8 @@ def main(argv=None) -> int:
             continue
         path = d.servicios if destino == "services" else d.infra
         if not fusionar_y_cifrar(path, nuevos, destino):
-            # OJO: fusionar_y_cifrar puede fallar ANTES o DESPUES de escribir.
-            # La version anterior decia siempre "NO se ha modificado", y eso era
-            # mentira en el peor momento posible: cuando sops fallaba al cifrar,
-            # el fichero quedaba EN CLARO y el mensaje decia que no pasaba nada.
-            en_claro = path.exists() and "ENC[" not in path.read_text(errors="replace")
-            if en_claro:
-                print(f"  {ROJO}CUIDADO: {path.name} ha quedado EN CLARO.{FIN_}")
-                print(f"  {AMAR}Restauralo AHORA:  git checkout -- {path}{FIN_}")
-            else:
-                print(f"  {GRIS}{path.name} no se ha modificado.{FIN_}")
+            # Esto es verdad en todos los casos: el fichero solo se reemplaza cuando ya está cifrado.
+            print(f"  {GRIS}{path.name} no se ha modificado.{FIN_}")
             return 1
 
     print(f"\n  {VERDE}Hecho. Los ficheros quedan cifrados.{FIN_}")
@@ -964,39 +981,17 @@ def fusionar_y_cifrar(path, nuevos: dict, destino: str) -> bool:
           f"{len(nuevos)} capturados = {len(combinado)}"
           f"{f' ({len(pisados)} actualizados)' if pisados else ''}{FIN_}")
 
-    # Escribir en claro y cifrar EN EL ACTO. La ventana es de milisegundos y el
-    # hook de pre-commit rechaza el fichero si por lo que sea quedara en claro.
-    tmp = path.with_suffix(path.suffix + ".nuevo")
-    try:
-        os.close(os.open(str(tmp), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600))
-        with tmp.open("w") as f:
-            f.write(_serializar(combinado, destino))
-        os.replace(str(tmp), str(path))
-        os.chmod(str(path), 0o600)
-
-        r = subprocess.run(["sops", "-e", "-i", str(path)], cwd=_datos.datos().raiz,
-                           capture_output=True, text=True, timeout=60)
-        if r.returncode != 0:
-            print(f"  {ROJO}FALLO AL CIFRAR {path.name}: {r.stderr.strip()[:200]}{FIN_}")
-            print(f"  {ROJO}EL FICHERO ESTÁ EN CLARO AHORA MISMO. Cífralo o restauralo:{FIN_}")
-            print(f"    sops -e -i {path}")
-            print(f"    git checkout -- {path}")
-            return False
-
-        # No damos por hecho que salió bien: se comprueba.
-        if "ENC[" not in path.read_text(errors="replace"):
-            print(f"  {ROJO}{path.name} no quedó cifrado pese a que sops dijo que sí.{FIN_}")
-            return False
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    motivo = _cifrar.guardar(path, _serializar(combinado, destino), _datos.datos().raiz)
+    if motivo:
+        print(f"  {ROJO}FALLO AL CIFRAR {path.name}: {motivo}{FIN_}")
+        return False
     return True
 
 
 def _parsear(texto: str, destino: str) -> dict:
     if destino == "services":
         d = {}
-        for l in texto.splitlines():
+        for l in lineas(texto):
             # Se decide con la linea recortada, se parte la original: recortar
             # la linea entera borra los espacios finales del valor.
             if not l.strip() or l.strip().startswith("#") or "=" not in l:
@@ -1039,7 +1034,7 @@ def _validar(d: dict, destino: str) -> list:
     # siempre —un token de PVE son 36 caracteres mas el salto— y eso no lo hace
     # multilinea. Rechazarlo bloqueaba capturas legitimas.
     return [k for k, v in d.items()
-            if isinstance(v, str) and ("\n" in v.rstrip("\n") or "\r" in v.rstrip("\r\n"))]
+            if isinstance(v, str) and ("\n" in v.rstrip("\n") or tiene_separador_raro(v.rstrip("\r\n")))]
 
 
 def _serializar(d: dict, destino: str) -> str:
@@ -1053,7 +1048,7 @@ def _serializar(d: dict, destino: str) -> str:
         for k, v in d.items():
             # El salto final se quita al guardar: un .env no puede llevarlo.
             # Quien despliegue un fichero de token debe volver a anadirlo.
-            norm[k.upper()] = v.rstrip("\n") if isinstance(v, str) else v
+            norm[k.upper()] = v.rstrip("\r\n") if isinstance(v, str) else v
         cab = "# Cifrado con SOPS. Ver .sops.yaml para los destinatarios.\n"
         return cab + "".join(f"{k}={v}\n" for k, v in sorted(norm.items()))
 

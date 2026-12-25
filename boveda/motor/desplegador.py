@@ -20,6 +20,7 @@ systemd o ninguno) y `prueba_funcional`. Sin ellos no se pide nada nuevo: compos
 prueba no existe. `ninguno` salta el reinicio y el healthcheck; la prueba no admite `ninguno`.
 
     python -m boveda.motor.desplegador 118              # ensayo
+    python -m boveda.motor.desplegador 118 --previa     # ensayo que además sale con 3 si --aplicar se negaría
     python -m boveda.motor.desplegador 118 --aplicar    # despliega
     python -m boveda.motor.desplegador 118 --rollback 20260822-153000 --aplicar
     python -m boveda.motor.desplegador 118 --reiniciar [--servicio X] --aplicar
@@ -42,6 +43,7 @@ import time
 from . import datos as _datos
 from . import diario as _diario
 from . import registro, render
+from .contrato import SE_PERDERIAN
 from ..conectores import operaciones as _op
 from ..conectores import orden_forzada as _of
 from ..conectores import elegir, proxmox
@@ -71,7 +73,12 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-VAR_ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+# Lo que se puede confirmar con --quitar. Con punto o guion también (`FOO.BAR`): son nombres que una máquina puede tener, y
+# sin poder confirmarlos el despliegue quedaba bloqueado para siempre (auditoría 2026-12). `SERVICIO:VAR` vale solo para
+# el .env de ese programa.
+VAR_ENV = re.compile(r"(?:[a-z0-9][a-z0-9-]{0,63}:)?(?=.{1,128}\Z)[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*")
+AJENO = re.compile(r"[a-z0-9][a-z0-9-]{0,63}:[A-Z0-9_]{1,64}")
+EXPORT = re.compile(r"\Aexport[ \t]+")
 
 
 class Desplegador:
@@ -92,6 +99,8 @@ class Desplegador:
         self.secundarios: list = []    # 0.8.7: [(servicio, ruta)] de los demás programas del CT, en orden del mapa
         self.origen: str = ""          # con --ct-destino: el CT del que sale el programa (self.ct es el destino)
         self.solo_ct: dict = {}        # 0.9.9: ruta -> variables que tiene la máquina y no la plantilla
+        self.ajenos: dict = {}         # 0.9.10: programa -> secretos que pide su plantilla y el mapa no le destina
+        self.ajenos_si: set = set()    # 0.9.10: los que la persona ha confirmado (--ajeno PROGRAMA:SECRETO)
         self.quitar: set = set()       # 0.9.9: las de esas que la persona ha confirmado que sobran (--quitar VAR)
 
     # ── lugares ──────────────────────────────────────────────────────────────
@@ -164,6 +173,9 @@ class Desplegador:
             for linea in "\n".join(r.avisos).splitlines():
                 err("    " + linea)
             return None
+        self.ajenos[svc] = [n for n in r.ajenos if f"{svc}:{n}" not in self.ajenos_si]
+        for linea in (l for l in r.avisos if "OJO:" in l):
+            err("    " + linea.strip())
         if not r.texto:
             err(f"{ROJO}El render de {svc} salio VACIO. No se despliega.{FIN}")
             return None
@@ -193,8 +205,10 @@ class Desplegador:
 
     def se_perderian(self) -> dict:
         """0.9.9: ruta -> variables de la máquina que el despliegue quitaría y nadie confirmó que sobran."""
-        return {r: [v for v in vs if v not in self.quitar] for r, vs in self.solo_ct.items()
-                if any(v not in self.quitar for v in vs)}
+        de = {self.ruta: self.svc, **{r: s for s, r in self.secundarios}}
+        faltan = {r: [v for v in vs if v not in self.quitar and f"{de.get(r)}:{v}" not in self.quitar]
+                  for r, vs in self.solo_ct.items()}
+        return {r: vs for r, vs in faltan.items() if vs}
 
     def escribir_env(self, ct: str, ruta: str, texto: str) -> bool:
         """El .env entero, parcheado en memoria: se escribe con la huella de lo que se leyó al comparar.
@@ -415,7 +429,9 @@ class Desplegador:
         out(f"\n{VERDE}✓ Reiniciado sin tocar el .env{FIN}")
         return 0
 
-    def desplegar(self, aplicar: bool, desatendido: bool) -> int:
+    def desplegar(self, aplicar: bool, desatendido: bool, previa: bool = False) -> int:
+        """`previa` (0.9.10): quien va a cambiar algo ANTES de desplegar (el vault, la contraseña de una base) pregunta
+        con ella si el despliegue se negaría. Es la misma comprobación, no otra: por eso vive aquí."""
         if aplicar and not self.tomar_lock():
             return 1
         if aplicar and self.origen:
@@ -435,20 +451,32 @@ class Desplegador:
             texto2 = self.render_env(svc2)
             if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):
                 return 1
-        if not aplicar:
+        if not aplicar and not previa:
             out(f"\n{GRIS}Dry-run. Añade --aplicar para desplegar.{FIN}")
             return 0
         # 0.9.9: el .env se escribe entero, así que lo que solo tiene la máquina desaparecería. En el CT 917 se
         # perdieron así SCRAPING_PROXY_URL y SCRAPING_PROXY_SITES sin que nadie lo pidiera. Ahora no se escribe nada
         # mientras quede alguna sin confirmar (--quitar VAR); vale para todo lo que despliega: entregar, rotar,
         # cambiar un valor, retirar.
+        # 0.9.10 (auditoría): un secreto que el mapa no destina a ese programa no se entrega sin que alguien lo confirme.
+        # Aquí y no en la web: rotar, cambiar un valor o retirar escriben el mismo .env entero.
+        ajenos = {s: ns for s, ns in self.ajenos.items() if ns}
+        if ajenos:
+            err(f"\n{ROJO}NO SE DESPLIEGA: la plantilla pide secretos que el mapa no destina a ese programa:{FIN}")
+            for s, ns in ajenos.items():
+                err(f"  {s}: {', '.join(ns)}")
+            err(f"  {AMAR}Mira quién lo puso. Si es a propósito, declara el destino en el mapa o confírmalo al simular "
+                f"(--ajeno PROGRAMA:SECRETO). No se ha tocado nada.{FIN}")
+            return SE_PERDERIAN
         perdidas = self.se_perderian()
         if perdidas:
             err(f"\n{ROJO}NO SE DESPLIEGA: la máquina tiene variables que la plantilla no tiene y se perderían:{FIN}")
             for r, vs in perdidas.items():
                 err(f"  {r}: {', '.join(vs)}")
             err(f"  {AMAR}Impórtalas en la bóveda, o confirma que sobran (--quitar VAR). No se ha tocado nada.{FIN}")
-            return 1
+            return SE_PERDERIAN
+        if not aplicar:
+            return 0
         if not desatendido:
             out("")
             try:
@@ -504,10 +532,15 @@ class Desplegador:
         return 1
 
 
+def _nombre(linea: str) -> str:
+    """El nombre de la variable de una línea `X=…`. `export X=…` es la misma variable."""
+    return EXPORT.sub("", linea.split("=", 1)[0].strip())
+
+
 def claves_env(texto: str) -> list[str]:
     """Los nombres de las variables de un .env, como los cuenta `comparar`."""
-    return [l.split("=", 1)[0].strip() for l in texto.splitlines()
-            if "=" in l and not l.startswith("#") and l.strip()]
+    return [_nombre(l) for l in texto.splitlines()
+            if "=" in l and not l.lstrip().startswith("#") and l.strip()]
 
 
 def comparar(local: str, remoto: str) -> list[str]:
@@ -517,11 +550,22 @@ def comparar(local: str, remoto: str) -> list[str]:
         return hashlib.sha256(x.encode()).hexdigest()[:10]
 
     def parse(t):
-        d = {}
+        # Todo lo que cambiaría cuenta (auditoría 2026-12): antes, de una variable repetida solo se miraba la última y
+        # una línea sin «=» no se miraba, así que la simulación decía EQUIVALENTE con algo distinto delante.
+        d, sueltas = {}, []
         for l in t.splitlines():
-            if '=' in l and not l.startswith('#') and l.strip():
-                k, v = l.split('=', 1)
-                d[k.strip()] = v.strip().strip('"').strip("'")
+            if not l.strip() or l.lstrip().startswith('#'):
+                continue
+            if '=' not in l:
+                sueltas.append(l.strip())
+                continue
+            # Con `export` y sin él es la misma variable, pero no la misma línea: quien carga el fichero con `. ./.env`
+            # deja de verla sin él. Cuenta como un cambio.
+            marca = 'export ' if EXPORT.match(l.strip()) else ''
+            d.setdefault(_nombre(l), []).append(marca + l.split('=', 1)[1].strip().strip('"').strip("'"))
+        d = {k: "\0".join(vs) for k, vs in d.items()}
+        if sueltas:
+            d['LINEAS_SIN_IGUAL'] = "\0".join(sueltas)
         return d
     if local == remoto:
         return ['  IDENTICO  byte a byte']
@@ -569,13 +613,21 @@ def _motivo_no_destino(ct: str, nodo: str) -> str:
 
 def _argumentos(argv: list[str]) -> dict:
     a = {"ct": argv[0] if argv else "", "aplicar": False, "rollback": "", "desatendido": False,
-         "reiniciar": False, "servicio": "", "ct_destino": "", "quitar": set()}
+         "reiniciar": False, "servicio": "", "ct_destino": "", "quitar": set(), "ajenos": set(), "previa": False}
     resto = argv[1:]
     i = 0
     while i < len(resto):
         x = resto[i]
         if x == "--aplicar":
             a["aplicar"] = True
+        elif x == "--ajeno":
+            if i + 1 >= len(resto) or not AJENO.fullmatch(resto[i + 1]):
+                err("desplegar: --ajeno: hace falta PROGRAMA:SECRETO")
+                raise Salir(2)
+            a["ajenos"].add(resto[i + 1])
+            i += 1
+        elif x == "--previa":
+            a["previa"] = True
         elif x == "--desatendido":
             a["desatendido"] = True
         elif x in ("--rollback", "--servicio"):
@@ -635,7 +687,7 @@ def _con_destino(a: dict, dep: "Desplegador", origen: str, programa: str) -> int
     nuevo.svc, nuevo.ruta, nuevo.secundarios = dep.svc, dep.ruta, list(dep.secundarios)
     nuevo.unidades, nuevo.reinicios, nuevo.pruebas = dep.unidades, dep.reinicios, dep.pruebas
     nuevo.origen = origen
-    nuevo.quitar = set(a["quitar"])
+    nuevo.quitar, nuevo.ajenos_si = set(a["quitar"]), set(a["ajenos"])
     try:
         return nuevo.desplegar(a["aplicar"], a["desatendido"])
     finally:
@@ -690,8 +742,8 @@ def main(argv: list[str] | None = None) -> int:
             return dep.rollback(a["rollback"], a["aplicar"])
         if a["reiniciar"]:
             return dep.reiniciar(a["servicio"], a["aplicar"])
-        dep.quitar = set(a["quitar"])
-        return dep.desplegar(a["aplicar"], a["desatendido"])
+        dep.quitar, dep.ajenos_si = set(a["quitar"]), set(a["ajenos"])
+        return dep.desplegar(a["aplicar"], a["desatendido"], a["previa"])
     except Salir as s:
         return s.codigo
     except KeyboardInterrupt:

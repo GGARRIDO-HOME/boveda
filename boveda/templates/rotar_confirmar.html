@@ -7,6 +7,10 @@
 <h2>Plan</h2>
 {{ destinos(plan) }}
 {% if reinicios %}<p>Reinicios: {{ reinicios }}</p>{% endif %}
+{% if s.modo in ("interna", "derivada") and s.prueba and s.prueba.url %}
+<p>Prueba funcional: el valor se manda a <code>{{ s.prueba.url }}</code>, antes y después de rotar. Si esa dirección
+  no es del servicio de este secreto, no sigas.</p>
+{% endif %}
 {{ veredictos(bloques) }}
 {% if texto %}<pre>{{ texto }}</pre>{% endif %}
 {% if info %}<p>Se generaría una contraseña nueva (<code>{{ info.herramienta }}</code>, usuario <code>{{ info.usuario }}</code>) y se cambiaría en {{ info.cts|length }} CT.</p>{% endif %}

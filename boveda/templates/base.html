@@ -127,6 +127,9 @@
 {% elif solo_lectura %}
 <div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('aceptar') }}">Revisar la versión y los datos</a></div>
 {% endif %}
+{% if avisos_rotos %}
+<div class="aviso grave">Los avisos de la bóveda no funcionan: no se puede leer {{ avisos_rotos }}. Hasta que se arregle no sale ninguno, y la bóveda no escribe encima. Si no se puede recuperar, aparta ese fichero en la consola y vuelve a dar de alta los canales.</div>
+{% endif %}
 {% if n_por_migrar and request.endpoint != "destinos_web.pagina" %}
 <div class="aviso">{{ n_por_migrar }} máquina{{ "s" if n_por_migrar != 1 }} de boveda.yaml {{ "van" if n_por_migrar != 1 else "va" }} todavía por el SSH del sistema, que se retira. <a href="{{ url_for('destinos_web.pagina') }}#por-migrar">Dala{{ "s" if n_por_migrar != 1 }} de alta en Destinos</a> con el mismo nombre (una línea por máquina).</div>
 {% endif %}

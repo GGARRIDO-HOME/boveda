@@ -4,8 +4,8 @@ MP = "boveda/motor/paquete.py"
 
 MUTANTES = [
     ("086: sin autor, git se niega", MP,
-     '        r = self._correr(["git", *self._git_cfg(), *self._autor(), "commit", "-m", mensaje, "--", *ficheros],',
-     '        r = self._correr(["git", *self._git_cfg(), "commit", "-m", mensaje, "--", *ficheros],',
+     '        r = self._correr(["git", *self._git_cfg(hooks=True), *self._autor(), "commit", "-m", mensaje, "--", *ficheros],',
+     '        r = self._correr(["git", *self._git_cfg(hooks=True), "commit", "-m", mensaje, "--", *ficheros],',
      f"{T}test_sin_autor_firma_como_la_boveda"),
     ("086: el autor del repo se pisa", MP,
      '        return [] if nombre and correo else ["-c", f"user.name={nombre or \'boveda\'}",',

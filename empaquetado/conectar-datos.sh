@@ -34,6 +34,10 @@ GITHUB_HOST_KEY="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6
 # Como el usuario boveda, con su casa: ssh lee su ~/.ssh y git no intenta leer la configuración de root.
 como_boveda() { if [ -n "$RAIZ" ]; then "$@"; else runuser -u boveda -- env HOME=/var/lib/boveda "$@"; fi; }
 
+# Añade lo de la entrada estándar a un fichero de boveda, 0600.
+# shellcheck disable=SC2016
+guardar_como_boveda() { como_boveda sh -c 'umask 077 && cat >> "$1" && chmod 0600 "$1"' _ "$1"; }
+
 # La sesión de gh se cierra SIEMPRE al acabar (bien, mal o sin nada que hacer): una sesión abierta da a esta máquina
 # acceso a todos tus repos. Solo se abre aquí, para registrar la clave del repo de datos.
 cerrar() {
@@ -62,8 +66,10 @@ gh repo view "$REPO" --json name >/dev/null 2>&1 \
   || fallo "no veo $REPO con esta cuenta de GitHub: ¿está bien escrito y tienes acceso?"
 
 # 2. La clave del usuario boveda para ese repo
-install -d -m 0700 "$SSHD"
-[ -n "$RAIZ" ] || chown boveda:boveda "$SSHD"
+# Todo lo de $SSHD se hace como boveda: la carpeta es suya, y un enlace plantado ahí llevaría a root a escribir o a cambiar
+# el dueño de otra cosa (auditoría 2026-12).
+# shellcheck disable=SC2016
+como_boveda sh -c 'umask 077 && mkdir -p "$1"' _ "$SSHD"
 if [ ! -f "$CLAVE" ]; then
   como_boveda ssh-keygen -q -t ed25519 -N '' -C "boveda-datos $(hostname -s)" -f "$CLAVE"
 fi
@@ -88,11 +94,10 @@ if ! grep -qx '# boveda: repo de datos' "$CONF" 2>/dev/null; then
     echo '  IdentitiesOnly yes'
     echo "  UserKnownHostsFile ${SSHD#"$RAIZ"}/known_hosts_github"
     echo '  StrictHostKeyChecking yes'
-  } >> "$CONF"
+  } | guardar_como_boveda "$CONF"
 fi
-echo "$GITHUB_HOST_KEY" > "$SSHD/known_hosts_github"
-chmod 0600 "$CONF" "$SSHD/known_hosts_github"
-[ -n "$RAIZ" ] || chown boveda:boveda "$CONF" "$SSHD/known_hosts_github"
+como_boveda rm -f "$SSHD/known_hosts_github"
+echo "$GITHUB_HOST_KEY" | guardar_como_boveda "$SSHD/known_hosts_github"
 
 # 5. Clonar como boveda
 install -d -m 0700 "$DATOS"

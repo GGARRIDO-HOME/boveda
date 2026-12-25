@@ -596,6 +596,11 @@ class Ayudante:
     def _escribir_env(self, args) -> dict:
         # Se valida OTRA vez aquí: esta función no depende de que la haya llamado el protocolo.
         _, args = P.validar("escribir_env", args)
+        if self.r.marca.exists():
+            # Es del asistente. Con la bóveda ya instalada, una web comprometida cambiaba con esto quién entra y hasta el
+            # modo de entrada (auditoría 2026-12).
+            raise ErrorVerbo("la bóveda ya está instalada: quién entra se cambia en su consola, en boveda.env, o con "
+                             "`boveda-ayudante reabrir`")
         ruta = self.r.env
         try:
             original = ruta.read_bytes()

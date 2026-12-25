@@ -712,7 +712,10 @@ if [ "$MODO" = produccion ] && [ -z "$REPO_ENTRADA" ]; then
     ssh-keygen -q -t ed25519 -N '' -C boveda-nodos -f "$CLAVE_NODOS" || fallo "no pude generar la clave de nodos"
     echo "Clave SSH de nodos creada: $CLAVE_NODOS.pub"
   else
-    install -d -m 0700 -o boveda -g boveda "$ESTADO/.ssh" || fallo "no pude crear $ESTADO/.ssh"
+    # Como boveda, no como root: $ESTADO es suyo, y si la web dejara ahí un enlace, `install -d -o boveda` le daría la
+    # carpeta de root a la que apunte (auditoría 2026-12).
+    # shellcheck disable=SC2016
+    runuser -u boveda -- sh -c 'umask 077 && mkdir -p "$1"' _ "$ESTADO/.ssh" || fallo "no pude crear $ESTADO/.ssh"
     runuser -u boveda -- ssh-keygen -q -t ed25519 -N '' -C boveda-nodos -f "$CLAVE_NODOS" \
       || fallo "no pude generar la clave de nodos"
     detalle "Clave SSH de nodos creada: $CLAVE_NODOS.pub"

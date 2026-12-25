@@ -29,6 +29,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from . import datos as _datos
+from .lineas import lineas, tiene_separador_raro
 
 VERDE, ROJO, AMAR, GRIS, FIN_ = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
 
@@ -50,6 +51,7 @@ class Render:
     texto: str = ""
     lineas: int = 0
     avisos: list = field(default_factory=list)
+    ajenos: list = field(default_factory=list)      # 0.9.10: secretos que pide y el mapa no destina a este programa
 
 
 def cargar_secrets(d: _datos.Datos | None = None, avisos: list | None = None) -> dict:
@@ -75,7 +77,7 @@ def cargar_secrets(d: _datos.Datos | None = None, avisos: list | None = None) ->
             continue
 
         if fmt == "env":
-            for linea in r.stdout.splitlines():
+            for linea in lineas(r.stdout):
                 linea = linea.strip()
                 if not linea or linea.startswith("#") or "=" not in linea:
                     continue
@@ -123,14 +125,33 @@ def lineas_env_ml(servicio: str, d: _datos.Datos, secrets: dict, faltan: list) -
     return out
 
 
+def pedidos_sin_destino(servicio: str, d: _datos.Datos, pedidos: set) -> list:
+    """Los secretos que pide la plantilla y que el mapa no destina a este programa. Así se nota una referencia que
+    llegó con un fichero importado o con un «Traer» (auditoría 2026-12). Uno que ni está en el mapa (un sobrante del
+    vault) tampoco es de este programa."""
+    import yaml
+    try:
+        mapa = yaml.safe_load(d.mapa.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    fuera = []
+    for n in sorted(pedidos):
+        e = next((s[n.lower()] for s in (mapa.get("services") or {}, mapa.get("infrastructure") or {})
+                  if n.lower() in s), None)
+        if not (isinstance(e, dict) and any(isinstance(x, dict) and x.get("servicio") == servicio
+                                            for x in e.get("destinos") or [])):
+            fuera.append(n)
+    return fuera
+
+
 def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | None = None) -> Render:
     """El .env de un servicio, en memoria. rc 0 si se pudo renderizar entero."""
     d = d or _datos.datos()
     out = Render(1)
     try:
         tpl_path = d.plantilla(servicio)
-    except _datos.ErrorDatos:
-        out.avisos.append(f"  {ROJO}No existe plantilla para '{servicio}'{FIN_}")
+    except _datos.ErrorDatos as e:
+        out.avisos.append(f"  {ROJO}No hay plantilla que se pueda usar para '{servicio}': {e}{FIN_}")
         return out
     if not tpl_path.exists():
         out.avisos.append(f"  {ROJO}No existe plantilla para '{servicio}'{FIN_}")
@@ -142,19 +163,26 @@ def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | Non
         out.avisos.append(f"  {ROJO}No se pudieron cargar los secrets{FIN_}")
         return out
 
-    template = tpl_path.read_text()
+    # En bytes: `read_text` cambia «\r» por un salto de línea, y lo que en el parche era un comentario pasaba a ser una
+    # variable de verdad (auditoría 2026-12).
+    template = tpl_path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+    if tiene_separador_raro(template):
+        out.avisos.append(f"  {ROJO}La plantilla de '{servicio}' lleva un salto de línea que no es normal (un «\\r» suelto, "
+                          f"U+2028…): mira quién lo puso. No se entrega.{FIN_}")
+        return out
     faltan = []
     lineas_out = []
+    pedidos = set()
     # 0.8.12: las variables multilínea del programa (destino env_ml) van en el render, escapadas como las escribe el
     # destino. Antes la plantilla las tenía como comentario: «Aplicar» escribía el PEM en su línea y, acto seguido,
     # el .env entero sin ella (CT 121), y la simulación las daba como «solo en el CT».
     ml = lineas_env_ml(servicio, d, secrets, faltan)
-    for linea in template.splitlines():
+    for linea in lineas(template):
         hueco = P_HUECO_ML.match(linea)
         if hueco and hueco.group(1) in ml:
             lineas_out.append(ml.pop(hueco.group(1)))
             continue
-        if linea.startswith("#") or not linea.strip():
+        if linea.lstrip().startswith("#") or not linea.strip():     # la misma regla que `desplegador.comparar`
             lineas_out.append(linea)
             continue
         if linea.split("=", 1)[0].strip() in ml:
@@ -162,6 +190,7 @@ def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | Non
 
         def sustituir(m):
             nombre = m.group(1).upper()
+            pedidos.add(nombre)
             if nombre in secrets:
                 return secrets[nombre]
             faltan.append(nombre)
@@ -170,7 +199,7 @@ def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | Non
 
     lineas_out += list(ml.values())                     # sin hueco en la plantilla: al final
     renderizado = "\n".join(lineas_out)
-    lineas_reales = [l for l in renderizado.splitlines() if l.strip() and not l.startswith("#")]
+    lineas_reales = [l for l in lineas(renderizado) if l.strip() and not l.lstrip().startswith("#")]
     render_plano = "\n".join(lineas_reales) + "\n"
 
     if faltan:
@@ -186,6 +215,11 @@ def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | Non
                           f"{', '.join(sin_resolver)}{FIN_}")
         return out
 
+    out.ajenos = ajenos = pedidos_sin_destino(servicio, d, pedidos)
+    if ajenos:
+        # La web lee esta línea (interpretes.AJENOS): si cambia, cambia allí.
+        out.avisos.append(f"  {ROJO}OJO: la plantilla de '{servicio}' pide {', '.join(ajenos)}, y el mapa no le destina "
+                          f"eso. Mira quién lo puso antes de aplicar.{FIN_}")
     out.rc, out.texto, out.lineas = 0, render_plano, len(lineas_reales)
     return out
 

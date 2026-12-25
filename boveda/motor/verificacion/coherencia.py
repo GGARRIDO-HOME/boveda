@@ -30,6 +30,7 @@ Esto convierte esa deriva en un error ruidoso, en un solo comando.
 import re, sys, yaml
 
 from .. import datos as _datos
+from ..lineas import lineas
 from .. import registro
 
 VERDE, ROJO, AMAR, GRIS, FIN_ = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
@@ -128,7 +129,7 @@ def main() -> int:
     r = subprocess.run(["sops", "-d", str(d.servicios)],
                        capture_output=True, text=True, timeout=30)
     if r.returncode == 0:
-        presentes |= {l.split("=")[0].lower() for l in r.stdout.splitlines()
+        presentes |= {l.split("=")[0].lower() for l in lineas(r.stdout)
                       if "=" in l and not l.startswith("#")}
         sin_capturar, esperando_clave = [], []
         for sec in ("services", "infrastructure"):
@@ -180,6 +181,12 @@ def main() -> int:
             print(f"    {s}")
         print(f"  {GRIS}No es un fallo: adguard, edge-proxy y moodle no usan .env.")
         print(f"  Pero una plantilla que no usa nadie se dará por viva.{FIN_}")
+
+    # 5. Una clave escrita dos veces en el mapa: vale la segunda y la primera se pierde sin que nada lo diga.
+    for ruta, clave, antes, vale in registro.claves_repetidas(d.mapa.read_text()):
+        # Con AVISO delante: es lo que recoge la web (interpretes.coherencia).
+        print(f"  AVISO en el mapa, {ruta} tiene «{clave}» dos veces (líneas {antes} y {vale}): solo vale la segunda. "
+              "Júntalas.")
 
     print(f"\n{'─'*72}")
     print(f"  mapa: {sum(len(mapa.get(s) or {}) for s in ('services','infrastructure'))} secretos · "

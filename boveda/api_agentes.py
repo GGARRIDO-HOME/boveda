@@ -40,7 +40,9 @@ def _auditar(testigo, codigo: int) -> None:
     campos = {"metodo": request.method, "ruta": ruta, "codigo": codigo}
     if testigo:
         campos["testigo"] = testigo["id"]
-    _ext("auditoria").anotar("api-agente", quien, **campos)
+    # Sin testigo (401, o el 403 de la puerta de la web) o pasado el límite (429), agregado; el resto, línea a línea.
+    donde = "rechazos" if testigo is None or codigo == 429 else "auditoria"
+    _ext(donde).anotar("api-agente", quien, **campos)
 
 
 # ── Autenticación, alcance y límite ──────────────────────────────────────────

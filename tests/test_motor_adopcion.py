@@ -173,18 +173,16 @@ def test_validar_y_serializar_no_dejan_multilinea_en_services():
 
 def test_fusionar_sin_cifrado_real_no_da_por_bueno_el_fichero(juguete, monkeypatch):
     destino = juguete / "vault/sops/services.sops.env"
+    antes = destino.read_bytes() if destino.exists() else None
 
-    class SopsFalso:
-        TimeoutExpired = subprocess.TimeoutExpired
+    def sops_falso(orden, input=None, **kw):
+        if orden[:2] == ["sops", "encrypt"]:
+            return subprocess.CompletedProcess(orden, 0, input, b"")   # dice que sí, pero no cifra
+        return subprocess.CompletedProcess(orden, 0, "", "")
 
-        @staticmethod
-        def run(orden, **kw):
-            if orden[:2] == ["sops", "-e"]:
-                return subprocess.CompletedProcess(orden, 0, "", "")   # dice que sí, pero no cifra
-            return subprocess.CompletedProcess(orden, 0, "", "")
-
-    monkeypatch.setattr(A, "subprocess", SopsFalso)
+    monkeypatch.setattr(subprocess, "run", sops_falso)
     assert A.fusionar_y_cifrar(destino, {"NUEVO": VALOR}, "services") is False
+    assert (destino.read_bytes() if destino.exists() else None) == antes
 
 
 def test_escribir_con_fallos_pendientes_no_toca_sops(juguete, monkeypatch, capsys):

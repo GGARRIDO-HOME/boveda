@@ -151,7 +151,13 @@ def _pagina_entrar(fallo: str = "", codigo: int = 200, usuario: str = ""):
 
 @bp.post("/entrar")
 def entrar_post():
-    usuario = (request.form.get("usuario") or "").strip().lower()[:64]
+    # Un solo nombre para contar intentos, comprobar y anotar. Antes se contaba lo escrito y se comprobaba lo escrito sin
+    # sus espacios: rellenando el nombre, cada intento estrenaba cuenta y el límite no llegaba (auditoría 2026-12). Lo que
+    # no puede ser un nombre comparte un cubo: nunca entraría.
+    try:
+        usuario = AC.validar_usuario(request.form.get("usuario") or "")
+    except AC.ErrorAcceso:
+        usuario = ""
     espera = _limitar(usuario)
     if espera:                                      # sin auditar: un aluvión limitado no llena el log
         return _pagina_entrar(f"Demasiados intentos. Vuelve a probar en {espera // 60 + 1} min.", 429, usuario)

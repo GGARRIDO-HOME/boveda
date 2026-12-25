@@ -527,7 +527,7 @@ def test_rotar_una_clave_ssh_no_deja_a_nadie_fuera(monkeypatch, tmp_path, capsys
     monkeypatch.setattr(cerrojo, "escritor", lambda quien: __import__("contextlib").nullcontext())
     monkeypatch.setattr(diario, "abrir", lambda *a, **k: "op1")
     monkeypatch.setattr(diario, "paso", lambda *a, **k: None)
-    monkeypatch.setattr(BC.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(BC._orden, "correr", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
 
     def escribir(ct, formato, ruta, valor, clave=None, dentro=None, seccion=None, conector=None, secreto=None):
         orden.append((formato, str(ct), ruta, secreto, valor))

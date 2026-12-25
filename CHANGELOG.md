@@ -1,5 +1,52 @@
 # Cambios
 
+## 0.9.10
+Seguridad: sí
+
+Sale de una auditoría de todo el código. Ningún fallo lo alcanzaba alguien de fuera: hacía falta poder escribir en el
+repo de datos o ser root en una máquina, y que el dueño pulsara después. Cambia el receptor: tras actualizar, pega una vez
+más la orden de «Conectar un nodo» en cada nodo (y la de alta en cada destino), y registra allí tu passkey de firma. La
+versión mínima sube a v0.9.10.
+
+- **«Traer»**: lo que llega del remoto es un dato hasta que lo aceptas. Git ya no ejecuta ningún hook al traer ni al
+  comprobar; no se aceptan enlaces simbólicos ni submódulos; y al aceptar se enseña todo lo que cambia, con el contenido
+  de las plantillas y del mapa y qué secretos empieza a pedir cada una. Los caracteres que no se ven salen con su código, y
+  lo que no se pueda enseñar entero no se puede aceptar. Vale también en un repo que no creó la bóveda.
+- **Las herramientas del motor** se lanzan siempre aisladas: un módulo de Python dentro del repo de datos no se carga.
+- **«Importar»**: un `.env` que ya trae `${SECRET:…}` se rechaza, y no se guarda en claro lo que parece un secreto y no se
+  puede marcar, las líneas que no se entienden ni los comentarios. Si el fichero cambia entre la página y el botón, se
+  para. Un salto de línea raro (U+2028 y parecidos) no entra en el vault ni parte una línea al leerlo.
+- **Simular** cuenta las variables repetidas y las líneas sin «=». Si la plantilla pide un secreto que el mapa no destina a
+  ese programa, lo dice y hay que marcarlo para poder aplicar. Rotar, cambiar un valor y retirar se niegan mientras no
+  esté en el mapa. **Si escribiste plantillas a mano**, declara sus destinos antes de rotar.
+- **«Darle acceso directo»** a un CT pide la firma de tu passkey, siempre, y no se hace en uno que ya tiene receptor.
+- **Postfix en un nodo**: de `/etc/postfix` la bóveda solo toca `sasl_passwd`. Y en un nodo no escribe ejecutables.
+- **El nivel `root` equivale a root completo**, y ahora se dice: antes de firmar se ve entero el fichero que se va a
+  escribir.
+- **Entrar**: rellenar el nombre con espacios ya no estrena límite de intentos.
+- **Volver a pegar la orden de un nodo** ya no amplía lo que la bóveda alcanza en él: se quedan las máquinas y las carpetas
+  que tenga en sus límites. Antes reponía las de fábrica y pasaba una lista de máquinas a «todas». Para ampliar,
+  `--cts-nodo` y `--raices`.
+- **El ayudante** no deja a la web cambiar quién entra con la bóveda ya instalada.
+- **Avisos**: instalar o volver de versión avisa antes de hacerse; si la configuración de los avisos no se puede leer, se
+  dice en todas las páginas y no se reescribe vacía; una fecha imposible de una máquina no tumba la comprobación nocturna.
+- **API de agentes**: los rechazos sin token se anotan agregados y no llenan el disco.
+- **Un nombre que ya está en el vault sin entrada en el mapa** no se pisa al dar de alta o importar.
+- **Diagnóstico** dice qué clave del mapa está escrita dos veces.
+- **El vault no pasa nunca en claro por el disco**: se cifra en memoria y el fichero solo cambia cuando ya está cifrado.
+  «Publicar» se niega si algo de `vault/sops/` no lo está.
+- **Rotar una contraseña de base de datos**: si el cambio da error, la bóveda pregunta a la base cuál de las dos
+  contraseñas vale antes de deshacer nada; si no se puede saber, la nueva se queda en el vault y la operación, abierta. Un
+  paso que no acaba a tiempo deshace como cualquier otro fallo. Cada rotación de base queda en el diario.
+- **Cambiar un valor o rotar** comprueba antes de tocar nada que se va a poder desplegar.
+- **Verificar** sin haber podido comparar nada dice «SIN VERIFICAR», no «Todo coincide».
+- **Buscar copias** compara la ruta declarada, no solo la máquina, y no da el visto bueno si un nodo no pudo listar las
+  suyas. **Pueden salir copias que ya existían** y antes se daban por buenas: el sitio de donde salió un secreto ya no
+  cuenta como destino.
+- **La prueba funcional** de un secreto solo manda su valor por http o https, y se ve a qué dirección antes de rotar.
+- **Variables que solo tiene la máquina**: también se ven y se confirman las que llevan `export`, punto o guion. «Retirar»
+  quita cada variable solo en el `.env` de su programa.
+
 ## 0.9.9
 Seguridad: no
 

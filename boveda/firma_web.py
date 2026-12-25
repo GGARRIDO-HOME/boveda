@@ -24,7 +24,7 @@ from .conectores import orden_forzada as of
 bp = Blueprint("firma_web", __name__)
 
 VIDA_PENDIENTE = 300
-ACCIONES = {"clave_entrada:seguir", "clave_entrada:cancelar"} | {f"root:{o}" for o in of.OPERACIONES_DE_ROOT}
+ACCIONES = {"clave_entrada:seguir", "clave_entrada:cancelar", "acceso:dar"} | {f"root:{o}" for o in of.OPERACIONES_DE_ROOT}
 
 
 class Pendientes:
@@ -140,13 +140,22 @@ def _lote_bytes(p: dict) -> bytes:
     return base64.b64decode(p["lote"], validate=True)
 
 
+def _contenido_a_la_vista(p: dict | None) -> str:
+    """Lo que se va a escribir, entero, antes de firmarlo: un fichero de root puede dar cualquier permiso, y quien firma
+    tiene que verlo, no solo su huella (auditoría 2026-12)."""
+    pedido = (p or {}).get("pedido") or {}
+    if pedido.get("op") != "root_fichero_escribir":
+        return ""
+    return base64.b64decode(pedido.get("contenido") or "").decode("utf-8", "replace")
+
+
 @bp.get("/firmar")
 @A.requiere_desbloqueo
 def firmar():
     p = _pendientes().ver(g.sesion.sid)
     pks = PF.cargar(A.cfg().estado)
     lote = json.loads(_lote_bytes(p)) if p else None
-    return render_template("firmar.html", p=p, lote=lote, pks=pks, rp=rp(),
+    return render_template("firmar.html", p=p, lote=lote, pks=pks, rp=rp(), contenido=_contenido_a_la_vista(p),
                            migas=[("Configuración", url_for("vistas_web.configuracion"))])
 
 
@@ -193,6 +202,10 @@ def firmar_enviar():
     if modulo == "root":
         from . import root_web as RW
         resultados()[g.sesion.sid] = RW.enviar_firmado(p, firma, pk)
+        return jsonify({"ir": p["volver"]})
+    if modulo == "acceso":
+        from . import destinos_web as DW
+        resultados()[g.sesion.sid] = DW.acceso_firmado(p, firma, pk)
         return jsonify({"ir": p["volver"]})
     firmado = json.dumps({"lote": p["lote"], "firma": firma}).encode()
     with A.motor().escritor(f"web clave de entrada {paso} firmado ({A.por()})"):

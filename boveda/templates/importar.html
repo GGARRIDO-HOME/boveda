@@ -6,7 +6,7 @@
   que nadie lo vea) y en el fichero queda su referencia; lo demás es <strong>configuración</strong> y se queda tal cual
   en la plantilla, en claro. No se escribe nada en la máquina: al terminar verás lo que escribiría una entrega.</p>
 <form method="post" action="{{ url_for('importar_env_post', destino=m.clave) }}" data-confirmar="¿Importar {{ ruta }}?">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ruta" value="{{ ruta }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ruta" value="{{ ruta }}"><input type="hidden" name="vistas" value="{{ variables|map(attribute='nombre')|join(',') }}">
   <h2>1. El servicio</h2>
   <label for="servicio">Nombre del servicio{{ ayuda("importar.servicio") }}</label>
   <input id="servicio" type="text" name="servicio" value="{{ svc }}" required pattern="[a-z0-9][a-z0-9-]*" maxlength="64">

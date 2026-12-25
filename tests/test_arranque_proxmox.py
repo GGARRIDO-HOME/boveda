@@ -680,6 +680,31 @@ def test_instalar_nodo_recibe_el_contrato(ent):
     assert argv[argv.index("--raiz") + 1] == str(e.raiz_nodo)
 
 
+def test_volver_a_pegarlo_no_amplia_los_limites_del_nodo(ent):
+    """0.9.10: el instalador amplía los límites y nunca los estrecha. Poner el receptor al día reponía /srv y pasaba una
+    lista de dos CT a «todos»."""
+    e = ent()
+    limites = e.raiz_nodo / "etc/boveda/orden-forzada-limites.json"
+    limites.parent.mkdir(parents=True, exist_ok=True)
+    limites.write_text('{"version": 1, "cts": ["138", "150"], "raices": ["/opt", "/root/n8n-docker"]}')
+    for extra, espera, cts in (((), "/opt,/root/n8n-docker", "138,150"),
+                               (("--ct-existente", "140", "--raices", "/opt,/data", "--cts-nodo", "138"), "/opt,/data",
+                                "138")):
+        r = e.ejecutar(*extra)
+        assert r.returncode == 0, r.stderr
+        argv = [x for x in e.log() if x["cmd"] == "python3"
+                and any(a.endswith("instalar_nodo.py") for a in x["argv"])][-1]["argv"]
+        assert argv[argv.index("--raices") + 1] == espera and argv[argv.index("--ct") + 1] == cts
+    limites.write_text('{"version": 1, "cts": "todos", "raices": ["/opt"]}')
+    assert e.ejecutar("--ct-existente", "140").returncode == 0
+    argv = [x for x in e.log() if x["cmd"] == "python3"
+            and any(a.endswith("instalar_nodo.py") for a in x["argv"])][-1]["argv"]
+    assert argv[argv.index("--ct") + 1] == "todos" and argv[argv.index("--raices") + 1] == "/opt"
+    limites.write_text("{")
+    r = e.ejecutar("--ct-existente", "140")
+    assert r.returncode != 0 and "no se pudieron leer los límites" in r.stderr
+
+
 def test_firmante_nodos_se_pasa_al_instalador(ent, tmp_path):
     firma = tmp_path / "firma.pub"
     firma.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFIRMAPRUEBAXXXXXXXXXXXXXXXXXXX boveda-firma\n")

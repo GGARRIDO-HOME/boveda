@@ -139,8 +139,11 @@ class MotorDoble(Motor):
                   sorted((s, sorted(d.items())) for s, d in self.vault.items()), self.estado_motor().head)
         return hashlib.sha256(repr(estado).encode()).hexdigest()
 
-    def diff_motor(self, limite=200_000):
-        return "" if self.anclado else "diff --git a/ops/rotar.py b/ops/rotar.py\n-viejo\n+nuevo\n"
+    revision_entera = True
+
+    def revision(self):
+        return ("" if self.anclado else "diff --git a/ops/rotar.py b/ops/rotar.py\n-viejo\n+nuevo\n",
+                self.revision_entera)
 
     def ocupado(self):
         if self.ocupado_por:
@@ -287,11 +290,19 @@ class MotorDoble(Motor):
                                 "solo_tpl": [], "error": ""})
         return Resultado(0, "ensayo del doble"), bloques
 
-    def desplegar(self, ct, clave, quitar=None):
+    def previa(self, ct, clave):
+        self._exigir_anclado()
+        self._exigir_clave(clave)
+        self._anotar("previa", ct)
+        return self._fallo("previa") or Resultado(0, "")
+
+    def desplegar(self, ct, clave, quitar=None, ajenos=None):
         self._exigir_anclado()
         self._exigir_escritor()
         self._exigir_clave(clave)
         self._anotar("desplegar", ct)
+        if ajenos:
+            self._anotar("desplegar-ajenos", ct, *sorted(ajenos))
         if quitar:
             self._anotar("desplegar-quitando", ct, *sorted(quitar))
         return self._fallo("desplegar") or Resultado(0, "✓ Despliegue completo")
@@ -561,14 +572,14 @@ class MotorDoble(Motor):
         texto = self.env_guest.get(ruta)
         if texto is None:
             return Resultado(1, "no"), {"ok": False, "motivo": f"{ruta} no existe"}
-        if secretos is None:
-            return Resultado(0, "ok"), {"ok": True, "variables": _ad.variables_de_env(texto)}
         try:
+            if secretos is None:
+                return Resultado(0, "ok"), {"ok": True, "variables": _ad.variables_de_env(texto)}
             plantilla, valores = _ad.plantilla_importada(texto, secretos)
         except _ad.NoSeImporta as e:
             return Resultado(1, str(e)), {"ok": False, "motivo": str(e)}
         import hashlib as _h
-        return Resultado(0, "ok"), {"ok": True, "plantilla": plantilla,
+        return Resultado(0, "ok"), {"ok": True, "plantilla": plantilla, "raras": _ad.lineas_raras(texto),
                                     "huellas": {v: _h.sha256(f"{ct}|{ruta}|{v}".encode()).hexdigest()[:16]
                                                 for v in valores}}
 
@@ -617,14 +628,6 @@ class MotorDoble(Motor):
 
     # 0.7.4: «Darle acceso directo»; `clave_servidor_guest` la cambian las pruebas.
     clave_servidor_guest = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJvdmVkYS1kb2JsZS1jbGF2ZS1kZS1zZXJ2aWRvciEh"
-
-    def dar_acceso(self, nodo, guest, nombre):
-        self._exigir_anclado()
-        self._anotar("dar_acceso", nodo, guest, nombre)
-        f = self._fallo("dar_acceso")
-        if f:
-            return f
-        return Resultado(0, json.dumps({"receptor": "0.7.4", "clave_servidor": self.clave_servidor_guest}))
 
     # 0.7.3: la rotación de la clave de entrada, sin red: la fase avanza con cada acción; `sitios_clave` lo cambian las
     # pruebas (un sitio con estado «error» deja la fase donde está).
@@ -680,6 +683,9 @@ class MotorDoble(Motor):
                                   int(__import__("time").time()))
             return Resultado(0, json.dumps({"lote": _b64.b64encode(lote).decode(), "nodo": nodo, "objetivo": objetivo}))
         self.root_enviados.append(p)
+        if p["op"] == "dar_acceso" and self.respuesta_root is None:
+            return Resultado(0, json.dumps({"ok": True, "salida": json.dumps(
+                {"receptor": "0.9.10", "clave_servidor": self.clave_servidor_guest})}))
         if self.respuesta_root is not None:
             return Resultado(0 if self.respuesta_root.get("ok") else 1, json.dumps(self.respuesta_root))
         salida = "hecho\n"

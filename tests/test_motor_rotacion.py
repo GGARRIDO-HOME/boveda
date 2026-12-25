@@ -27,7 +27,7 @@ import textwrap
 import pytest
 
 from boveda.motor import cerrojo, diario, escritores
-from boveda.motor.rotacion import boveda_cli, menu, pendientes
+from boveda.motor.rotacion import _orden, boveda_cli, menu, pendientes
 from boveda.motor.rotacion import rotar as rot
 from boveda.motor.rotacion import rotar_clave_bd as bd
 from boveda.motor.vault import huellas_cli, poner, sacar
@@ -131,34 +131,34 @@ class Entorno:
     def run(self, orden, input=None, **_):
         self.argvs.append(list(orden))
         if orden[0] == "sops":
-            return self._sops(orden)
+            return self._sops(orden, input)
         if orden[0] == "git":
             return subprocess.CompletedProcess(orden, 0, "", "")
         if orden[0] == "ssh":
             self.ssh.append((orden[-2], orden[-1], input or ""))
             rc, salida = self.respuesta_ssh(input or "")
             return subprocess.CompletedProcess(orden, rc, salida, "" if rc == 0 else "ssh: no contesta")
-        if orden[1:3] == ["-m", "boveda.motor.escritores"]:
+        if orden[1:5] == ["-I", "-B", "-m", "boveda.motor.escritores"]:
             self.escritos.append((orden[orden.index("--ruta") + 1], input or ""))
             return subprocess.CompletedProcess(orden, 0, "", "")
-        if orden[1:3] == ["-m", "boveda.motor.desplegador"]:
+        if orden[1:5] == ["-I", "-B", "-m", "boveda.motor.desplegador"]:
             return subprocess.CompletedProcess(orden, 0, "", "")
-        if orden[1:3] == ["-m", "boveda.motor.vault.poner"]:
+        if orden[1:5] == ["-I", "-B", "-m", "boveda.motor.vault.poner"]:
             return self._poner(orden, input or "")
         raise AssertionError(f"orden no prevista: {orden}")
 
-    def _sops(self, orden):
+    def _sops(self, orden, entrada=None):
         if orden[1] == "-d":
             t = pathlib.Path(orden[2]).read_text()
             if not t.startswith(PREFIJO):
                 return subprocess.CompletedProcess(orden, 1, "", "no se puede descifrar")
             claro = base64.b64decode(t[len(PREFIJO):].strip()[:-1]).decode()
             return subprocess.CompletedProcess(orden, 0, claro, "")
+        # Solo por stdin (0.9.10): un cifrado «en el sitio» obligaría a dejar antes el vault en claro en el disco.
+        assert orden[1:3] == ["encrypt", "--filename-override"], f"orden de sops no prevista: {orden}"
         if self.fallar_cifrar:
-            return subprocess.CompletedProcess(orden, 1, "", "fallo simulado al cifrar")
-        f = pathlib.Path(orden[-1])
-        f.write_text(cifrar(f.read_text()))
-        return subprocess.CompletedProcess(orden, 0, "", "")
+            return subprocess.CompletedProcess(orden, 1, b"", b"fallo simulado al cifrar")
+        return subprocess.CompletedProcess(orden, 0, cifrar(entrada.decode()).encode(), b"")
 
     def _poner(self, orden, entrada):
         """El vault-poner real, en proceso, con la entrada por stdin como lo haría el pipe."""
@@ -207,6 +207,9 @@ def entorno(toy, monkeypatch):
     monkeypatch.setattr(of, "correr_con_tope", lambda argv, entrada, tope, tiempo=None, env=None: (255, b"", b"", False))
     from boveda.motor.rotacion import rotar_clave_bd as _bd
     _bd._CONECTOR.clear()
+    monkeypatch.setattr(_bd, "PAUSA", 0)
+    # 0.9.10: los hijos de una rotación van por `_orden.correr` (grupo propio y sin TimeoutExpired), no por `run`.
+    monkeypatch.setattr(_orden, "correr", lambda cmd, cwd, entrada=None, tiempo=400: e.run(cmd, input=entrada))
     return e
 
 
@@ -228,7 +231,7 @@ def test_lista_muestra_modos_y_ningun_valor(toy, entorno, capsys):
 
 def test_el_mysql_delega_con_el_modulo_del_paquete_y_su_rol_lleva_valor(toy):
     orden = rot.orden_mysql("moodle", True)
-    assert orden[1:4] == ["-m", "boveda.motor.rotacion.rotar_clave_bd", "--rol"] and orden[4] == "moodle"
+    assert orden[1:6] == ["-I", "-B", "-m", "boveda.motor.rotacion.rotar_clave_bd", "--rol"] and orden[6] == "moodle"
     assert orden[-1] == "--aplicar"
 
 
@@ -245,7 +248,7 @@ def test_verificar_vivo_llama_al_modulo_del_paquete(toy, monkeypatch):
     monkeypatch.setattr(rot, "correr", lambda cmd, entrada_txt=None, t=400: llamadas.append(cmd) or
                         subprocess.CompletedProcess(cmd, 0, "", ""))
     assert rot.verificar_vivo(201, "app_token") is True
-    assert llamadas[0][1:3] == ["-m", "boveda.motor.verificacion.vivo"]
+    assert llamadas[0][1:5] == ["-I", "-B", "-m", "boveda.motor.verificacion.vivo"]
     assert llamadas[0][-2:] == ["--secreto", "app_token"]
 
 
@@ -269,13 +272,13 @@ def test_revertir_deshace_tambien_los_destinos_con_formato(toy, entorno, monkeyp
     escritos, desplegados = [], []
 
     def correr(cmd, entrada_txt=None, t=400):
-        if cmd[1:3] == ["-m", "boveda.motor.escritores"]:
+        if cmd[1:5] == ["-I", "-B", "-m", "boveda.motor.escritores"]:
             ruta = cmd[cmd.index("--ruta") + 1]
             if ruta == "/etc/app/token2.pem":
                 return subprocess.CompletedProcess(cmd, 1, "", "fallo simulado")
             escritos.append((ruta, entrada_txt))
-        if cmd[1:3] == ["-m", "boveda.motor.desplegador"]:
-            desplegados.append(cmd[3])     # el CT redesplegado
+        if cmd[1:5] == ["-I", "-B", "-m", "boveda.motor.desplegador"] and "--aplicar" in cmd:
+            desplegados.append(cmd[5])     # el CT redesplegado
         return subprocess.CompletedProcess(cmd, 0, "", "")
     monkeypatch.setattr(rot, "correr", correr)
     assert rot.rotar("app_token", True) == 1

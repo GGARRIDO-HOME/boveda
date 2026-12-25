@@ -63,6 +63,30 @@ class ErrorRegistro(Exception):
     pass
 
 
+def claves_repetidas(texto: str) -> list:
+    """[(ruta, clave, línea primera, línea que vale)] de cada clave escrita dos veces en el mismo sitio del YAML. PyYAML
+    se queda con la última sin decirlo: un `destinos` repetido borra de la vista los destinos del primero (auditoría
+    2026-12)."""
+    import yaml
+    salida = []
+
+    def mirar(nodo, ruta):
+        if isinstance(nodo, yaml.MappingNode):
+            vistas: dict = {}
+            for k, v in nodo.value:
+                nombre = str(k.value)
+                if nombre in vistas:
+                    salida.append(("/".join(ruta), nombre, vistas[nombre], k.start_mark.line + 1))
+                vistas[nombre] = k.start_mark.line + 1
+                mirar(v, (*ruta, nombre))
+        elif isinstance(nodo, yaml.SequenceNode):
+            for x in nodo.value:
+                mirar(x, ruta)
+
+    mirar(yaml.compose(texto, Loader=yaml.SafeLoader), ())
+    return salida
+
+
 def _mapa(mapa: pathlib.Path | None) -> pathlib.Path:
     return mapa or _datos.datos().mapa
 

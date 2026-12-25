@@ -124,7 +124,7 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.9.3"
+VERSION_RECEPTOR = "0.9.10"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -264,10 +264,23 @@ def _entradas_nodo(lista=LISTA_NEGRA_NODO) -> tuple:
     return tuple(dict.fromkeys(salida))
 
 
+# Auditoría 2026-12: en el nodo, de /etc/postfix solo se toca el mapa de contraseñas (y sus copias). Con `main.cf` se
+# elige de dónde carga Postfix sus programas (`daemon_directory`), y al recargar los ejecuta root: quien controlase la
+# bóveda se hacía root en el nodo sin pasar por la firma. La lista es de lo que SÍ, no de lo que no: `main.cf` y
+# `master.cf` no son los únicos ficheros a los que Postfix obedece. La carpeta sigue valiendo como raíz.
+CARPETA_POSTFIX = "/etc/postfix"
+FICHERO_POSTFIX = re.compile(r"sasl_passwd(?:[._-][A-Za-z0-9._-]*)?")
+
+
+def _postfix_ajeno(ruta: str) -> bool:
+    return ruta.startswith(CARPETA_POSTFIX + "/") and not FICHERO_POSTFIX.fullmatch(ruta[len(CARPETA_POSTFIX) + 1:])
+
+
 def bloqueada(ruta: str, nodo: bool) -> bool:
     """¿La ruta cae en la lista negra? En el nodo se mira también la ruta RESUELTA (todos los enlaces)."""
     if nodo:
-        return any(_patron(x, p) for x in {ruta, os.path.realpath(ruta)} for p in _entradas_nodo())
+        rutas = {ruta, os.path.realpath(ruta)}
+        return any(_postfix_ajeno(x) for x in rutas) or any(_patron(x, p) for x in rutas for p in _entradas_nodo())
     return any(_patron(ruta, p) for p in LISTA_NEGRA_CT)
 
 
@@ -1414,9 +1427,10 @@ def passkeys_publicas(limites) -> list:
 
 
 def necesita_firma(op: str, args, limites) -> bool:
-    """Lo que solo se hace con la firma de una passkey: el catálogo de root (0.9.3) y, si la consola registró passkeys,
-    cambiar la clave con la que entra la bóveda."""
-    if op in OPERACIONES_DE_ROOT:
+    """Lo que solo se hace con la firma de una passkey: el catálogo de root (0.9.3), dar acceso directo a un CT (instala
+    allí una clave que se queda; 0.9.10) y, si la consola registró passkeys, cambiar la clave con la que entra la
+    bóveda."""
+    if op in OPERACIONES_DE_ROOT or op == "dar_acceso":
         return True
     return op == "entrada" and args[1] != "leer" and bool(limites.get("passkeys"))
 
@@ -2283,6 +2297,7 @@ def claves_de_entrada(accion: str, entrada, ruta_config: str, nodo: bool = False
 # 23 sin clave de servidor ed25519 · 4 la instalación falló («ERROR …», la primera línea de instalar_nodo).
 GUION_DAR_ACCESO = r'''
 set -u
+[ ! -e /etc/boveda/LIMITES ] || exit 24
 command -v python3 >/dev/null 2>&1 || exit 20
 { command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; } || exit 21
 command -v tar >/dev/null 2>&1 || exit 22
@@ -2296,9 +2311,11 @@ fi
 k=/etc/ssh/ssh_host_ed25519_key.pub
 [ -f "$k" ] || exit 23
 printf 'CLAVE '; head -c 1000 "$k" | head -n 1
-'''
+'''.replace("LIMITES", LIMITES_NOMBRE)
 FALTA_EN_EL_CT = {20: "el CT no tiene python3", 21: "el CT no tiene servidor SSH (sshd)", 22: "el CT no tiene tar",
-                  23: "el CT no tiene clave de servidor ed25519 (/etc/ssh/ssh_host_ed25519_key.pub)"}
+                  23: "el CT no tiene clave de servidor ed25519 (/etc/ssh/ssh_host_ed25519_key.pub)",
+                  24: "ese CT ya tiene el receptor de la bóveda: sus carpetas y su clave de entrada se cambian en su "
+                      "consola, con la línea de «Destinos»"}
 
 
 def _tar(ficheros: dict) -> bytes:
@@ -2557,6 +2574,16 @@ def comprobar_fichero_nodo(ruta: str, raices_nodo, duenos=None, maquina: bool = 
             raise Parada(RECHAZO, f"componente de la ruta que no es de root o es escribible por otros: {comp}")
 
 
+def _modo_que_queda(ruta: str, modo: str) -> int:
+    """El modo con el que quedará el fichero: con «-», el que ya tiene (o ninguno, si es nuevo)."""
+    if modo != "-":
+        return int(modo, 8)
+    try:
+        return os.lstat(ruta).st_mode
+    except OSError:
+        return 0
+
+
 def _raices_nodo(ruta_config: str):
     """Las raíces del nodo, de los límites que están al lado de la configuración (los ya validados)."""
     base = os.path.dirname(os.path.abspath(ruta_config))
@@ -2724,6 +2751,8 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO, firmada=None):
     if args[0] == "nodo" and op in ("leer", "escribir"):
         # En cada operación sobre el nodo, el disco de ahora: no lo que había al configurar (N4).
         comprobar_fichero_nodo(args[1], _raices_nodo(ruta_config))
+        if op == "escribir" and _modo_que_queda(args[1], args[2]) & 0o111:
+            raise Parada(RECHAZO, "en el nodo no se escribe un fichero ejecutable")
     if args[0] == OBJETIVO_LOCAL and op in ("leer", "escribir"):
         # 0.7.1: lo mismo en una máquina, con sus raíces y su lista negra.
         comprobar_fichero_nodo(args[1], limites["raices"], maquina=True)
@@ -3113,15 +3142,23 @@ def huellas_en_nodo(pedidas: set) -> bytes:
 
 def inventario(cfg, limites) -> bytes:
     """Los CT y VM de este nodo: id, tipo, nombre, estado, agente (VM), y si la bóveda puede llegar. Sin contenidos.
-    -> JSON {"guests": [...]}."""
+    -> JSON {"guests": [...], "fallos": [...]}.
+
+    `fallos` (0.9.10, auditoría 2026-12): lo que no se ha podido preguntar. Sin él, un `pct list` que fallaba o un
+    /etc/pve que no se podía leer daban un inventario con todo «desconocido», o vacío, igual que el de un nodo sin
+    máquinas; y la búsqueda de copias salía en verde sin haber mirado ninguna."""
     env = {"PATH": cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO), "LANG": "C", "LC_ALL": "C"}
     pve = limites.get("pve", PVE_DEFECTO)
-    estados = {}
+    # Una máquina sin Proxmox (un host que solo tiene ficheros propios) no tiene CT ni VM: ahí el vacío es la verdad.
+    proxmox = os.path.isdir(pve) or any(shutil.which(b, path=env["PATH"]) for b in ("pct", "qm"))
+    estados, fallos = {}, []
     for orden, col in ((["pct", "list"], 1), (["qm", "list"], 2)):
         try:
-            rc, salida, _e, _x = correr_con_tope(orden, None, TOPE_SALIDA_TEXTO, tiempo=30, env=env)
+            rc, salida, _e, excedida = correr_con_tope(orden, None, TOPE_SALIDA_TEXTO, tiempo=30, env=env)
         except OSError:
-            continue
+            rc, salida, excedida = 127, b"", False
+        if rc != 0 or excedida:
+            fallos.append(f"{' '.join(orden)}: " + ("no acabó" if rc < 0 else f"código {rc}"))
         for linea in salida.decode("utf-8", "replace").splitlines()[1:]:
             partes = linea.split()
             if len(partes) > col and partes[0].isdigit():
@@ -3131,6 +3168,7 @@ def inventario(cfg, limites) -> bytes:
         try:
             nombres = sorted(os.listdir(os.path.join(pve, sub)), key=lambda n: (len(n), n))
         except OSError:
+            fallos.append(f"no se pudo leer {pve}/{sub}")
             continue
         for n in nombres:
             gid = n[:-5] if n.endswith(".conf") else ""
@@ -3168,7 +3206,8 @@ def inventario(cfg, limites) -> bytes:
                             pass
             guests.append(g)
     return (json.dumps({"nodo": limites["nodo"], "receptor": VERSION_RECEPTOR, "guests": guests,
-                        "passkeys": passkeys_publicas(limites), "nivel": nivel_de(limites, "nodo", cfg)}, sort_keys=True) + "\n").encode()
+                        "fallos": fallos if proxmox else [], "passkeys": passkeys_publicas(limites),
+                        "nivel": nivel_de(limites, "nodo", cfg)}, sort_keys=True) + "\n").encode()
 
 
 MAX_CONTENEDORES_INVENTARIO = 500

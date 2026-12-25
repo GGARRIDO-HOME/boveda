@@ -47,7 +47,4 @@ MUTANTES = [
      '    for nombre_f, origen in (("orden_forzada.py", of.__file__), ("instalar_nodo.py", os.path.abspath(__file__))):',
      '    for nombre_f, origen in (("orden_forzada.py", of.__file__),):',
      f"{T}test_la_instalacion_del_nodo_deja_el_instalador"),
-    ("074: el motor no valida el nombre del destino", "boveda/motor/nodos.py",
-     '            or not op.of.VALIDOS["destino"](args[2]):', "            or False:",
-     f"{T}test_el_motor_valida_la_peticion"),
 ]

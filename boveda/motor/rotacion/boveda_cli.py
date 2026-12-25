@@ -36,7 +36,7 @@ copias como hechas (`marcar-bd`). Exige `--huella` con la huella del valor nuevo
 
 NO IMPRIME NI UN VALOR: nombres, rutas y huellas.
 """
-import getpass, os, pathlib, re, subprocess, sys, time
+import getpass, os, pathlib, re, sys, time
 
 from .. import cerrojo, claves, diario, escritores, huellas, parche_env, registro
 from ... import registros as _registros
@@ -45,6 +45,10 @@ from . import _orden
 from . import rotar as rot
 
 VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
+
+
+# Lo que se anota en `verificado` cuando nadie ha podido mirar: la rotación está aplicada y se cierra, pero no es «ok».
+SIN_VERIFICAR = "sin-verificar"
 
 
 class NoRotable(Exception):
@@ -113,9 +117,8 @@ def planificar(nombre: str, valor: str, mapa: dict = None, plantilla_de=None) ->
 
 
 def _reiniciar(ct, svc) -> bool:
-    r = subprocess.run([sys.executable, "-m", "boveda.motor.desplegador", str(ct), "--reiniciar",
-                        "--servicio", svc, "--aplicar", "--desatendido"],
-                       capture_output=True, text=True, timeout=900, env=_orden.entorno())
+    r = _orden.correr([*_orden.PYTHON, "-m", "boveda.motor.desplegador", str(ct), "--reiniciar",
+                       "--servicio", svc, "--aplicar", "--desatendido"], None, tiempo=900)
     for l in r.stdout.splitlines():
         if any(x in l for x in ("HEALTHY", "UNHEALTHY", "Reiniciado", "ERROR", "NO reinici")):
             print(f"      {GRIS}{l.strip()}{FIN}")
@@ -223,7 +226,7 @@ def _cerrar_si_listo(op: str, nombre: str) -> int:
     """Cierra la operación si la rotación está verificada y todas las copias en bases
     de datos están marcadas. Si faltan copias, 3; si la rotación no está verificada, 1
     (marcar una copia no basta para cerrar algo que no se ha aplicado)."""
-    if diario.abiertas().get(op, {}).get("hechos", {}).get("verificado") != "ok":
+    if diario.abiertas().get(op, {}).get("hechos", {}).get("verificado") not in ("ok", SIN_VERIFICAR):
         print(f"  {AMAR}La rotación de {op} no está verificada: `reanudar` la completa.{FIN}")
         return 1
     pendientes = [k for k, v in diario.abiertas().get(op, {}).get("hechos", {}).items()
@@ -294,6 +297,12 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
     suya, nunca antes, para no perder el rastro si esta falla al empezar)."""
     try:
         plan = planificar(nombre, "x")      # primero, ¿se puede? sin descifrar nada
+        pf = (rot.entrada(nombre)[1] or {}).get("prueba_funcional")
+        if isinstance(pf, dict) and pf.get("tipo") == "http":
+            try:
+                rot.orden_curl(pf, "x")
+            except ValueError as ex:
+                raise NoRotable(f"{nombre}: {ex}") from None
         nuevo = generar_como(rot, nombre)
         plan = planificar(nombre, nuevo)
     except NoRotable as ex:
@@ -315,6 +324,8 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
     print(f"  Reinicios: {', '.join(f'{s}@CT{c}' for c, s in reinicios) or 'ninguno'}")
     for k in bd:
         print(f"  {AMAR}Copia en base de datos: {k} → paso manual (bloquea el cierre hasta marcarlo){FIN}")
+    if isinstance(pf, dict) and pf.get("tipo") == "http":
+        print(f"  Prueba funcional: se manda el valor de ahora y el nuevo a {pf['url']}")
     if not aplicar:
         print(f"\n  {GRIS}Ensayo. Añade --aplicar para rotar de verdad.{FIN}\n")
         return 0
@@ -327,7 +338,10 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
             print(f"\n  0/5 completando {sustituye}: sin comprobación previa de deriva")
         else:
             print(f"\n  0/5 el proceso vivo usa hoy lo del vault, y el valor de hoy sirve...")
-            if not rot.verificar_vivo(secreto=nombre):
+            vivo = rot.verificar_vivo(secreto=nombre)
+            if vivo is None:
+                print(f"      {AMAR}SIN VERIFICAR: ningún lector sabe mirar sus destinos.{FIN}")
+            elif not vivo:
                 print(f"  {ROJO}Deriva previa: no se rota encima de ella (arréglala primero).{FIN}")
                 return 1
             # Si la prueba no pasa con el valor de hoy, la prueba está mal, no el
@@ -344,8 +358,11 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
             diario.cerrar(sustituye, f"sustituida-por-{op}")
         print(f"  1/5 escribiendo en el vault (una clave, por stdin)...")
         clave = nombre.upper()
-        r = subprocess.run([sys.executable, "-m", "boveda.motor.vault.poner", clave],
-                           input=nuevo, capture_output=True, text=True, timeout=120)
+        r = _orden.correr([*_orden.PYTHON, "-m", "boveda.motor.vault.poner", clave], None, nuevo, tiempo=120)
+        if r.returncode == _orden.AGOTADO:
+            print(f"  {ROJO}Guardar en el vault no acabó a tiempo: puede tener ya el valor nuevo. "
+                  f"Operación ABIERTA (reanudar).{FIN}")
+            return 1
         if r.returncode != 0:
             print(f"  {ROJO}No se pudo escribir en el vault: {(r.stdout + r.stderr).strip()[:200]}{FIN}")
             diario.cerrar(op, "fallo-vault")
@@ -403,14 +420,18 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
                 return 1
             diario.paso(op, f"{d['ct']}:{d.get('fichero', '')}", "aplicado", huellas.h(nuevo))
         print(f"  4/5 comprobando contra el proceso vivo...")
-        if not rot.verificar_vivo(secreto=nombre):
+        vivo = rot.verificar_vivo(secreto=nombre)
+        if vivo is False:
             print(f"  {ROJO}El proceso no usa el valor nuevo. Operación ABIERTA (reanudar).{FIN}")
             return 1
         if not funciona_tras_arrancar(rot, ent, nuevo):
             print(f"  {ROJO}El proceso cogió el valor, pero NO SIRVE. Operación ABIERTA.{FIN}")
             return 1
-        diario.paso(op, "verificado", "ok")
+        diario.paso(op, "verificado", "ok" if vivo else SIN_VERIFICAR)
         print(f"  5/5 {VERDE}Rotado{FIN} {nombre}: huella nueva {huellas.h(nuevo)}")
+        if not vivo:
+            print(f"  {AMAR}SIN VERIFICAR: ningún lector sabe mirar sus destinos. Comprueba a mano que el servicio "
+                  f"funciona.{FIN}")
         print(f"  {GRIS}Commitea: git add vault/sops/services.sops.env ops/vault-mapa.yaml && git commit{FIN}\n")
         return _cerrar_si_listo(op, nombre)
 
@@ -440,11 +461,16 @@ def reanudar(por: str) -> int:
         return 0
     rc = 0
     for op, o in abiertas.items():
+        if o["tipo"] == "rotar-bd":
+            print(f"  {AMAR}{op} ({o['secreto']}): una contraseña de base de datos no se reanuda sola. Comprueba cuál "
+                  f"de las dos entra en la base, deja esa en el vault y en los destinos, y márcala como resuelta.{FIN}")
+            rc = 1
+            continue
         if o["tipo"] != "rotar":
             print(f"  {AMAR}{op}: tipo «{o['tipo']}» sin reanudación automática{FIN}")
             rc = 1
             continue
-        if o["hechos"].get("verificado") == "ok":
+        if o["hechos"].get("verificado") in ("ok", SIN_VERIFICAR):
             print(f"  {op} ({o['secreto']}) ya está aplicada: solo faltan sus pasos en bases de datos.")
             rc |= _cerrar_si_listo(op, o["secreto"])
             continue

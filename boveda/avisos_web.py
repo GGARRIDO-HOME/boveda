@@ -195,7 +195,11 @@ def comprobacion_nocturna() -> list:
             if cuando is None:
                 hallazgos.append(f"{ct}: ya no está {ruta}, que entrega la bóveda. Simula {ct} para ver qué.")
             elif base and cuando > base + MARGEN:
-                fecha = _dt.datetime.fromtimestamp(cuando).astimezone().strftime("%d-%m %H:%M")
+                try:
+                    fecha = _dt.datetime.fromtimestamp(cuando).astimezone().strftime("%d-%m %H:%M")
+                except (OverflowError, OSError, ValueError):
+                    # La fecha la da la máquina: una imposible tumbaba la comprobación de TODAS (auditoría 2026-12).
+                    fecha = "con una fecha imposible: mira esa máquina"
                 hallazgos.append(f"{ct}: {ruta} cambió fuera de la bóveda ({fecha}). Simula {ct} para ver qué.")
     for op, o in sorted(A.ext("diario").abiertas().items()):
         if o.get("tipo") != A.TIPO_ENTREGA and ahora.timestamp() - _epoch(o.get("abierta")) > A_MEDIAS_VIEJA:

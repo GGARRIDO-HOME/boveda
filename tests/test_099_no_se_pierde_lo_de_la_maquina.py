@@ -26,7 +26,7 @@ def _pendiente(html):
 def test_no_despliega_si_se_perderian_variables_de_la_maquina(datos, monkeypatch, capsys):  # noqa: F811
     d = sin_fallos_al_arrancar(Destino())
     d.ficheros["/opt/app/.env"] = CON_PROXY
-    assert correr(datos, ["201", "--aplicar", "--desatendido"], d, monkeypatch) == 1
+    assert correr(datos, ["201", "--aplicar", "--desatendido"], d, monkeypatch) == D.SE_PERDERIAN
     salida = capsys.readouterr()
     assert "NO SE DESPLIEGA" in salida.err and "PROXY_SITES, PROXY_URL" in salida.err
     assert d.ficheros["/opt/app/.env"] == CON_PROXY, "no se ha tocado nada"
@@ -44,7 +44,7 @@ def test_con_quitar_confirmado_si_despliega(datos, monkeypatch):  # noqa: F811
 def test_quitar_solo_una_no_basta_si_hay_otra(datos, monkeypatch, capsys):  # noqa: F811
     d = sin_fallos_al_arrancar(Destino())
     d.ficheros["/opt/app/.env"] = CON_PROXY
-    assert correr(datos, ["201", "--aplicar", "--desatendido", "--quitar", "PROXY_URL"], d, monkeypatch) == 1
+    assert correr(datos, ["201", "--aplicar", "--desatendido", "--quitar", "PROXY_URL"], d, monkeypatch) == D.SE_PERDERIAN
     err = capsys.readouterr().err
     assert "PROXY_SITES" in err and "PROXY_URL" not in err.split("perderían:")[1]
 
@@ -52,7 +52,7 @@ def test_quitar_solo_una_no_basta_si_hay_otra(datos, monkeypatch, capsys):  # no
 def test_el_secundario_tambien_cuenta(datos, monkeypatch, capsys):  # noqa: F811
     d = sin_fallos_al_arrancar(Destino())
     d.ficheros["/opt/app/worker.env"] = b"TOKEN=viejo\nSOLO_WORKER=1\n"
-    assert correr(datos, ["201", "--aplicar", "--desatendido"], d, monkeypatch) == 1
+    assert correr(datos, ["201", "--aplicar", "--desatendido"], d, monkeypatch) == D.SE_PERDERIAN
     assert "/opt/app/worker.env: SOLO_WORKER" in capsys.readouterr().err
 
 
@@ -158,4 +158,4 @@ def test_retirar_confirma_que_se_quitan_las_suyas(abierto, doble):
     if frase:
         datos_post["confirmacion"] = texto
     abierto.post("/secretos/tienda_db/retirar/aplicar", datos_post)
-    assert ("desplegar-quitando", 201, "DB_PASSWORD") in doble.llamadas, doble.llamadas
+    assert ("desplegar-quitando", 201, "tienda:DB_PASSWORD") in doble.llamadas, doble.llamadas

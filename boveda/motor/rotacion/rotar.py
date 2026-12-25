@@ -32,10 +32,14 @@ pasos y se para.
     python3 ops/rotar.py --secreto api_jwt_secret --aplicar
     python3 ops/rotar.py --lista                                  # qué se puede rotar
 """
-import argparse, hashlib, pathlib, secrets, string, subprocess, sys, yaml
+import argparse, hashlib, pathlib, re, secrets, string, subprocess, sys, yaml
+from urllib.parse import urlsplit
 
 from .. import datos as _datos
-from .. import entorno
+from ..lineas import lineas
+from .. import enlaces, entorno
+from ..contrato import SE_PERDERIAN, SIN_COMPARAR
+from ..vault import cifrar as _cifrar
 from . import _orden
 
 VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
@@ -74,7 +78,7 @@ def leer_vault():
     if r.returncode != 0:
         sys.exit(f"No se pudo descifrar el vault: {r.stderr.strip()[:200]}")
     return {l.split("=", 1)[0].strip(): l.split("=", 1)[1].rstrip("\n")
-            for l in r.stdout.splitlines() if "=" in l and not l.startswith("#")}
+            for l in lineas(r.stdout) if "=" in l and not l.startswith("#")}
 
 
 def leer_infra():
@@ -118,26 +122,10 @@ def valor_del_vault(nombre):
 
 
 def escribir_vault(claves):
-    # Los bytes CIFRADOS de antes de tocar nada. Si `sops -e` falla, el fichero
-    # se queda en claro en disco: hasta el 2026-11-14 solo se imprimía un
-    # `git checkout` y el vault seguía descifrado hasta que alguien leyera el
-    # aviso. Ahora se devuelve tal cual estaba, sin depender de git ni de la
-    # clave (lo que ya hacía vault-poner). Lo encontró el traslado del paso 3c.
-    original = _sops().read_bytes()
-    tmp = _sops().with_suffix(".rotando")
-    tmp.write_text("# Cifrado con SOPS. Ver .sops.yaml para los destinatarios.\n"
-                   + "".join(f"{k}={v}\n" for k, v in sorted(claves.items())))
-    tmp.chmod(0o600); tmp.replace(_sops())
-    r = subprocess.run(["sops", "-e", "-i", str(_sops())], cwd=_d().raiz,
-                       capture_output=True, text=True, timeout=60)
-    if r.returncode != 0 or "ENC[" not in _sops().read_text(errors="replace"):
-        _sops().write_bytes(original)
-        if _sops().read_bytes() != original:
-            print(f"  {ROJO}El vault NO quedó cifrado y NO SE PUDO RESTAURAR. "
-                  f"Hazlo a mano YA: git checkout -- {_sops()}{FIN}")
-        else:
-            print(f"  {ROJO}El vault NO quedó cifrado.{FIN} Se ha devuelto tal y como estaba: "
-                  f"no se ha quedado en claro.")
+    motivo = _cifrar.guardar(_sops(), "# Cifrado con SOPS. Ver .sops.yaml para los destinatarios.\n"
+                             + "".join(f"{k}={v}\n" for k, v in sorted(claves.items())), _d().raiz)
+    if motivo:
+        print(f"  {ROJO}No se pudo guardar en el vault: {motivo}.{FIN} El fichero sigue como estaba, cifrado.")
         return False
     return True
 
@@ -167,8 +155,7 @@ def generar(longitud=32):
 
 
 def correr(cmd, entrada_txt=None, t=400):
-    return subprocess.run(cmd, cwd=_d().raiz, env=_orden.entorno(), input=entrada_txt,
-                          capture_output=True, text=True, timeout=t)
+    return _orden.correr(cmd, _d().raiz, entrada_txt, t)
 
 
 def orden_mysql(rol, aplicar):
@@ -177,7 +164,7 @@ def orden_mysql(rol, aplicar):
     Hasta el 2026-11-14 la lista se cortaba con `[:3]` y llegaba `--rol` sin
     valor: argparse rechazaba la orden y rotar `moodle_db` fallaba siempre, en
     ensayo y aplicando, sin decir por qué. Lo encontró el arnés de paridad."""
-    return ([sys.executable, "-m", "boveda.motor.rotacion.rotar_clave_bd", "--rol", rol]
+    return ([*_orden.PYTHON, "-m", "boveda.motor.rotacion.rotar_clave_bd", "--rol", rol]
             + (["--aplicar"] if aplicar else []))
 
 
@@ -191,6 +178,32 @@ def _cadena_curl(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def destino_prueba(url) -> str:
+    """«https://máquina:puerto» de una prueba funcional. ValueError si no se puede mandar ahí un secreto.
+
+    POR QUÉ (auditoría 2026-12, S4b-06): la URL sale del mapa, que puede llegar por git, y `{}` es el valor en claro.
+    Solo http y https; y la máquina se tiene que poder leer de un vistazo: ni la decide el valor, ni hay un `usuario@`
+    que haga pasar una por otra."""
+    url = str(url or "")
+    try:
+        u = urlsplit(url)
+        maquina = u.hostname
+    except ValueError:
+        maquina = None
+    if not maquina or u.scheme.lower() not in ("http", "https"):
+        raise ValueError("la URL de la prueba tiene que empezar por http:// o https:// y decir una máquina")
+    if "{" in u.netloc or "@" in u.netloc or "\\" in url or re.search(r"[\x00-\x20\x7f]", url):
+        raise ValueError("la URL de la prueba no puede llevar el valor, un «@» ni caracteres raros en la máquina")
+    return f"{u.scheme.lower()}://{u.netloc}"
+
+
+def _cabecera(texto: str) -> str:
+    """Una cabecera para curl. Con «@» delante, curl no la manda: manda las líneas del fichero que se llame así."""
+    if texto.lstrip().startswith("@"):
+        raise ValueError("una cabecera que empieza por «@» haría que curl enviase un fichero de esta máquina")
+    return f"header = {_cadena_curl(texto)}"
+
+
 def orden_curl(pf, valor) -> tuple[list[str], str]:
     """argv y configuracion de curl para la prueba `pf` con `valor`.
 
@@ -200,17 +213,19 @@ def orden_curl(pf, valor) -> tuple[list[str], str]:
     usando curl, y no urllib, para no cambiar nada mas: las redirecciones no
     se siguen (hay pruebas que esperan un 303), mismo TLS, mismo agente.
     """
-    lineas = []
+    destino_prueba(pf.get("url"))
+    # `globoff`: sin él, curl abre en varias URL las llaves y corchetes de la dirección, o los del propio valor.
+    lineas = ['proto = "=http,https"', "globoff"]
     # El {} tambien se sustituye en la URL, no solo en la cabecera: TMDB lleva
     # la clave en la query, no en un Authorization. Antes la URL se usaba tal
     # cual y esas pruebas habrian consultado literalmente "{}", devolviendo un
     # 400 que parecia un secreto invalido.
     lineas.append(f"url = {_cadena_curl(pf['url'].replace('{}', valor))}")
     if pf.get("cabecera"):
-        lineas.append(f"header = {_cadena_curl(pf['cabecera'].replace('{}', valor))}")
+        lineas.append(_cabecera(pf["cabecera"].replace("{}", valor)))
     # Cabeceras sin secreto (Content-Type de una prueba que hace POST).
     for c in pf.get("cabeceras_extra") or []:
-        lineas.append(f"header = {_cadena_curl(c)}")
+        lineas.append(_cabecera(c))
     # `usuario` para las que autentican con basic auth. No se puede hacer con
     # `cabecera` porque haria falta base64(usuario:valor), y meter el secreto en
     # una cabecera montada a mano invita a construirla mal. curl lo hace bien
@@ -257,21 +272,44 @@ def prueba_funcional(ent, valor, etiqueta="") -> bool | None:
     except ValueError as e:
         print(f"      {ROJO}✗{FIN} prueba funcional {etiqueta}: {e}")
         return False
-    r = subprocess.run(argv, input=config, capture_output=True, text=True, timeout=40)
+    r = correr(argv, config, t=40)
     codigo = (r.stdout or "").strip()
     esperado = str(pf.get("espera", 200))
     ok = codigo == esperado
     marca = f"{VERDE}✓{FIN}" if ok else f"{ROJO}✗{FIN}"
-    print(f"      {marca} prueba funcional {etiqueta}: HTTP {codigo} (se esperaba {esperado})")
+    print(f"      {marca} prueba funcional {etiqueta}: HTTP {codigo} (se esperaba {esperado}) en "
+          f"{destino_prueba(pf['url'])}")
     return ok
 
 
-def verificar_vivo(ct=None, secreto=None) -> bool:
-    cmd = [sys.executable, "-m", "boveda.motor.verificacion.vivo"]
+def verificar_vivo(ct=None, secreto=None):
+    """-> True si lo vivo usa lo del vault, False si no (o no se pudo mirar), y None si no hay nada que comparar: ningún
+    destino suyo tiene lector. None no es un sí: quien rota sigue, pero dice «sin verificar»."""
+    cmd = [*_orden.PYTHON, "-m", "boveda.motor.verificacion.vivo"]
     if ct: cmd += ["--ct", str(ct)]
     if secreto: cmd += ["--secreto", secreto]
     r = correr(cmd, t=600)
-    return r.returncode == 0
+    return None if r.returncode == SIN_COMPARAR else r.returncode == 0
+
+
+def mirar_vivo(cts, nombre) -> tuple:
+    """-> (el primer CT que NO usa lo del vault, o «»; los CT donde no se ha podido comparar nada)."""
+    sin = []
+    for c in cts:
+        v = verificar_vivo(c, nombre)
+        if v is None:
+            sin.append(c)
+        elif not v:
+            return c, sin
+    return "", sin
+
+
+def decir_vivo(cts_sin: list, bien: str) -> None:
+    if cts_sin:
+        print(f"      {AMAR}SIN VERIFICAR en {', '.join('CT' + c for c in cts_sin)}: ningún lector sabe mirar ese "
+              f"destino. Comprueba a mano que el servicio funciona.{FIN}")
+    else:
+        print(f"      {VERDE}✓{FIN} {bien}")
 
 
 def tutorial_externa(nombre, ent, valor_actual=None):
@@ -350,7 +388,7 @@ def _orden_destino(x):
 def _cmd_escritor(d):
     """La orden del escritor para un destino. La usan el propagado y la vuelta atrás:
     si no son la misma, la vuelta atrás escribiría en otro sitio que la ida."""
-    cmd = [sys.executable, "-m", "boveda.motor.escritores",
+    cmd = [*_orden.PYTHON, "-m", "boveda.motor.escritores",
            "--ct", str(d.get("ct")), "--ruta", d.get("fichero", ""),
            "--formato", d.get("formato") or ("pem" if d.get("multilinea") else "fichero")]
     if d.get("var") and d.get("formato") in ("yaml", "php", "yaml_lista"):
@@ -381,11 +419,11 @@ def _rotar_derivada(nombre, ent, aplicar) -> int:
     viejo = vault[clave]
     print(f"  actual: {h(viejo)}  (línea usuario:hash)")
     print(f"\n  0/6 comprobando que el proceso vivo ya usa lo del vault...")
-    for c in cts:
-        if not verificar_vivo(c, nombre):
-            print(f"      {ROJO}El CT{c} NO usa lo que dice el vault. Arréglalo antes de rotar.{FIN}\n")
-            return 1
-    print(f"      {VERDE}✓{FIN} punto de partida limpio")
+    mal, sin = mirar_vivo(cts, nombre)
+    if mal:
+        print(f"      {ROJO}El CT{mal} NO usa lo que dice el vault. Arréglalo antes de rotar.{FIN}\n")
+        return 1
+    decir_vivo(sin, "punto de partida limpio")
     print(f"  Herramienta {herramienta} · usuario {usuario} · destinos: {len(destinos)}")
     if not aplicar:
         print(f"\n  {GRIS}Ensayo. Se generaría una contraseña nueva (no se muestra), se entregaría")
@@ -416,7 +454,7 @@ def _aplicar_derivada(nombre, ent, vault, viejo, linea, claro, destinos, cts) ->
     def revertir(motivo):
         print(f"\n  {ROJO}{motivo}. Revirtiendo al hash anterior...{FIN}")
         pendientes = []
-        _sops().write_bytes(original)
+        enlaces.escribir(_sops(), original, 0o600)
         for d in escritos:
             rr = correr(_cmd_escritor(d), entrada_txt=viejo)
             if rr.returncode != 0:
@@ -437,10 +475,10 @@ def _aplicar_derivada(nombre, ent, vault, viejo, linea, claro, destinos, cts) ->
         if r.returncode != 0:
             return revertir("Falló al escribir un destino")
     print(f"  4/6 comprobando contra el proceso vivo...")
-    for c in cts:
-        if not verificar_vivo(c, nombre):
-            return revertir(f"El CT{c} no cogió el hash nuevo")
-    print(f"      {VERDE}✓{FIN} el proceso usa el hash nuevo")
+    mal, sin = mirar_vivo(cts, nombre)
+    if mal:
+        return revertir(f"El CT{mal} no cogió el hash nuevo")
+    decir_vivo(sin, "el proceso usa el hash nuevo")
     print(f"  5/6 la contraseña nueva tiene que abrir la prueba funcional...")
     if prueba_funcional(ent, claro, "con la contraseña NUEVA") is False:
         return revertir("El proceso cogió el hash nuevo, pero la contraseña NO abre la prueba")
@@ -483,9 +521,10 @@ def rotar(nombre, aplicar):
     if modo == "mysql":
         rol = ent.get("rol") or nombre.replace("_db", "")
         print(f"\n  Delegando en rotar-clave-bd.py (MySQL, rol {rol})...")
-        r = correr(orden_mysql(rol, aplicar), t=900)
+        r = correr(orden_mysql(rol, aplicar), t=_orden.TIEMPO_ROTACION)
         for l in r.stdout.splitlines():
-            if any(x in l for x in ("Rotado", "SET PASSWORD", "ALTER", "conecta", "OK /", "Ensayo")):
+            # Con un fallo se enseña todo: lo que quedó cambiado y lo que no se sabe está en las líneas de detalle.
+            if r.returncode or any(x in l for x in ("Rotado", "SET PASSWORD", "ALTER", "conecta", "OK /", "Ensayo")):
                 print(f"      {GRIS}{l.strip()}{FIN}")
         if r.returncode != 0:
             print(f"  {ROJO}rotar-clave-bd.py salió con código {r.returncode}.{FIN}\n")
@@ -533,12 +572,12 @@ def rotar(nombre, aplicar):
 
     # 0. No rotar encima de una deriva
     print(f"\n  0/6 comprobando que el proceso vivo ya usa lo del vault...")
-    for c in cts:
-        if not verificar_vivo(c, nombre):
-            print(f"      {ROJO}El CT{c} NO usa lo que dice el vault. Arréglalo antes de rotar:")
-            print(f"      ./ops/desplegar-secretos.sh {c} --aplicar{FIN}\n")
-            return 1
-    print(f"      {VERDE}✓{FIN} punto de partida limpio")
+    mal, sin = mirar_vivo(cts, nombre)
+    if mal:
+        print(f"      {ROJO}El CT{mal} NO usa lo que dice el vault. Arréglalo antes de rotar:")
+        print(f"      ./ops/desplegar-secretos.sh {mal} --aplicar{FIN}\n")
+        return 1
+    decir_vivo(sin, "punto de partida limpio")
     previa = prueba_funcional(ent, viejo, "con el valor ACTUAL")
     if previa is False:
         print(f"      {ROJO}La prueba no pasa ni con el valor de ahora: está mal escrita")
@@ -569,10 +608,10 @@ def rotar(nombre, aplicar):
         # actual, no conectaba, y abortaba. Paso el 2026-08-23 con pg_litellm.
         rol = ent.get("rol") or nombre.replace("pg_", "")
         print(f"\n  Delegando en rotar-clave-bd.py (rol {rol})...")
-        r = correr([sys.executable, "-m", "boveda.motor.rotacion.rotar_clave_bd",
-                    "--rol", rol, "--aplicar"], t=900)
+        r = correr([*_orden.PYTHON, "-m", "boveda.motor.rotacion.rotar_clave_bd",
+                    "--rol", rol, "--aplicar"], t=_orden.TIEMPO_ROTACION)
         for l in r.stdout.splitlines():
-            if any(x in l for x in ("Rotado", "ALTER", "desplegado", "HEALTHY", "conecta", "Falló")):
+            if r.returncode or any(x in l for x in ("Rotado", "ALTER", "desplegado", "HEALTHY", "conecta", "Falló")):
                 print(f"      {GRIS}{l.strip()}{FIN}")
         if r.returncode != 0:
             print(f"  {ROJO}Falló. Revisa la salida de arriba.{FIN}\n")
@@ -583,7 +622,7 @@ def rotar(nombre, aplicar):
             print(f"  Propagando {len(extra)} destino(s) que no son .env...")
             v2 = leer_vault()[clave]
             for d in extra:
-                cmd = [sys.executable, "-m", "boveda.motor.escritores",
+                cmd = [*_orden.PYTHON, "-m", "boveda.motor.escritores",
                        "--ct", str(d["ct"]), "--ruta", d.get("fichero", ""),
                        "--formato", d["formato"], "--clave", d["var"]]
                 if d.get("dentro"):
@@ -596,6 +635,14 @@ def rotar(nombre, aplicar):
         print(f"\n  {VERDE}Rotado.{FIN} {nombre}\n")
         return 0
 
+    for c in cts:
+        # Lo que haría que el desplegador se negara se mira ANTES de tocar nada (R2-02), en todos los CT.
+        r = correr(_orden.desplegador(c, "--previa"))
+        if r.returncode != 0:
+            print(f"  {ROJO}No se rota: no se podría desplegar el .env del CT{c}. No se ha tocado nada.{FIN}")
+            print(f"  {AMAR}{_orden.motivo(r)}{FIN}\n")
+            return 1
+
     print(f"\n  1/6 escribiendo en el vault...")
     original = _sops().read_bytes()      # para deshacer exacto (ver `revertir`)
     vault[clave] = nuevo
@@ -606,6 +653,7 @@ def rotar(nombre, aplicar):
     # Destinos que se han tocado o se han intentado tocar con el valor NUEVO.
     # Se incluye el que falla: su escritura pudo dejar algo a medias.
     escritos = []
+    desplegados = set()     # los CT cuyo .env ha podido cambiar
 
     def revertir(motivo):
         """Devuelve todo al valor ANTERIOR y dice lo que no ha podido devolver.
@@ -618,16 +666,18 @@ def rotar(nombre, aplicar):
         """
         print(f"\n  {ROJO}{motivo}. Revirtiendo...{FIN}")
         pendientes = []
-        _sops().write_bytes(original)
+        enlaces.escribir(_sops(), original, 0o600)
         print(f"      {VERDE}✓{FIN} vault restaurado")
         for d in escritos:
             rr = correr(_cmd_escritor(d), entrada_txt=viejo)
             if rr.returncode != 0:
                 pendientes.append(f"CT{d.get('ct')} {d.get('fichero', '')}: sigue con el valor NUEVO")
         for c in cts:
-            rr = correr([sys.executable, "-m", "boveda.motor.desplegador", c, "--aplicar", "--desatendido"], t=500)
+            rr = correr(_orden.desplegador(c, "--aplicar", "--desatendido"), t=500)
             if rr.returncode != 0:
-                pendientes.append(f"CT{c}: el .env sigue con el valor NUEVO; ./ops/desplegar-secretos.sh {c} --aplicar")
+                queda = "su .env puede tener el valor NUEVO" if c in desplegados else "su .env no se ha tocado"
+                pendientes.append(f"CT{c}: no se pudo volver a desplegar; {queda} ({_orden.motivo(rr)}). "
+                                  f"./ops/desplegar-secretos.sh {c} --aplicar")
         if pendientes:
             print(f"  {ROJO}NO DESHECHO, revisa a mano:{FIN}")
             for x in pendientes:
@@ -651,20 +701,23 @@ def rotar(nombre, aplicar):
 
     print(f"  4/6 desplegando los .env y reiniciando...")
     for c in cts:
-        r = correr([sys.executable, "-m", "boveda.motor.desplegador", c, "--aplicar", "--desatendido"], t=600)
+        r = correr(_orden.desplegador(c, "--aplicar", "--desatendido"), t=600)
+        if r.returncode != SE_PERDERIAN:
+            desplegados.add(c)
         for l in r.stdout.splitlines():
             if any(x in l for x in ("HEALTHY", "UNHEALTHY", "desplegado", "ERROR")):
                 print(f"      {GRIS}{l.strip()}{FIN}")
         if r.returncode != 0:
+            print(f"      {ROJO}{_orden.motivo(r)}{FIN}")
             revertir(f"Falló el despliegue al CT{c}")
             return 1
 
     print(f"  5/6 comprobando contra el proceso vivo...")
-    for c in cts:
-        if not verificar_vivo(c, nombre):
-            revertir(f"El CT{c} no cogió el valor nuevo")
-            return 1
-    print(f"      {VERDE}✓{FIN} el proceso usa el valor nuevo")
+    mal, sin = mirar_vivo(cts, nombre)
+    if mal:
+        revertir(f"El CT{mal} no cogió el valor nuevo")
+        return 1
+    decir_vivo(sin, "el proceso usa el valor nuevo")
 
     if prueba_funcional(ent, nuevo, "con el valor NUEVO") is False:
         revertir("El proceso cogió el valor nuevo, pero el valor NO SIRVE")
@@ -738,20 +791,23 @@ def verificar_secreto(nombre) -> int:
     # una comprobacion invisible no distingue "paso" de "no llego a correr".
     vivo = None
     if cts:
-        vivo = True
         for c in cts:
             ok = verificar_vivo(c, nombre)
+            if ok is None:
+                decir_vivo([c], "")
+                continue
             marca = f"{VERDE}✓{FIN}" if ok else f"{ROJO}✗{FIN}"
             print(f"      {marca} proceso vivo del CT{c} usa el valor del vault")
-            vivo = vivo and ok
+            vivo = ok if vivo is None else vivo and ok
     print()
     if pf is False or vivo is False:
         print(f"  {ROJO}NO verificado.{FIN} "
               f"{'la prueba funcional falla' if pf is False else 'el proceso vivo no usa el valor del vault'}\n")
         return 1
-    if pf is None and vivo is None:
-        print(f"  {AMAR}Nada que comprobar: sin prueba funcional ni destino verificable.{FIN}\n")
-        return 0
+    if vivo is None and (cts or pf is None):
+        print(f"  {AMAR}SIN VERIFICAR: {'el valor pasa su prueba, pero ' if pf else ''}nadie ha podido mirar si sus "
+              f"destinos lo usan. No revoques el anterior hasta comprobarlo a mano.{FIN}\n")
+        return SIN_COMPARAR
     print(f"  {VERDE}Verificado.{FIN} Ya puedes revocar el valor anterior en el panel.\n")
     return 0
 

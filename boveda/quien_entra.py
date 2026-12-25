@@ -53,7 +53,8 @@ def limpiar(lugares) -> dict:
                        for a in (v.get("autorizadas") or [])[:MAX] if isinstance(a, dict)]
         res[k] = {"ok": True, "nivel": nivel,
                   "privadas": [p for p in privadas if p["usuario"] and p["ruta"]],
-                  "autorizadas": [a for a in autorizadas if a["usuario"] and a["huella"]]}
+                  "autorizadas": [a for a in autorizadas if a["usuario"] and a["huella"]],
+                  **({"sin_lista": str(v["sin_lista"])[:200]} if v.get("sin_lista") else {})}
     return res
 
 
@@ -109,6 +110,8 @@ def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k, fuera
         if not v.get("ok"):
             fallos.append({"lugar": k, "texto": texto(k), "motivo": v.get("motivo", "")})
             continue
+        if v.get("sin_lista"):               # el nodo contestó, pero no pudo decir qué máquinas tiene
+            fallos.append({"lugar": k, "texto": texto(k), "motivo": v["sin_lista"]})
         for p in v["privadas"]:
             if p["huella"]:
                 de(p["huella"])["privadas"].append({"lugar": k, "texto": texto(k), "usuario": p["usuario"],

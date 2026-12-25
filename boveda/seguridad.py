@@ -231,6 +231,17 @@ def sin_ansi(texto: str) -> str:
     return ANSI.sub("", texto or "")
 
 
+# Los que no se ven o mueven el texto de sitio: controles (menos tabulador y salto), dirección del texto (U+202E…), ancho
+# cero y los separadores que otro programa toma por un salto de línea.
+NO_SE_VE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\xad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+
+
+def a_la_vista(texto: str) -> str:
+    """El texto de otro, para que una persona lo revise: lo que no se ve se escribe con su código. Un «\\r» en medio de una
+    línea la partía en dos al enseñarla, y el segundo trozo parecía no haber cambiado (auditoría 2026-12)."""
+    return NO_SE_VE.sub(lambda m: f"⟨U+{ord(m.group(0)):04X}⟩", texto or "")
+
+
 # ── Identidad age cifrada con frase ───────────────────────────────────────────
 class ContrasenaIncorrecta(Exception):
     pass

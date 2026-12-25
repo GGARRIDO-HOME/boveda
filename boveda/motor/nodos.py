@@ -18,10 +18,6 @@ modo libre no tiene receptor: `comprobar` lee el cerrojo por ssh directo y `conf
 unidades de systemd (`servicios`), sus ficheros con aspecto de secretos (`buscar`) y, de cada .env, los NOMBRES de sus
 variables. Para sacar los nombres el motor lee el fichero (`leer_adoptar`); los valores no salen de este proceso.
 
-0.7.4, `acceso NODO GUEST NOMBRE` («Darle acceso directo»): el nodo instala en su CT el receptor de una máquina, con
-la clave de entrada de la bóveda. JSON con la versión del receptor y la clave de servidor del CT; darlo de alta en
-«Destinos» lo hace la web.
-
 Códigos: 0 bien · 1 el nodo no contesta o no acepta (con el motivo, sin valores) · 2 petición no válida.
 """
 from __future__ import annotations
@@ -37,8 +33,6 @@ from . import datos as _datos
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if args[:1] == ["acceso"]:
-        return _acceso(args[1:])
     buscar = len(args) == 3 and args[0] in ("buscar", "explorar") and re.fullmatch(r"[0-9]{1,9}", args[2])
     if not buscar and (len(args) != 2 or args[0] not in ("comprobar", "configurar", "inventario", "explorar")) \
             or not _datos.NODO_OK.match(args[1]):
@@ -96,35 +90,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"no llego al nodo {nodo}: {e}. ¿Pegaste la orden en su Shell y la IP es la buena?")
     except (op.ErrorOrden, _datos.ErrorDatos) as e:
         print(f"el {'destino' if destino else 'nodo'} {nodo} no aceptó: {e}")
-    return 1
-
-
-def _acceso(args: list) -> int:
-    from .. import nodos_conexion as NC
-    if len(args) != 3 or not _datos.NODO_OK.match(args[0]) or not re.fullmatch(r"[1-9][0-9]{0,8}", args[1]) \
-            or not op.of.VALIDOS["destino"](args[2]):
-        print("uso: python -m boveda.motor.nodos acceso NODO CT NOMBRE")
-        return 2
-    nodo, ct, nombre = args
-    try:
-        try:
-            topo = _datos.datos().topologia
-        except _datos.ErrorDatos:
-            topo = _datos.Topologia()
-        c = elegir.conector(topo)
-        if not isinstance(c, elegir.OrdenFirmada) or nodo not in c.conexiones or c.es_destino(nodo):
-            print(f"el nodo {nodo} no está conectado: conéctalo en «Nodos»")
-            return 1
-        pub = NC.publica(c.ruta_estado)
-        if not pub:
-            print("la bóveda no tiene clave de entrada")
-            return 1
-        print(json.dumps(c.dar_acceso(op.Lugar(nodo, ct), nombre, pub), sort_keys=True))
-        return 0
-    except op.ErrorConexion as e:
-        print(f"no llego al nodo {nodo}: {e}")
-    except op.ErrorOrden as e:
-        print(f"el nodo {nodo} no dio acceso directo al CT {ct}: {e}")
     return 1
 
 

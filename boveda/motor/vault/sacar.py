@@ -38,6 +38,7 @@ import argparse, hashlib, pathlib, subprocess, sys
 import yaml
 
 from .. import datos as _datos
+from ..lineas import lineas
 ROJO, GRIS, FIN = "\033[31m", "\033[90m", "\033[0m"
 
 
@@ -67,7 +68,7 @@ def descifrar(fichero: pathlib.Path):
         d = yaml.safe_load(r.stdout) or {}
         return (d if isinstance(d, dict) else {}), None
     d = {}
-    for l in r.stdout.splitlines():
+    for l in lineas(r.stdout):
         if "=" in l and not l.strip().startswith("#"):
             k, _, v = l.partition("=")
             d[k.strip()] = v

@@ -83,6 +83,7 @@ Valores sin secreto en el mapa: {{ n_sobrantes }}</pre>
   {% if coherencia is none %}<p class="suave">Sin comprobar (modo solo lectura).</p>
   {% elif coherencia.ok %}<p class="ok">Las listas cuadran.</p>
   {% else %}<ul class="mal">{% for f in coherencia.fallos %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+  {% if coherencia and coherencia.avisos %}<ul class="ojo" id="avisos-coherencia">{% for a in coherencia.avisos %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
   {% if coherencia %}{% for l in coherencia.lineas %}<div class="suave">✓ {{ l }}</div>{% endfor %}{% endif %}
 </section>
 

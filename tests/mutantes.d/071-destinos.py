@@ -20,7 +20,7 @@ MUTANTES = [
      f"{R}test_limites_de_maquina_que_no_valen {R}test_la_configuracion_de_una_maquina_cabe_en_sus_limites "
      f"{R}test_escribe_y_lee_en_local_dentro_de_sus_raices"),
     ("071: la lista negra de la máquina solo mira la ruta dada, no la resuelta", OF,
-     '    rutas = {ruta, os.path.realpath(ruta)}', '    rutas = {ruta}',
+     '    rutas = {ruta, os.path.realpath(ruta)}\n    if any(c in', '    rutas = {ruta}\n    if any(c in',
      f"{R}test_un_enlace_dentro_de_las_raices_hacia_un_ssh_no_cabe"),
     ("071: en una máquina las carpetas del fichero pueden ser de cualquiera", OF,
      '        if maquina and ultimo and stat.S_ISREG(st.st_mode):', '        if maquina:',

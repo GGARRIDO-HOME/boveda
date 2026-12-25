@@ -27,7 +27,8 @@ from ..conectores import operaciones as op
 from . import datos as _datos
 
 OPERACIONES = ("root_clave_generar", "root_clave_borrar", "root_autorizar", "root_fichero_leer",
-               "root_fichero_escribir", "root_servicio", "root_usuario")
+               "root_fichero_escribir", "root_servicio", "root_usuario",
+               "dar_acceso")        # 0.9.10: no es de root, pero va igual: un lote de una orden, firmado
 TOPE_CONTENIDO = 512 << 10
 
 
@@ -109,6 +110,8 @@ def enviar(c, pedido: dict) -> dict:
     if not isinstance(firma, dict):
         raise ErrorRoot("la firma no tiene la forma esperada")
     salida = c.firmada(lugar, (lote, firma, 0), contenido or None)
+    if operacion == "dar_acceso":
+        op.respuesta_de_acceso(salida.decode("utf-8", "replace"))      # lanza si no trae una clave de servidor
     return {"ok": True, "salida": salida.decode("utf-8", "replace")}
 
 

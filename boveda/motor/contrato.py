@@ -21,6 +21,12 @@ from dataclasses import dataclass, field
 
 CONTRATO = 5          # 3: `huella_captura` y `entregar_destino`. 4: rotar en BD, derivada en pasos y `marcar_bd`. 5: `rotar_interna` con quien firma (`por`)
 
+# El código con el que el desplegador se niega: quitaría variables que solo tiene la máquina, y no ha escrito nada.
+SE_PERDERIAN = 3
+# El de «Verificar» un secreto sin haber comparado NADA (ningún destino suyo tiene lector, o falta la clave): ni
+# coincide ni deja de coincidir. La pasada general no lo usa.
+SIN_COMPARAR = 4
+
 
 class ErrorMotor(Exception):
     pass
@@ -84,8 +90,11 @@ class Motor(abc.ABC):
     @abc.abstractmethod
     def huella_estado(self) -> str: ...   # digest de lo que lee una entrega o rotación: mapa, plantillas, vault, HEAD
 
-    def diff_motor(self, limite: int = 200_000) -> str:   # el parche del código vigilado desde el ancla
-        return ""
+    def diff_motor(self) -> str:             # lo que hay que leer antes de aceptar
+        return self.revision()[0]
+
+    def revision(self) -> tuple:             # (eso mismo, ¿está entero?): si no lo está, no se puede aceptar
+        return "", True
 
     @abc.abstractmethod
     def ocupado(self) -> str | None: ...
@@ -123,7 +132,13 @@ class Motor(abc.ABC):
     def ensayo(self, ct: int, clave: str) -> tuple: ...             # (Resultado, bloques)
 
     @abc.abstractmethod
-    def desplegar(self, ct: int, clave: str, quitar: list | None = None) -> Resultado: ...
+    def previa(self, ct: int, clave: str) -> Resultado: ...
+    # 0.9.10: ¿se negaría `desplegar` (rc SE_PERDERIAN)? Solo lectura. Se pregunta ANTES de cambiar el vault: con el
+    # freno saltando después, el vault tenía el valor nuevo y la máquina el viejo.
+
+    @abc.abstractmethod
+    def desplegar(self, ct: int, clave: str, quitar: list | None = None,
+                  ajenos: list | None = None) -> Resultado: ...
     # 0.9.9: el desplegador no escribe si la máquina tiene variables que la plantilla no tiene, salvo las de
     # `quitar` (las que la persona confirmó que sobran).
 
@@ -182,7 +197,6 @@ class Motor(abc.ABC):
     # nodo; necesita la clave). El nodo tiene que estar conectado (boveda/nodos_conexion.py).
 
     @abc.abstractmethod
-    def dar_acceso(self, nodo: str, guest: str, nombre: str) -> Resultado: ...
     # 0.7.4, «Darle acceso directo»: el nodo instala en su CT `guest` el receptor de la máquina `nombre`. JSON en
     # `texto` (receptor, clave_servidor); la web lo da de alta en «Destinos».
 

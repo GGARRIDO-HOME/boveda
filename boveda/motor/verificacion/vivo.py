@@ -25,6 +25,7 @@ Las tres se cazan con las dos comprobaciones de aquí:
 
     python -m boveda.motor.verificacion.vivo            # todos
     python -m boveda.motor.verificacion.vivo --ct 110   # uno
+    python -m boveda.motor.verificacion.vivo --secreto app_token     # uno; sale con 4 si no ha podido comparar nada
 """
 import base64, hashlib, json, re, subprocess, sys, yaml
 
@@ -33,6 +34,7 @@ from .. import entorno
 from ..entorno import comillas
 from .. import huellas as huellas_lib
 from .. import registro
+from ..contrato import SIN_COMPARAR
 
 VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
 
@@ -218,7 +220,8 @@ def valor_de_texto(fmt, texto: str, var: str, seccion=None):
         return None
     if fmt == "yaml_lista":
         for l in lineas:
-            m = re.fullmatch(rf"\s*-\s*\"?({re.escape(var)}:.*[^\"])\"?\s*", l)
+            # rstrip, y no `\s*` al final del patrón: con miles de espacios seguidos, probaba cada reparto posible.
+            m = re.fullmatch(rf"\s*-\s*\"?({re.escape(var)}:.*[^\"])\"?", l.rstrip())
             if m:
                 return m.group(1)
         return None
@@ -732,8 +735,8 @@ def comprobar_claves(entradas, vault, solo=None) -> tuple:
     return ok, mal, falta
 
 
-def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=None):
-    """Destinos que son un FICHERO SUELTO, no una variable de .env.
+def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=None) -> tuple:
+    """Destinos que son un FICHERO SUELTO, no una variable de .env. -> (¿todo bien?, cuántos se han comparado).
 
     POR QUE EXISTE: main() exigia `d.get("var")` y se saltaba en SILENCIO todo
     destino sin variable. Eran 18: claves TLS privadas, las dos SSH del CT 117,
@@ -927,7 +930,7 @@ def comprobar_ficheros(mapa, vault, infra_disponible=True, solo=None, secreto=No
     #
     # Se falla solo por lo que SI se ha comprobado y esta mal. Lo que no se ha
     # podido mirar se dice, con todas las letras, en el resumen.
-    return mal == 0 and falta == 0
+    return mal == 0 and falta == 0, ok + mal
 
 
 def _vivo_por_orden(po, ct, entradas, rutas_ct) -> str:
@@ -1133,7 +1136,7 @@ def main() -> int:
 
     # Los destinos que son un fichero suelto se comprueban aparte. Antes ni se
     # miraban, y el resumen decia "todo coincide" sin haber tocado 18 de 75.
-    ficheros_ok = comprobar_ficheros(mapa, vault, infra_disponible, solo, secreto)
+    ficheros_ok, ficheros_comparados = comprobar_ficheros(mapa, vault, infra_disponible, solo, secreto)
 
     print(f"\n{'─'*72}")
     # SIN RESPUESTA no es «no aplicable». Hasta el 2026-11-14 se sumaba ahí y el
@@ -1152,6 +1155,14 @@ def main() -> int:
             print(f"  Escribelo:  python3 ops/escribir-destino.py --formato fichero{FIN}")
         print()
         return 1
+
+    if secreto and not ok + ficheros_comparados:
+        # Auditoría 2026-12 (S4b-04): aquí se decía «Todo coincide» con 0, y con eso una rotación se anotaba como
+        # verificada. Solo con --secreto: en la pasada diaria, que un destino no tenga lector es lo normal.
+        print(f"  {AMAR}SIN VERIFICAR: no se ha comparado ningún valor de «{secreto}»{f' en {solo}' if solo else ''}.")
+        print(f"  Sus destinos no tienen lector, falta su clave o no está en el mapa. Comprueba a mano que el servicio")
+        print(f"  funciona.{FIN}\n")
+        return SIN_COMPARAR
 
     if not infra_disponible:
         # Verde con reservas, y la reserva se dice. No es un fallo: es el estado

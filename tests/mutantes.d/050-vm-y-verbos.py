@@ -53,7 +53,7 @@ MUTANTES = [
      '                 "permitido": True}',
      f"{V}test_inventario_marca_lo_excluido"),
     ("050: copias mira guest parados o excluidos", "boveda/motor/copias.py",
-     '            if not g["permitido"] or g["estado"] != "running":',
+     '            if not g["permitido"] or g["estado"] == "stopped":',
      '            if False:',
      f"{AC}test_buscar_copias_por_la_orden"),
     ("050: copias da por mirada una VM sin agente", "boveda/motor/copias.py",

@@ -25,6 +25,7 @@
       {% if revision.parche %}<p class="suave">El parche entero (léelo antes de aceptar: los hooks y <code>ops/</code> se ejecutan con tu identidad abierta):</p><pre>{{ revision.parche }}</pre>{% endif %}</details>{% endif %}
     {% if revision.sucio %}<p class="mal">Hay cambios sin guardar en esos ficheros: no se puede aceptar desde aquí. Míralo en
       <a href="{{ url_for('aceptar') }}">Aceptar la versión y los datos</a>.</p>{% endif %}
+    {% if not revision.entero %}<p class="mal">No se puede enseñar todo lo que cambió, así que no se puede aceptar aquí. Míralo en la consola con <code>git diff</code> en la carpeta de los datos.</p>{% endif %}
     {% if revision.aceptable %}
     <input type="hidden" name="head" value="{{ revision.head }}">
     <input type="hidden" name="datos" value="{{ revision.datos_head }}">

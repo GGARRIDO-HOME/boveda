@@ -27,6 +27,7 @@ import json, base64, hashlib, pathlib, re, subprocess, urllib.parse
 from dataclasses import dataclass, field
 
 from . import datos as _datos
+from .lineas import lineas
 
 # Un valor mas corto que esto aparece por casualidad en cualquier texto: no se
 # busca. En el vault de hoy solo hay uno por debajo de 12 caracteres.
@@ -133,7 +134,7 @@ def cargar(con_infra: bool = True, d: _datos.Datos | None = None) -> Indice:
     texto = _sops(d.servicios)
     if texto is not None:
         ind.cubre_servicios = True
-        for linea in texto.splitlines():
+        for linea in lineas(texto):
             if "=" in linea and not linea.lstrip().startswith("#"):
                 k, v = linea.split("=", 1)
                 if k.strip() not in fuera:
@@ -319,7 +320,7 @@ def generar(pimienta: bytes, previo: dict | None = None, d: _datos.Datos | None 
     if texto is None:
         raise RuntimeError("no se pudo descifrar services: hace falta la clave")
     cubre["services"] = True
-    for linea in texto.splitlines():
+    for linea in lineas(texto):
         if "=" in linea and not linea.lstrip().startswith("#"):
             k, v = linea.split("=", 1)
             meter("services", k.strip(), v)

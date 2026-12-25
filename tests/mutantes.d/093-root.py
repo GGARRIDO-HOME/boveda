@@ -11,7 +11,7 @@ QE = "boveda/quien_entra.py"
 MUTANTES = [
     # ── el receptor: nivel y firma ──
     ("093 root sin firma", OF,
-     "    if op in OPERACIONES_DE_ROOT:\n        return True\n    return op == \"entrada\"",
+     "    if op in OPERACIONES_DE_ROOT or op == \"dar_acceso\":\n        return True\n    return op == \"entrada\"",
      "    if False:\n        return True\n    return op == \"entrada\"",
      f"{T}test_root_solo_firmado_y_con_nivel_root {T}test_todas_las_del_catalogo_piden_root_y_firma"),
     ("093 root con nivel secretos", OF,

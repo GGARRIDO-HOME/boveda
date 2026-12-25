@@ -4,7 +4,8 @@ el repo de juguete de `boveda.demo`, con ssh/pct/docker falsos.
 Cada intérprete de texto de `boveda/motor/interpretes.py` tiene aquí su prueba
 contra la herramienta real: si las herramientas de antes cambian un `print`, falla esto.
 
-    BOVEDA_MOTOR_REAL=/motor python -m pytest -q tests -m contrato
+    BOVEDA_MOTOR_REAL=paquete python -m pytest -q tests/test_contrato.py      # el motor de este repo: así las corre la CI
+    BOVEDA_MOTOR_REAL=/motor python -m pytest -q tests -m contrato            # con las herramientas `ops/` de un repo de datos
 """
 import html
 import json
@@ -23,7 +24,8 @@ from boveda.motor.paquete import MotorPaquete
 from conftest import Navegador
 
 pytestmark = pytest.mark.contrato
-MOTOR = pathlib.Path(os.environ.get("BOVEDA_MOTOR_REAL", "/nonexistent"))
+_MOTOR = os.environ.get("BOVEDA_MOTOR_REAL", "/nonexistent")
+MOTOR = None if _MOTOR == "paquete" else pathlib.Path(_MOTOR)
 NUEVO_RARO = 'n "dobles" \'simples\' k=v $PATH con espacios ` fin'
 
 
@@ -82,7 +84,7 @@ def test_contrato_ensayo_sin_clave_es_error(juguete):
 def test_contrato_huellas_comprobar(juguete):
     _, m = juguete
     r, d = m.huellas_comprobar()
-    assert r.ok and d == {"ok": True, "secretos": 6, "problemas": []}
+    assert r.ok and d == {"ok": True, "secretos": 6, "problemas": [], "avisos": []}
 
 
 def test_contrato_coherencia(juguete):
@@ -132,7 +134,7 @@ def test_contrato_verificar_por_huellas(juguete):
 
 def test_contrato_verificar_detecta_distinto(propio):
     info, m = propio
-    vivo = info["raiz"] / "cts" / "202" / "opt" / "notas" / ".vivo.env"
+    vivo = info["raiz"] / "cts" / "202" / "opt" / "notas" / ".proceso"
     vivo.write_text("NOTAS_KEY=otro-valor-que-no-es-el-del-vault\nNOTAS_PUERTO=8080\n")
     r, filas = m.verificar()
     assert not r.ok
@@ -202,6 +204,8 @@ def test_contrato_desplegar_aplicar(propio):
     info, m = propio
     with m.escritor("prueba"):
         r = m.desplegar(201, _clave(info))
+        assert not r.ok and "VIEJA_SOLO_CT" in r.texto          # 0.9.9: lo que solo tiene la máquina se confirma
+        r = m.desplegar(201, _clave(info), ["VIEJA_SOLO_CT"])
     assert r.ok, r.texto
     env = (info["raiz"] / "cts" / "201" / "opt" / "tienda" / ".env").read_text()
     assert "VIEJA_SOLO_CT" not in env and env.startswith("API_TOKEN=")
@@ -320,6 +324,9 @@ def test_contrato_web_rotar_externa(propio):
     info, m = propio
     _, n = _web(info, m)
     nuevo = "otro token externo \"nuevo\" = $Z"
+    # 0.9.10: con una variable suelta en la máquina no se cambia nada, ni el vault. Aquí se quita antes.
+    env = info["raiz"] / "cts/201/opt/tienda/.env"
+    env.write_text("".join(l for l in env.read_text().splitlines(True) if not l.startswith("VIEJA_SOLO_CT")))
     assert "Ninguna copia" in n.post("/secretos/demo_api_token/copias").get_data(as_text=True)
     html_e = n.post("/secretos/demo_api_token/rotar/ensayo", {"origen": "pegado", "seccion": "services",
                                                              "valor": nuevo}).get_data(as_text=True)
@@ -340,11 +347,10 @@ def test_contrato_web_guardar(propio):
     # Un valor del vault que NO pasó por la sesión también se caza, por huellas
     r = n.post("/guardar/commit", {"mensaje": "x " + info["valores"]["TIENDA_DB"]})
     assert r.status_code == 400
-    r = n.post("/guardar/commit", {"mensaje": "alta de para_git desde la web"})
-    assert r.status_code == 200, r.get_data(as_text=True)
+    # 0.8.14: el alta ya se guardó sola en git, con el mapa, el vault y las huellas.
     log = subprocess.run(["git", "-C", str(info["repo"]), "log", "-1", "--name-only", "--format=%s"],
                          capture_output=True, text=True).stdout
-    assert "alta de para_git" in log and "vault/sops/services.sops.env" in log and "vault/huellas.json" in log
+    assert "alta para_git" in log and "Gq7Rk2Mz9Lp4Wx8Tn5Vb" not in log and "vault/sops/services.sops.env" in log and "vault/huellas.json" in log
     assert m.cambios()["ficheros"] == []
     assert m.estado_motor().anclado                    # el commit de datos no desancla el motor
 
