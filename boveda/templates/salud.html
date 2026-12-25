@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Informe técnico{% endblock %}
 {% block contenido %}
+<nav class="migas" aria-label="Migas"><a href="{{ url_for('ayuda') }}">Ayuda</a></nav>
 <h1>Informe técnico{{ ayuda("inicio.estado") }}</h1>
 {# 0.8.14 (I2): Diagnóstico deja de ser una página de trabajo. Lo que hay que hacer, con su botón, está en el Resumen;
    aceptar versión y datos, en su página. Aquí queda el detalle técnico, de solo lectura, para entenderlo o pedir ayuda. #}

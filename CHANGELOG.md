@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.9.11
+Seguridad: no
+
+Lo que salió al repasar la bóveda de verdad tras la 0.9.10, y una Ayuda que enseña a usarla. No cambia el receptor: no hay
+que volver a pegar nada en los nodos. La versión mínima sigue en v0.9.10.
+
+- **Secretos partidos en el vault**: uno que se guarda en varias claves (`pdm_tokens` → `pdm_tokens__n5`, …) salía «falta
+  en el vault» y contaba como «actuar» en el Resumen. Ahora cuenta como guardado. Al retirarlo, sus claves del vault no se
+  tocan desde la web: se quitan desde la consola, y la página lo dice.
+- **Destinos sin formato**: un destino que apunta a un fichero que no es un .env (un `config.php`) pero no dice su formato
+  no salía en «Destinos de otro formato», así que no había cómo corregirlo. Ahora sale marcado «sin formato», con su
+  «Editar», y el formulario obliga a elegir uno.
+- **«Secretos que cambiaron en la máquina»** tiene un botón para volver a la máquina.
+- **Ayuda**: abre con el informe técnico («Ver el informe técnico») y sigue con tutoriales paso a paso de cada pestaña del
+  menú (qué es, qué se ve y cómo se hace cada cosa, con los nombres de los botones). Las explicaciones de cada «i» quedan
+  plegadas al final, y un enlace a una de ellas la abre. El informe técnico lleva de vuelta a Ayuda.
+
 ## 0.9.10
 Seguridad: sí
 

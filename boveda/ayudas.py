@@ -51,6 +51,32 @@ def usadas() -> list:
     return [(ancla(c), todas()[c]) for c in g.get("ayudas_usadas", []) if c in todas()]
 
 
+TUTORIALES = pathlib.Path(__file__).with_name("tutoriales.yaml")
+
+
+@functools.lru_cache(maxsize=1)
+def tutoriales() -> list:
+    """0.9.11: los tutoriales paso a paso de /ayuda, por pestañas del menú (tutoriales.yaml, del repo). Cada uno:
+    {pestana, titulo, que_es, vistas: [{nombre, que}], acciones: [{id, titulo, cuando, pasos: [..], resultado}]}.
+    Lo que no tiene esa forma no sale (lo vigila tests/test_0911_interfaz.py)."""
+    try:
+        datos = yaml.safe_load(TUTORIALES.read_text(encoding="utf-8")) or []
+    except OSError:
+        return []
+    out = []
+    for p in datos if isinstance(datos, list) else []:
+        if not isinstance(p, dict) or not p.get("pestana") or not p.get("titulo"):
+            continue
+        vistas = [{"nombre": str(v.get("nombre", "")), "que": str(v.get("que", ""))}
+                  for v in p.get("vistas") or [] if isinstance(v, dict) and v.get("nombre")]
+        acciones = [{"id": str(x["id"]), "titulo": str(x.get("titulo", "")), "cuando": str(x.get("cuando") or ""),
+                     "pasos": [str(s) for s in x.get("pasos") or [] if s], "resultado": str(x.get("resultado") or "")}
+                    for x in p.get("acciones") or [] if isinstance(x, dict) and x.get("id") and x.get("pasos")]
+        out.append({"pestana": str(p["pestana"]), "titulo": str(p["titulo"]), "que_es": str(p.get("que_es") or ""),
+                    "vistas": vistas, "acciones": acciones})
+    return out
+
+
 def por_secciones() -> list:
     """Para /ayuda: [(sección, [(ancla, texto)])], el glosario primero."""
     grupos: dict = {}

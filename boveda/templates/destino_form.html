@@ -17,7 +17,8 @@
     <select id="sec" name="secreto">{% for n in nombres %}<option value="{{ n }}" {{ 'selected' if n == secreto }}>{{ n }}</option>{% endfor %}</select>
   {% endif %}
   <label for="fmt">Formato{{ ayuda("destino.formato") }}</label>
-  <select id="fmt" name="formato">{% for f in formatos %}<option value="{{ f }}" {{ 'selected' if f == v.get('formato') }}>{{ f }}</option>{% endfor %}</select>
+  {% if accion == 'editar' and not v.get('formato') %}<p class="aviso" id="sin-formato">Este destino no dice su formato: la bóveda lo trata como un .env o como un fichero entero. Elige el que tiene de verdad (un config.php es <code>php</code>).</p>{% endif %}
+  <select id="fmt" name="formato" required>{% if not v.get('formato') %}<option value="" selected disabled>— elige el formato —</option>{% endif %}{% for f in formatos %}<option value="{{ f }}" {{ 'selected' if f == v.get('formato') }}>{{ f }}</option>{% endfor %}</select>
   <label for="fich">Fichero (ruta absoluta en el CT; en postgres_fila, el nombre de la base; en authorized_keys, el usuario)</label>
   <input id="fich" type="text" name="fichero" value="{{ v.get('fichero', '') }}" required spellcheck="false">
   <label for="cl">Clave o variable (yaml, php, env_ml, yaml_lista; en postgres_fila, tabla.columna:id=N; en wireguard_par, la marca del [Peer])</label>

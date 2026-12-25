@@ -1,0 +1,829 @@
+# Tutoriales paso a paso de la página Ayuda, por pestañas del menú principal (en su orden).
+# Cada pestaña: qué es, qué se ve (vistas) y qué se puede hacer (acciones), con los nombres exactos de la interfaz.
+# Los `id` de las acciones son únicos en todo el fichero.
+
+- pestana: resumen
+  titulo: Resumen
+  que_es: "La portada de la bóveda: cuántos equipos, servicios, secretos y claves SSH hay, y todo lo que falta por hacer, en el orden en que conviene hacerlo. El historial completo está en Actividad."
+  vistas:
+    - nombre: "Cifras"
+      que: "Cuatro cajas: Equipos, Servicios, Secretos y Claves SSH. Cada una dice cuántos hay y cuántos piden «actuar» (rojo) o «revisar» (amarillo); si no, «al día». Al pulsarla se abre su pestaña filtrada por lo más urgente."
+    - nombre: "Pendiente"
+      que: "La lista de lo que hay que hacer, lo más grave primero, cada cosa con su botón: aceptar una versión o unos datos, operaciones a medias, huellas, máquinas cuya simulación no cuadra, variables que solo tiene una máquina, servicios sin simular, propuestas de agentes… Si no hay nada, sale «Nada pendiente»."
+    - nombre: "Comprobación de los destinos"
+      que: "Cuándo se comprobó por última vez que cada máquina tiene los valores que guarda la bóveda, y si cuadró."
+    - nombre: "La cabecera"
+      que: "Arriba, en todas las páginas: el buscador, la campana de avisos, el botón «Publicar» cuando hay cambios sin publicar, y «Desbloquear» o «Bloquear» según esté la sesión."
+  acciones:
+    - id: desbloquear
+      titulo: "Desbloquear la bóveda"
+      cuando: "Antes de cambiar, simular o aplicar nada: sin desbloquear solo puedes mirar."
+      pasos:
+        - "Pulsa «Desbloquear», arriba a la derecha."
+        - "Escribe tu frase en «Frase de tu identidad»."
+        - "Si sale «Antes de trabajar, revisa esto», léelo. Si lo cambiaste tú, marca «Lo he revisado: aceptarlo al desbloquear»."
+        - "Pulsa «Desbloquear»."
+      resultado: "Arriba sale la etiqueta «abierta» y el botón «Bloquear». Vuelves a la página donde estabas. La sesión se bloquea sola tras un rato sin usarla; antes te pregunta «¿Sigues ahí?» y puedes pulsar «Seguir trabajando»."
+    - id: bloquear
+      titulo: "Bloquear la bóveda"
+      cuando: "Al terminar, o si te vas a separar del equipo."
+      pasos:
+        - "Pulsa «Bloquear», arriba a la derecha."
+      resultado: "La identidad se borra de la memoria del servidor. Lo que no hayas aplicado se pierde."
+    - id: buscar
+      titulo: "Buscar un servicio, un equipo o un secreto"
+      cuando: "Cuando sabes cómo se llama algo y no en qué pestaña está."
+      pasos:
+        - "Pulsa en el buscador de arriba («Buscar servicio, equipo o secreto…») o pulsa Ctrl K."
+        - "Escribe una parte del nombre, del número de la máquina, de una variable o de una nota, y pulsa Intro."
+        - "Pulsa el resultado que buscas."
+      resultado: "Los resultados salen agrupados en Servicios, Equipos y Secretos. Nunca se busca dentro de un valor."
+    - id: resolver-pendiente
+      titulo: "Resolver lo pendiente"
+      cuando: "Cada vez que la lista «Pendiente» o la campana tengan algo."
+      pasos:
+        - "Desbloquea la bóveda: muchos botones solo salen con la bóveda desbloqueada."
+        - "En «Pendiente», empieza por arriba: lo rojo es lo que hay que hacer primero."
+        - "Lee la frase de cada aviso y pulsa su botón: por ejemplo «Revisar y aceptar», «Simular cambios», «Importarlas», «Simular los pendientes», «Regenerar las huellas» o «Revisarla»."
+        - "Si el aviso es de una máquina, «Ver en el mapa» te la enseña en el mapa de Infraestructura."
+      resultado: "Cada aviso desaparece cuando lo resuelves. Si no queda nada, sale «Nada pendiente»."
+    - id: poner-al-dia
+      titulo: "Poner al día"
+      cuando: "Tras traer datos nuevos, aceptar o instalar una versión, cuando el Resumen enseña el botón «Poner al día» (con la bóveda desbloqueada)."
+      pasos:
+        - "Pulsa «Poner al día»."
+        - "Lee la lista de pasos: aceptar, regenerar las huellas, simular todas las máquinas y comprobar los destinos y los nodos."
+        - "Si hay algo por aceptar, escribe tu frase en «Tu frase otra vez»."
+        - "Pulsa «Poner al día»."
+      resultado: "Cada paso queda como «hecho». Si uno falla, se para ahí y dice cuál; arréglalo y pulsa «Volver a intentarlo»."
+    - id: simular-pendientes-resumen
+      titulo: "Simular los servicios que nunca se simularon"
+      cuando: "Cuando el Resumen dice que hay servicios sin simular nunca."
+      pasos:
+        - "Desbloquea la bóveda."
+        - "En «Pendiente», busca el aviso de servicios sin simular y pulsa «Simular los pendientes»."
+      resultado: "La bóveda mira cada máquina (sin escribir nada) y vuelve al Resumen con lo que encontró."
+    - id: comprobar-destinos
+      titulo: "Comprobar los destinos"
+      cuando: "Para saber si las máquinas siguen teniendo los valores que guarda la bóveda."
+      pasos:
+        - "En «Comprobación de los destinos», pulsa «Comprobar los destinos ahora»."
+      resultado: "Sale la fecha y si «cuadró» o «encontró diferencias». Si hay diferencias, aparecen en «Pendiente»."
+    - id: aceptar-version-datos
+      titulo: "Aceptar una versión o unos datos nuevos"
+      cuando: "Cuando sale el aviso «Solo lectura» o, en Pendiente, «Hay una versión o unos datos por aceptar»."
+      pasos:
+        - "Pulsa «Revisar y aceptar» (o «Revisar la versión y los datos» en el aviso de arriba)."
+        - "Lee qué cambió y, si quieres el detalle, abre «El parche completo (léelo antes de aceptar)»."
+        - "Si no lo cambiaste tú o no lo entiendes, no sigas."
+        - "Escribe tu frase en «Tu frase otra vez»."
+        - "Pulsa «Aceptar esta versión y estos datos», o «Aceptar y poner al día» para hacer también lo que viene después."
+      resultado: "Se quita el «Solo lectura» y ya puedes cambiar y aplicar."
+    - id: operacion-a-medias
+      titulo: "Terminar una operación a medias"
+      cuando: "Cuando Pendiente dice que una operación (por ejemplo una rotación) quedó a medias: hasta cerrarla no se puede empezar otra."
+      pasos:
+        - "Desbloquea la bóveda."
+        - "Lee en el aviso qué pasos se hicieron."
+        - "Pulsa «Reanudar» para terminarla y confirma en «¿Seguro?»."
+        - "Si ya la terminaste o deshiciste a mano, pulsa «Marcarla como resuelta» y confirma."
+    - id: valores-sin-secreto
+      titulo: "Limpiar valores sin secreto en el mapa"
+      cuando: "Cuando Pendiente dice que hay valores guardados que ningún secreto declara."
+      pasos:
+        - "En el aviso, pulsa «Verlos»."
+        - "Si hay varios que valen lo mismo que un secreto que sí existe, pulsa «Quitar los duplicados», revisa la lista y pulsa «Quitar N del vault»."
+        - "Para quitar uno solo, pulsa «Simular quitarla» en su fila."
+        - "Lee la simulación: si dice que ningún secreto tiene ese valor, al quitarlo la bóveda lo pierde."
+        - "Pulsa «Quitar del vault» y confirma, o «Cancelar»."
+      resultado: "Después hay que publicar el cambio con «Publicar», salvo que la bóveda publique sola."
+    - id: publicar
+      titulo: "Publicar los cambios"
+      cuando: "Cuando arriba sale el botón «Publicar» con un número: hay cambios guardados aquí que aún no están en la copia remota."
+      pasos:
+        - "Pulsa «Publicar» en la cabecera."
+        - "Si quieres saber qué ficheros cambiaron, pulsa «ver cuáles»."
+        - "Escribe en «Qué has cambiado, en una frase (sin valores)» un resumen corto."
+        - "Pulsa «Publicar»."
+      resultado: "El cambio se guarda en el historial y se sube a la copia remota en un paso. Si la frase lleva un valor, se rechaza."
+
+- pestana: infraestructura
+  titulo: Infraestructura
+  que_es: "Tus equipos: cada nodo de Proxmox con sus máquinas (CT o VM), las máquinas a las que la bóveda entra por SSH directo, y los servicios de cada una. Desde aquí se conectan equipos y se entra en la página de cada máquina."
+  vistas:
+    - nombre: "Lista"
+      que: "Un bloque por nodo, con su estado («conectado», «sin conectar» o «listo para conectar») y sus máquinas. Cada máquina dice el estado de su última simulación y sus servicios. Al final, el grupo «SSH directo» con las máquinas sin Proxmox."
+    - nombre: "Pestañas de estado"
+      que: "«Todos», «Hay que actuar», «Por revisar» y «Al día»: filtran la lista por cómo está cada máquina."
+    - nombre: "Ver como mapa"
+      que: "El dibujo nodo → máquina → servicio, con los colores del estado. Al pulsar una caja se abre su detalle: lo pendiente allí, lo que tiene dentro y un botón para abrirla."
+    - nombre: "Página de una máquina"
+      que: "Su estado, sus botones («Simular cambios», «Añadir servicio aquí», «Explorar»), lo pendiente en ella, «Secretos que cambiaron en la máquina», «Importar de…», sus «Servicios», los «Ficheros guardados enteros», sus «Claves SSH de esta máquina», «Darle acceso directo» y el nivel de la bóveda en ella."
+    - nombre: "Página de un nodo"
+      que: "Su estado y dirección, los botones «Comprobar», «Enviar configuración» y «Actualizar la lista de CT y VM», y sus «Máquinas con servicios»."
+  acciones:
+    - id: ver-como-mapa
+      titulo: "Ver la infraestructura como mapa"
+      cuando: "Para ver de un vistazo qué corre dónde y dónde hay problemas."
+      pasos:
+        - "Pulsa «Ver como mapa»."
+        - "Pulsa una caja (un nodo, una máquina o un servicio) para ver su detalle."
+        - "En el detalle, pulsa el botón de abajo para ir a su página, o «✕» para cerrarlo."
+        - "Para volver a la lista, pulsa «Ver como lista»."
+    - id: filtrar-infraestructura
+      titulo: "Ver solo lo que tiene problemas"
+      cuando: "Cuando hay muchas máquinas y quieres ir a lo urgente."
+      pasos:
+        - "En la vista de lista, pulsa «Hay que actuar» o «Por revisar»."
+        - "Pulsa «Todos» para ver otra vez todo."
+    - id: conectar-equipo
+      titulo: "Conectar un equipo"
+      cuando: "Para que la bóveda pueda escribir en un equipo nuevo."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Conectar equipo»."
+        - "Elige qué quieres conectar: «Un nodo de Proxmox», «Una máquina por SSH» o «Un CT que ya está en un nodo, con acceso directo»."
+        - "Sigue los pasos de la página a la que te lleva: en todos hay que pegar una orden en otra consola y volver."
+    - id: conectar-nodo
+      titulo: "Conectar un nodo de Proxmox"
+      cuando: "Una vez por nodo, para que la bóveda pueda escribir en sus CT y VM."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Conectar equipo» y elige «Un nodo de Proxmox» (o pulsa «Conectarlo» junto a un nodo sin conectar)."
+        - "En «Prepara un nodo», escribe el número del CT donde está esta bóveda y pulsa «Ver la orden»."
+        - "En Proxmox, abre la Shell del nodo (del nodo, no la de un CT)."
+        - "Copia el bloque que sale en la página, pégalo entero en la Shell del nodo y pulsa Intro."
+        - "Espera a que termine con «Listo». El nodo comprueba él mismo la firma del código."
+        - "Vuelve a la bóveda y recarga la página."
+        - "En «Listos para conectar», comprueba que el nombre es el de tu nodo y pulsa «Conectar» seguido del nombre del nodo."
+      resultado: "El nodo sale como «conectado» en Infraestructura. Si después creas CT nuevos en ese nodo, pega el bloque otra vez."
+    - id: conectar-nodo-a-mano
+      titulo: "Conectar un nodo a mano"
+      cuando: "Si después de pegar el bloque el nodo no sale en «Listos para conectar»."
+      pasos:
+        - "En la página «Conectar un nodo de Proxmox», abre «¿No sale tu nodo? Conéctalo a mano»."
+        - "Escribe el nombre del nodo (el de Proxmox) y su dirección, la que usas para entrar en la web de Proxmox."
+        - "Pulsa «Buscar el nodo»."
+        - "En «¿Es tu nodo?», pega en «La huella que imprimió el nodo» la última línea que imprimió el bloque en la Shell."
+        - "Pulsa «Conectar» seguido del nombre del nodo."
+      resultado: "Si las huellas no coinciden, esa dirección no es tu nodo y no se conecta."
+    - id: conectar-maquina-ssh
+      titulo: "Conectar una máquina por SSH (sin Proxmox)"
+      cuando: "Para un VPS, una Raspberry o cualquier máquina con SSH que no esté en un nodo."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Conectar equipo» y elige «Una máquina por SSH»."
+        - "En «Añadir un destino», escribe el «Nombre» (minúsculas, cifras y guion), la «Dirección» y el «Puerto de SSH»."
+        - "En «Modo», deja «Restringido (recomendado)» salvo que la máquina no tenga python3."
+        - "Escribe las «Carpetas donde están los ficheros de los servicios», separadas por comas."
+        - "Pulsa «Preparar el alta»."
+        - "Abre una consola en esa máquina como root, pega la línea que sale y pulsa Intro. Caduca en 15 minutos y sirve una vez."
+        - "Cuando termine, vuelve y pulsa «Ya lo pegué: comprobar la máquina»."
+        - "Pega en «La huella que imprimió la máquina» la huella que salió al final y pulsa «Dar de alta» seguido del nombre."
+      resultado: "La máquina sale en Infraestructura, en el grupo «SSH directo»."
+    - id: nodo-listo
+      titulo: "Conectar o descartar un nodo que ya está listo"
+      cuando: "Cuando Infraestructura avisa de que un nodo «está listo para conectar: ya ejecutó la orden de preparación»."
+      pasos:
+        - "Con la bóveda desbloqueada, comprueba que el nombre es el de tu nodo."
+        - "Pulsa «Conectar» seguido del nombre del nodo, o «Descartar» si no lo reconoces."
+    - id: comprobar-nodo
+      titulo: "Comprobar un nodo y enviarle la configuración"
+      cuando: "Si un nodo no responde, o tras instalar una versión nueva de la bóveda."
+      pasos:
+        - "Con la bóveda desbloqueada, en la cabecera del nodo pulsa «Comprobar»."
+        - "Si te lo pide un aviso o acabas de actualizar la bóveda, pulsa «Enviar configuración»."
+        - "Si tienes varios nodos, puedes usar «Enviar la configuración a todos los nodos», encima de la lista."
+    - id: actualizar-lista-nodo
+      titulo: "Actualizar la lista de CT y VM de un nodo"
+      cuando: "Si acabas de crear un CT o una VM y aún no sale (la lista se actualiza sola cada día)."
+      pasos:
+        - "Pulsa el nombre del nodo para abrir su página."
+        - "Con la bóveda desbloqueada, pulsa «Actualizar la lista de CT y VM»."
+    - id: quitar-nodo
+      titulo: "Quitar un nodo"
+      cuando: "Cuando la bóveda ya no debe escribir en ese nodo."
+      pasos:
+        - "Abre la página del nodo."
+        - "Con la bóveda desbloqueada, abre «Más acciones: quitar el nodo»."
+        - "Pulsa «Quitar» seguido del nombre del nodo y confirma."
+      resultado: "La bóveda deja de escribir en sus CT."
+    - id: simular-todas
+      titulo: "Simular todas las máquinas"
+      cuando: "Para saber qué cambiaría en cada máquina sin escribir nada."
+      pasos:
+        - "Con la bóveda desbloqueada, en la vista de lista pulsa «Simular los pendientes» (solo las que no se han comprobado) o «Volver a simular todas»."
+      resultado: "Vas al Resumen, donde salen las máquinas cuya simulación no cuadra."
+    - id: abrir-maquina
+      titulo: "Abrir la página de una máquina"
+      cuando: "Para trabajar con una máquina concreta."
+      pasos:
+        - "En la lista, pulsa el nombre de la máquina (por ejemplo, «CT» y su número)."
+      resultado: "Ves su estado, sus servicios y sus botones. Muchos solo salen con la bóveda desbloqueada."
+    - id: explorar
+      titulo: "Explorar una máquina"
+      cuando: "Para ver qué ficheros con aspecto de secretos y qué servicios tiene una máquina, antes de importarlos."
+      pasos:
+        - "Abre la página de la máquina y desbloquea la bóveda."
+        - "Pulsa «Explorar» («Volver a explorar» si ya lo hiciste antes)."
+        - "Baja a «Importar de…»: verás cada fichero, cuántas variables tiene y sus nombres."
+        - "Si quieres, abre «Servicios que corren en la máquina» para ver sus proyectos de docker compose y sus servicios de systemd."
+      resultado: "Solo salen nombres, tamaño y fecha: la bóveda no enseña ningún valor."
+    - id: importar-env
+      titulo: "Importar un .env de una máquina"
+      cuando: "Para que la bóveda lleve a partir de ahora un .env que ya funciona en una máquina."
+      pasos:
+        - "Abre la página de la máquina, desbloquea y pulsa «Explorar»."
+        - "En «Importar de…», busca el fichero y pulsa «Importar» en su fila."
+        - "En «1. El servicio», revisa el «Nombre del servicio» y elige en «Qué reiniciar después de escribir el .env»."
+        - "En «2. Sus variables», revisa cada una: las que parecen secretos vienen marcadas como «secreto»; lo demás, como «configuración»."
+        - "Para cada secreto, revisa su «Nombre del secreto» y su «Rotación»."
+        - "Pulsa «Importar» y confirma."
+      resultado: "Los secretos se guardan cifrados sin que nadie los vea; la configuración queda tal cual en la plantilla. No se escribe nada en la máquina: vuelves a su página, ya simulada, con lo que escribiría una entrega."
+    - id: crear-servicio-desde-fichero
+      titulo: "Crear un servicio con un fichero sin variables"
+      cuando: "Cuando «Explorar» encuentra un fichero que no es un .env con variables."
+      pasos:
+        - "En «Importar de…», pulsa «Crear un servicio con este fichero» en su fila."
+        - "Sigue el formulario de «Nuevo servicio» (ver la pestaña Servicios)."
+    - id: simular-cambios-maquina
+      titulo: "Simular cambios en una máquina"
+      cuando: "Antes de aplicar nada: dice qué cambiaría en la máquina sin escribir en ella."
+      pasos:
+        - "Abre la página de la máquina y desbloquea la bóveda."
+        - "Pulsa «Simular cambios» (sale si la máquina tiene algún servicio)."
+        - "Lee cada bloque: «Sin cambios», «Cambian variables del fichero», «El fichero aún no existe en la máquina: se creará»…"
+        - "Fíjate en «Nuevas (solo en la plantilla)» y, sobre todo, en «Solo en la máquina (se perderán al aplicar)»."
+      resultado: "Solo se enseñan nombres de variables, nunca valores. Debajo está el botón para aplicar."
+    - id: aplicar-cambios
+      titulo: "Aplicar cambios en una máquina"
+      cuando: "Cuando la simulación enseña lo que esperabas."
+      pasos:
+        - "Haz «Simular cambios» y léelo."
+        - "Si no hay avisos rojos, pulsa «Aplicar cambios»."
+        - "Si sale «Al aplicar se quitarán de la máquina N variable(s) que la bóveda no conoce», decide: si la aplicación las usa, pulsa «Importarlas antes»."
+        - "Si de verdad sobran, marca «Sí, sobran: quitarlas de la máquina» y pulsa «Aplicar y quitar N variable(s)»."
+        - "Si sale «La plantilla pide secretos que el mapa no destina a ese programa» y no lo pusiste tú, no apliques. Si es correcto, marca «Sí, ese programa tiene que recibirlos»."
+      resultado: "Sale «Hecho» con lo que se escribió en cada máquina y la «Comprobación tras entregar»."
+    - id: importar-solo-maquina
+      titulo: "Importar las variables que solo tiene la máquina"
+      cuando: "Cuando la simulación o el Resumen dicen que una máquina tiene variables que la bóveda no conoce."
+      pasos:
+        - "Pulsa «Importarlas» (en el Resumen), «Importarlas antes» (al aplicar) o «Importar» en la fila «solo en la máquina» de la página de la máquina."
+        - "Para cada variable, elige en «Qué es»: «secreto», «configuración» o «dejar»."
+        - "Revisa el «Nombre del secreto» y el «Modo»."
+        - "Pulsa «Importar los marcados» y confirma."
+      resultado: "«Dejar» no hace nada: la próxima entrega completa quitaría esa variable de la máquina."
+    - id: comprobar-cambiados
+      titulo: "Comprobar si alguien cambió un secreto en la máquina"
+      cuando: "Antes de aplicar en una máquina donde alguien pudo cambiar a mano un secreto que guarda la bóveda."
+      pasos:
+        - "En la página de la máquina, en «Secretos que cambiaron en la máquina», pulsa «Comprobar si alguno cambió»."
+        - "Lee la tabla: cada secreto sale como «igual», «cambió en la máquina» o «sin huella en el registro»."
+        - "Si el bueno es el de la máquina, marca su casilla en «Quedarse con el de la máquina»."
+        - "Pulsa «Quedarse con el valor de la máquina» y confirma."
+      resultado: "La bóveda guarda el valor que hay ahora en la máquina. Si el bueno es el de la bóveda, no marques nada: al aplicar se volverá a escribir el suyo. Solo se comparan huellas: el valor no sale de la máquina."
+    - id: anadir-servicio-aqui
+      titulo: "Añadir un servicio a una máquina"
+      cuando: "Para que la bóveda escriba los secretos de un programa nuevo en esa máquina."
+      pasos:
+        - "Abre la página de la máquina y desbloquea la bóveda."
+        - "Pulsa «Añadir servicio aquí»."
+        - "Rellena «Nuevo servicio» (ver la pestaña Servicios): la máquina ya viene puesta."
+    - id: acceso-directo
+      titulo: "Darle acceso directo a un CT"
+      cuando: "Para un CT que vas a sacar de su nodo: la bóveda pasará a entrar en él por SSH."
+      pasos:
+        - "Antes, registra una passkey de firma en el nodo (Configuración › Firma): sin ella el nodo no lo hace."
+        - "Abre la página del CT y desbloquea la bóveda."
+        - "En «Darle acceso directo», escribe el «Nombre del destino», la «Dirección del CT vista desde la bóveda» y el «Puerto SSH»."
+        - "Pulsa «Darle acceso directo»."
+        - "En «Firmar con tu passkey», lee lo que vas a firmar y pulsa «Firmar con tu passkey»."
+      resultado: "El nodo instala en el CT lo necesario y el CT queda dado de alta como máquina por SSH. El CT necesita SSH y python3."
+    - id: destino-ssh-acciones
+      titulo: "Comprobar, configurar o quitar una máquina por SSH"
+      cuando: "En la página de una máquina por SSH directo."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Comprobar» para ver si responde."
+        - "Pulsa «Enviar configuración» tras actualizar la bóveda (no sale en modo libre)."
+        - "Para dejar de usarla, pulsa «Quitar» y confirma."
+      resultado: "Al quitarla, la página dice qué pegar en la máquina para borrar también allí la clave de la bóveda."
+    - id: revelar-fichero-entero
+      titulo: "Ver un fichero guardado entero"
+      cuando: "Para recuperar un fichero del que la bóveda guarda una copia cifrada entera (por si se pierde la máquina)."
+      pasos:
+        - "En la página de la máquina, baja a «Ficheros guardados enteros»."
+        - "Con la bóveda desbloqueada, pulsa «Revelar» en el fichero."
+        - "Escribe tu frase en «Tu frase otra vez» y pulsa «Revelar»."
+        - "Pulsa «Copiar» si lo necesitas: a los 30 segundos el contenido sale de la página («30 s más» lo alarga)."
+      resultado: "Queda anotado quién lo vio y cuándo, nunca el contenido."
+    - id: root-firmado
+      titulo: "Hacer una tarea de root firmada"
+      cuando: "Cuando la bóveda tiene nivel root en una máquina y necesitas algo de una lista fija: generar o borrar una clave SSH, autorizarla, leer o escribir un fichero, reiniciar un servicio o gestionar un usuario."
+      pasos:
+        - "Ten antes un canal de aviso comprobado (Configuración › Avisos) y una passkey de firma registrada en esa máquina."
+        - "Abre la página de la máquina y desbloquea la bóveda."
+        - "En «Root (firmado)», elige en «Qué» la tarea y rellena solo los campos que pide."
+        - "Pulsa «Firmar y hacer»."
+        - "Revisa lo que vas a firmar y pulsa «Firmar con tu passkey»."
+      resultado: "La propia máquina comprueba tu firma antes de hacerlo, y se avisa por tus canales."
+
+- pestana: servicios
+  titulo: Servicios
+  que_es: "Un servicio es un programa de una máquina y el fichero donde la bóveda deja sus secretos (normalmente un .env). Aquí se crean, se ven sus variables y se cambia cómo se entregan."
+  vistas:
+    - nombre: "Tarjetas, lista o mapa"
+      que: "Los botones de la derecha cambian la vista: «Ver como tarjetas», «Ver como lista» (con su fichero y su plantilla) o «Ver como mapa» (máquina → servicio → secretos)."
+    - nombre: "Pestañas de estado"
+      que: "«Todos», «Hay que actuar», «Por revisar» y «Al día», como en Infraestructura."
+    - nombre: "Página de un servicio"
+      que: "Dónde corre y el estado de su última simulación, «Simular cambios en…», el mapa de sus secretos, «Cómo se entrega», sus «Variables» y, plegado, «Más opciones»: «Datos del servicio», «Valores de configuración», «Destinos de otro formato», «Mover a otra máquina» y «Retirar el servicio»."
+  acciones:
+    - id: nuevo-servicio
+      titulo: "Crear un servicio nuevo"
+      cuando: "Para que la bóveda escriba los secretos de un programa en una máquina."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Nuevo servicio» (o «Añadir servicio aquí» en la página de la máquina)."
+        - "En «1. Dónde», escribe el nombre del programa, el CT donde corre y, si no es el de siempre, el fichero .env."
+        - "En «2. Después de escribir el .env», elige en «Qué reiniciar»: nada, docker compose o un servicio de systemd."
+        - "En «3. Variables secretas», escribe una variable por fila y elige su valor: «Generar uno nuevo», «Pegar el que tengo» o usar un secreto que ya existe."
+        - "Pulsa «Crear y simular cambios»."
+      resultado: "No se escribe nada en la máquina hasta que pulses «Aplicar cambios» en la simulación."
+    - id: abrir-servicio
+      titulo: "Abrir la página de un servicio"
+      cuando: "Para ver sus variables o cambiar cómo se entrega."
+      pasos:
+        - "Pulsa el nombre del servicio en la lista, en una tarjeta o en la página de su máquina."
+    - id: simular-servicio
+      titulo: "Simular y aplicar los cambios de un servicio"
+      cuando: "Tras cambiar algo del servicio, para llevarlo a su máquina."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Simular cambios en…» arriba de la página."
+        - "Lee la simulación y pulsa «Aplicar cambios» (ver «Aplicar cambios en una máquina» en Infraestructura)."
+    - id: asignar-secreto
+      titulo: "Asignar un secreto a una variable"
+      cuando: "Cuando una variable de la plantilla debe recibir un secreto que ya existe."
+      pasos:
+        - "Con la bóveda desbloqueada, en «Variables», busca la variable."
+        - "En su columna «Asignar un secreto», elige el secreto."
+        - "Pulsa «Asignar»."
+      resultado: "Para llevarlo a la máquina, después simula y aplica."
+    - id: variable-secreto-nuevo
+      titulo: "Añadir una variable con un secreto nuevo"
+      cuando: "Cuando el programa necesita un secreto que aún no está en la bóveda."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Añadir una variable con un secreto nuevo», debajo de las variables."
+        - "Escribe la «Variable» en mayúsculas y, si quieres, el «Nombre del secreto»."
+        - "Elige «Cómo se cambia en el futuro»."
+        - "En «Valor», elige «Pegarlo» y pégalo, o «Generarlo» con su longitud y sus caracteres."
+        - "Pulsa «Dar de alta y asignar»."
+    - id: ver-plantilla
+      titulo: "Ver la plantilla y cómo se entrega"
+      cuando: "Para saber qué fichero se escribe, qué se reinicia y qué variables lleva."
+      pasos:
+        - "En la página del servicio, abre «Cómo se entrega»: dónde, fichero, unidad, reinicio, prueba funcional y mundo."
+        - "En «Variables», cada variable dice a qué secreto está asignada o si es «configuración»."
+      resultado: "Si sale «No tiene plantilla», el servicio aún no tiene fichero de plantilla."
+    - id: datos-servicio
+      titulo: "Cambiar los datos del servicio"
+      cuando: "Para cambiar el fichero .env, el nombre de la unidad, qué se reinicia o la prueba funcional."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Más opciones» al final de la página."
+        - "En «Datos del servicio», cambia los campos que necesites."
+        - "Pulsa «Simular el cambio»."
+        - "Revisa «Qué cambia» y pulsa «Aplicar», o «Cancelar»."
+    - id: fijar-valor-configuracion
+      titulo: "Fijar un valor de configuración"
+      cuando: "Para poner una variable que no es secreta (un puerto, una dirección) directamente en la plantilla."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Más opciones» y ve a «Valores de configuración»."
+        - "Escribe la «Variable» (nueva o de configuración existente) y su «Valor»."
+        - "Pulsa «Simular el valor»."
+        - "Revisa la «Diferencia exacta» y pulsa «Aplicar»."
+      resultado: "El valor queda en claro en la plantilla: no pongas aquí nada secreto. Para llevarlo a la máquina, simula y aplica."
+    - id: quitar-valor-configuracion
+      titulo: "Quitar un valor de configuración"
+      cuando: "Cuando una variable de configuración ya no hace falta."
+      pasos:
+        - "En «Valores de configuración», pulsa «Quitar» en su fila."
+        - "Revisa lo que cambia y pulsa «Aplicar»."
+    - id: destino-otro-formato
+      titulo: "Añadir un destino de otro formato"
+      cuando: "Cuando un secreto no va en un .env sino en otro tipo de fichero (yaml, php, un fichero entero, authorized_keys…)."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Más opciones» y ve a «Destinos de otro formato»."
+        - "Pulsa «Añadir un destino de otro formato»."
+        - "Elige el «Secreto» y el «Formato»."
+        - "Escribe el «Fichero» y, si el formato lo pide, la «Clave o variable», la «Sección», el contenedor, el modo o el dueño."
+        - "Pulsa «Simular cambios»: la bóveda lee el fichero real y dice dónde escribiría, con el valor tapado."
+        - "Si «Se puede», pulsa «Aplicar»."
+    - id: editar-destino-otro-formato
+      titulo: "Editar o quitar un destino de otro formato"
+      cuando: "Para corregir un destino de otro formato, por ejemplo uno que sale como «sin formato»."
+      pasos:
+        - "En «Destinos de otro formato», pulsa «Editar» en su fila."
+        - "Corrige los campos; si sale «Este destino no dice su formato», elige el que tiene de verdad."
+        - "Pulsa «Simular cambios» y después «Aplicar»."
+        - "Para quitarlo, pulsa «Quitar» en su fila y después «Aplicar»."
+    - id: mover-servicio
+      titulo: "Mover un servicio a otra máquina"
+      cuando: "Cuando el programa pasa a correr en otra máquina."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Más opciones» y ve a «Mover a otra máquina»."
+        - "Escribe o elige el «Destino nuevo»."
+        - "Pulsa «Simular el traslado»."
+        - "Revisa lo que cambia, pulsa «Aplicar» y confirma."
+      resultado: "El .env de la máquina vieja no se toca."
+    - id: retirar-servicio
+      titulo: "Retirar un servicio"
+      cuando: "Cuando el programa ya no existe y la bóveda debe dejar de llevarlo."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Más opciones» y ve a «Retirar el servicio»."
+        - "Pulsa «Simular la retirada»."
+        - "Revisa lo que cambia, pulsa «Aplicar» y confirma."
+      resultado: "El .env de la máquina no se toca."
+
+- pestana: secretos
+  titulo: Secretos
+  que_es: "Cada contraseña, token o clave que guarda la bóveda, cifrado, y a dónde va. Ningún valor se enseña salvo en «Ver el valor», que pide tu frase otra vez."
+  vistas:
+    - nombre: "Lista"
+      que: "Nombre, tipo, cómo se cambia, servicios que lo usan, último cambio y si está guardado en la bóveda. Se puede buscar, filtrar por «Tipo» (y en «Más filtros», por cómo se cambia o por servicio) y ordenar por «Nombre», «Último cambio» o «En la bóveda»."
+    - nombre: "Pestañas de estado"
+      que: "«Todos», «Hay que actuar», «Por revisar» y «Al día»."
+    - nombre: "Ficha de un secreto"
+      que: "Sus botones («Rotar», «Cambiar valor», «Ver el valor»), su tipo, cómo se cambia, si está guardado, el último cambio, «Más datos» (panel, cómo revocarlo, prueba funcional, nota), «Dónde se usa» con su mapa, y «Historia (diario)»."
+  acciones:
+    - id: buscar-secretos
+      titulo: "Buscar y filtrar secretos"
+      cuando: "Para encontrar un secreto o ver los que tienen algo en común."
+      pasos:
+        - "Escribe en «Buscar» un nombre, un servicio, una máquina, una variable o una nota: la tabla se filtra mientras escribes."
+        - "Si quieres, elige un «Tipo», por ejemplo «Falta en la bóveda» o «Sin cambiar hace más de un año»."
+        - "Pulsa «Filtrar»."
+        - "Para empezar de nuevo, pulsa «Quitar filtros»."
+    - id: abrir-ficha
+      titulo: "Abrir la ficha de un secreto"
+      cuando: "Para ver dónde se usa un secreto o trabajar con él."
+      pasos:
+        - "Pulsa su nombre en la lista."
+      resultado: "Sin desbloquear solo se ve la información; los botones salen con la bóveda desbloqueada."
+    - id: nuevo-secreto
+      titulo: "Guardar un secreto nuevo"
+      cuando: "Para dar de alta en la bóveda un valor que aún no tiene."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Nuevo secreto»."
+        - "Escribe el «Nombre» (minúsculas, cifras y guion bajo) y elige el «Tipo»."
+        - "En «Qué es», deja «Una contraseña, un token o un texto» o elige una clave."
+        - "Elige «Cómo se cambia en el futuro» y, si quieres, el «Panel del proveedor» y una «Nota» (sin valores)."
+        - "En «Valor», elige «Pegarlo» y pégalo, o «Generarlo» con su longitud y sus caracteres."
+        - "Pulsa «Guardar en el vault»."
+      resultado: "El valor se guarda cifrado y no se vuelve a enseñar. Para que llegue a un programa, asígnalo en la página del servicio."
+    - id: ver-valor
+      titulo: "Ver el valor de un secreto"
+      cuando: "Cuando necesitas el valor de verdad, por ejemplo para pegarlo en otro sitio."
+      pasos:
+        - "Abre la ficha con la bóveda desbloqueada y pulsa «Ver el valor»."
+        - "Escribe tu frase en «Tu frase otra vez» y pulsa «Ver el valor»."
+        - "Pulsa «Copiar» si lo necesitas. A los 30 segundos el valor sale de la página («30 s más» lo alarga)."
+      resultado: "Se enseña una sola vez y queda anotado quién lo vio y cuándo, nunca el valor."
+    - id: cambiar-valor
+      titulo: "Cambiar el valor de un secreto"
+      cuando: "Cuando tienes un valor nuevo para un secreto de servicios."
+      pasos:
+        - "Abre la ficha con la bóveda desbloqueada y pulsa «Cambiar valor»."
+        - "Revisa en «Dónde se escribirá» a qué máquinas va."
+        - "En «Valor», elige «Pegarlo» y pégalo, o «Generarlo»."
+        - "Pulsa «Simular cambios»."
+        - "Revisa el plan y pulsa «Cambiar el valor», o «Volver sin cambiar nada»."
+      resultado: "Se guarda el valor nuevo, se escribe en cada máquina, se reinician sus servicios y se comprueba. Los secretos de infraestructura no se cambian desde la web."
+    - id: rotar
+      titulo: "Rotar un secreto"
+      cuando: "Para cambiar un secreto por uno nuevo en todos los sitios donde se usa, por ejemplo si se ha filtrado o es viejo."
+      pasos:
+        - "Abre la ficha con la bóveda desbloqueada y pulsa «Rotar»."
+        - "Revisa «Dónde se usa» y «Copias no declaradas». Si hace falta, pulsa «Volver a buscar copias»."
+        - "Si el valor nuevo lo da un proveedor, genéralo en su panel, pégalo en «Valor nuevo» y pulsa «Ensayar»."
+        - "Si la bóveda lo genera, pulsa «Simular la rotación»."
+        - "Revisa el plan y la simulación de cada máquina."
+        - "Pulsa «Rotar de verdad» y confirma."
+        - "Si el secreto viene de un proveedor, revoca el valor viejo en su panel: rotar no lo revoca."
+      resultado: "Si sale «No se rota desde la web», la página dice por qué y, si lo hay, el procedimiento a mano."
+    - id: rotar-derivada
+      titulo: "Rotar una contraseña que genera una herramienta"
+      cuando: "Cuando la página de rotar dice que la bóveda genera la contraseña con una herramienta para un usuario."
+      pasos:
+        - "Pulsa «Simular la rotación»."
+        - "Pulsa «Generar y entregar la contraseña»."
+        - "Copia la contraseña del fichero que indica la página y guárdala."
+        - "Pulsa «Ya la tengo guardada: cambiar el servidor» y confirma, o «Cancelar (no cambia nada)»."
+    - id: marcar-copia-bd
+      titulo: "Cerrar una rotación con copias en bases de datos"
+      cuando: "Cuando, tras rotar, sale «Copias en bases de datos por marcar»: la rotación queda abierta hasta marcarlas."
+      pasos:
+        - "Cambia el valor en esa base de datos con el valor nuevo."
+        - "Escribe en «Huella del valor nuevo» los 10 primeros caracteres de su huella."
+        - "Pulsa «Marcar como hecha»."
+    - id: retirar-secreto
+      titulo: "Retirar un secreto"
+      cuando: "Cuando un secreto ya no se usa en ningún sitio."
+      pasos:
+        - "Abre la ficha con la bóveda desbloqueada y abre «Más acciones: retirar»."
+        - "Pulsa «Retirar»."
+        - "Lee «Qué hará»: de qué plantillas se quita y en qué máquinas se entrega."
+        - "Pulsa «Simular la retirada»."
+        - "Pulsa «Retirar de verdad» y confirma."
+        - "Revoca el valor en el proveedor: borrar no revoca."
+      resultado: "Si sale «La bóveda no puede retirarlo sola», tiene destinos sin servicio que hay que quitar a mano en el repo de datos."
+
+- pestana: claves-ssh
+  titulo: Claves SSH
+  que_es: "Las claves que guarda la bóveda (SSH y WireGuard) y a dónde van, y qué claves aceptan de verdad tus máquinas. Aquí solo se ve la parte pública y su huella: la privada no sale de la bóveda."
+  vistas:
+    - nombre: "Lista"
+      que: "Un bloque por máquina con las claves que entran en ella, y el grupo «Sin destinos» con las que solo están en la bóveda."
+    - nombre: "Ver como mapa"
+      que: "Dónde está cada clave y dónde entra. Al pulsar una clave se abre su detalle, con «Abrir la clave» y «Rotar»."
+    - nombre: "Quién entra dónde"
+      que: "Lo que dice cada máquina: qué claves privadas tienen sus usuarios (solo la huella) y qué claves aceptan, como qué usuario. Avisa si una clave entra y no se sabe de quién es, o si una misma clave entra en muchas máquinas."
+    - nombre: "Claves generadas en sus máquinas"
+      que: "Las que generó la bóveda dentro de la máquina que las usa: la privada no ha salido de allí."
+    - nombre: "La clave con la que entra la bóveda"
+      que: "La clave propia con la que la bóveda entra en sus nodos y destinos, con el botón «Clave de entrada»."
+  acciones:
+    - id: nueva-clave
+      titulo: "Crear una clave nueva"
+      cuando: "Para que la bóveda genere o guarde una clave SSH o WireGuard."
+      pasos:
+        - "Con la bóveda desbloqueada, pulsa «Nueva clave»."
+        - "Se abre «Nuevo secreto» con «Qué es» ya puesto en clave SSH; cámbialo si es WireGuard."
+        - "Escribe el «Nombre» y elige cómo se cambia."
+        - "En «Valor», elige «Generarlo» para una nueva o «Pegarlo» para una que ya tienes."
+        - "Pulsa «Guardar en el vault»."
+      resultado: "La parte pública se enseña en la ficha, en «Parte pública (no es secreta)»."
+    - id: mapa-claves
+      titulo: "Ver las claves como mapa"
+      cuando: "Para ver de un vistazo qué clave entra en qué máquina."
+      pasos:
+        - "Pulsa «Ver como mapa»."
+        - "Pulsa una clave para ver su detalle."
+        - "Pulsa «Abrir la clave» para ir a su ficha, o «Rotar» (con la bóveda desbloqueada)."
+    - id: mirar-claves
+      titulo: "Mirar las claves de las máquinas"
+      cuando: "Para saber quién puede entrar en cada máquina de verdad, no solo lo que guarda la bóveda."
+      pasos:
+        - "Con la bóveda desbloqueada, en «Quién entra dónde», pulsa «Mirar las claves de las máquinas»."
+        - "Lee cada clave: dónde está su privada y en qué máquinas entra."
+        - "Fíjate en los avisos en rojo, como «Entra y no se sabe de quién es»."
+      resultado: "Se cruzan por la huella; el contenido de una clave no sale de la máquina. Lo que dijo cada máquina sale también en su página, en «Claves SSH de esta máquina»."
+    - id: rotar-clave-ssh
+      titulo: "Rotar una clave SSH"
+      cuando: "Para cambiar una clave por otra nueva en todas las máquinas donde entra."
+      pasos:
+        - "Abre la clave (desde la lista o con «Abrir la clave»)."
+        - "Sigue «Rotar un secreto» de la pestaña Secretos."
+    - id: rotar-clave-entrada
+      titulo: "Rotar la clave de entrada de la bóveda"
+      cuando: "Para cambiar la clave con la que la bóveda entra en sus nodos y destinos, sin dejar a nadie fuera."
+      pasos:
+        - "Pulsa «Clave de entrada»."
+        - "Pulsa «Rotar la clave de entrada»."
+        - "Si sale que algún sitio tiene passkeys registradas, pulsa «Firmar con tu passkey» y firma."
+        - "Mientras está a medias, pulsa «Seguir» para avanzar, o «Cancelar» mientras aún se está añadiendo la nueva."
+        - "Revisa la tabla: cada sitio sale con su estado."
+        - "Si la página te da una orden para los nodos de Proxmox, pégala en la Shell de cada nodo cuando ya entre con la nueva."
+      resultado: "La nueva se añade, se comprueba y después se quita la vieja. Cada paso se avisa por tus canales."
+
+- pestana: actividad
+  titulo: Actividad
+  que_es: "El historial de la bóveda: cada operación (entregas, rotaciones, importaciones…) y lo que se hizo en la web, por días y con quién lo hizo."
+  vistas:
+    - nombre: "Línea de tiempo"
+      que: "Un bloque por día, con la hora, si fue una «Operación» o algo de la «Web», qué fue y quién lo hizo."
+    - nombre: "Filtros"
+      que: "«Buscar», «Qué enseñar» («Todo», «Operaciones» o «Uso de la web») y la casilla «Incluir cada página vista»."
+  acciones:
+    - id: filtrar-actividad
+      titulo: "Buscar en la actividad"
+      cuando: "Para saber qué pasó con un secreto, un programa o una persona."
+      pasos:
+        - "Escribe en «Buscar» un secreto, un programa o una persona."
+        - "En «Qué enseñar», elige «Todo», «Operaciones» o «Uso de la web»."
+        - "Marca «Incluir cada página vista» si quieres ver también cada página que se abrió."
+        - "Pulsa «Filtrar»."
+        - "Para volver a verlo todo, pulsa «Quitar filtros»."
+    - id: ver-mas-antiguas
+      titulo: "Ver actividad más antigua"
+      cuando: "Cuando lo que buscas no está entre lo más reciente."
+      pasos:
+        - "Baja hasta el final y pulsa «Ver más antiguas»."
+      resultado: "Si ya no sale el botón, usa «Buscar» para llegar a lo anterior."
+
+- pestana: miembros
+  titulo: Miembros
+  que_es: "Quién puede entrar en la web y los agentes que pueden leer y proponer cambios. La bóveda no tiene roles: quien entra y además desbloquea con la frase puede hacerlo todo."
+  vistas:
+    - nombre: "Personas"
+      que: "Cada persona que puede entrar, con su contraseña, sus passkeys y sus sesiones abiertas. Para añadir a alguien, la página enseña la orden que imprime un enlace de un solo uso en la consola de la bóveda."
+    - nombre: "Agentes"
+      que: "Cuántos tokens de agente están activos, con los botones «Tokens de agente» e «Historial de propuestas»."
+    - nombre: "Mi acceso"
+      que: "Tus passkeys de entrada, tu contraseña y tus sesiones."
+  acciones:
+    - id: anadir-passkey-entrada
+      titulo: "Añadir una passkey para entrar"
+      cuando: "Para entrar en la web con una llave o con el móvil en vez de con la contraseña."
+      pasos:
+        - "Pulsa «Mi acceso» (en tu fila de Personas o abajo en el menú)."
+        - "En «Passkeys», escribe el «Nombre de la passkey» (por ejemplo, portátil o móvil)."
+        - "Escribe «Tu contraseña actual»."
+        - "Pulsa «Añadir passkey» y sigue lo que te pida el navegador."
+    - id: borrar-passkey-entrada
+      titulo: "Borrar una passkey de entrada"
+      cuando: "Si pierdes un dispositivo o ya no lo usas."
+      pasos:
+        - "En «Mi acceso», busca la passkey en la tabla."
+        - "Pulsa «Borrar» y confirma."
+      resultado: "Se cierran las sesiones que abrió esa passkey."
+    - id: cambiar-contrasena
+      titulo: "Cambiar tu contraseña"
+      cuando: "Cuando quieras cambiar la contraseña con la que entras."
+      pasos:
+        - "En «Mi acceso», ve a «Contraseña»."
+        - "Escribe la «Actual», la «Nueva» y «Repítela»."
+        - "Pulsa «Cambiar»."
+    - id: cerrar-sesiones
+      titulo: "Cerrar las demás sesiones"
+      cuando: "Si crees que alguien tiene abierta tu sesión en otro sitio."
+      pasos:
+        - "En «Mi acceso», ve a «Sesiones»."
+        - "Pulsa «Cerrar las demás»."
+    - id: crear-token-agente
+      titulo: "Crear un token de agente"
+      cuando: "Para que un agente pueda leer la bóveda o proponer cambios."
+      pasos:
+        - "Pulsa «Tokens de agente»."
+        - "En «Crear un token», escribe un «Nombre»."
+        - "En «Alcance», elige «solo leer» o «leer y proponer»."
+        - "Pulsa «Crear token»."
+        - "Copia el token en la pantalla siguiente: solo se enseña esa vez."
+    - id: revocar-token-agente
+      titulo: "Revocar un token de agente"
+      cuando: "Si un agente ya no debe entrar, o sale «en cuarentena»."
+      pasos:
+        - "Pulsa «Tokens de agente»."
+        - "Pulsa «Revocar» en su fila y confirma."
+      resultado: "Deja de poder entrar."
+    - id: revisar-propuesta
+      titulo: "Revisar una propuesta de un agente"
+      cuando: "Cuando el Resumen enseña una propuesta de un agente."
+      pasos:
+        - "Pulsa «Revisarla» en el Resumen, o ábrela desde «Historial de propuestas»."
+        - "Lee «Lo que propone» y el «Motivo del agente»."
+        - "Si estás de acuerdo, pulsa «Aprobar lo que veo». Si no, pulsa «Rechazar»."
+        - "Ya aprobada, pulsa «Simular cambios» (si el secreto es nuevo, el valor lo pones tú) y aplica."
+        - "Si es una rotación, pulsa «Ir a rotar» y, al terminar, «Marcar hecha»."
+      resultado: "Si sale «Sospechosa», la propuesta lleva un valor guardado en la bóveda y no se puede aprobar: recházala."
+
+- pestana: configuracion
+  titulo: Configuración
+  que_es: "Dónde guarda la bóveda su copia, qué versión tiene, por dónde te avisa, las passkeys que firman lo delicado y la ayuda. Repositorio, Versiones, Avisos y Firma solo se abren con la bóveda desbloqueada."
+  vistas:
+    - nombre: "Repositorio"
+      que: "La copia remota cifrada (a dónde se sube y si hay cosas por subir o por traer), la copia local y qué datos están aceptados."
+    - nombre: "Versiones"
+      que: "La versión instalada, la mínima, el firmante fijado y la lista de versiones con su firma."
+    - nombre: "Avisos"
+      que: "Los canales (correo, Telegram o webhook), la «Comprobación nocturna» y los «Últimos avisos»."
+    - nombre: "Firma"
+      que: "Las passkeys de firma: no sirven para entrar, firman lo que cada máquina reserva a tu firma. Cada una lleva la orden que hay que pegar en cada máquina."
+    - nombre: "Ayuda"
+      que: "Arriba, el informe técnico; después, estos tutoriales; y al final, plegadas, las explicaciones de cada botón «i»."
+  acciones:
+    - id: probar-repositorio
+      titulo: "Probar la conexión con la copia remota"
+      cuando: "Si dudas de que la bóveda llegue a su copia remota."
+      pasos:
+        - "Abre Configuración › Repositorio."
+        - "Pulsa «Probar la conexión»."
+    - id: traer
+      titulo: "Traer lo nuevo de la copia remota"
+      cuando: "Cuando alguien ha cambiado los datos desde otro sitio y quieres tenerlos aquí."
+      pasos:
+        - "Abre Configuración › Repositorio."
+        - "Pulsa «Traer» y confirma."
+        - "Ve al Resumen: lo que no escribió esta bóveda sale en «Pendiente» como algo por aceptar."
+        - "Pulsa «Revisar y aceptar», lee lo que cambió, escribe tu frase y pulsa «Aceptar esta versión y estos datos» (o «Aceptar y poner al día»)."
+      resultado: "Hasta que lo aceptas, lo traído es solo un dato: la bóveda queda en solo lectura y no lo usa para entregar."
+    - id: subir
+      titulo: "Subir lo guardado a la copia remota"
+      cuando: "Cuando hay cambios guardados que aún no están en la copia remota."
+      pasos:
+        - "Abre Configuración › Repositorio."
+        - "Pulsa «Subir» y confirma."
+      resultado: "Normalmente es más cómodo el botón «Publicar» de la cabecera, que guarda y sube de una vez."
+    - id: elegir-copia-remota
+      titulo: "Elegir o cambiar la copia remota"
+      cuando: "La primera vez, o si quieres mover la copia a otro sitio."
+      pasos:
+        - "Crea un repositorio privado y vacío en tu proveedor de git, o en una carpeta de otro disco."
+        - "En Configuración › Repositorio, abre «Elegir una copia remota» (o «Cambiar la copia remota»)."
+        - "Pega en «Dirección del repo» su dirección SSH, o la ruta de la carpeta, y pulsa «Siguiente»."
+        - "Copia la clave que enseña la bóveda y regístrala en el repositorio como clave de despliegue, con permiso de escritura."
+        - "Elige la huella del servidor que coincide con la que publica tu proveedor."
+        - "Pulsa «Conectar»."
+      resultado: "Se guarda el remoto y se prueba que la clave entra. No sube nada: eso es «Subir» o «Publicar», después."
+    - id: dejar-copia-remota
+      titulo: "Dejar de usar la copia remota"
+      cuando: "Si ya no quieres que la bóveda suba a ese sitio."
+      pasos:
+        - "En Configuración › Repositorio, pulsa «Dejar de usarla» y confirma."
+      resultado: "No se borra nada, ni allí ni aquí. Sin copia remota, si se pierde este servidor se pierden los secretos."
+    - id: actualizar-version
+      titulo: "Actualizar la bóveda a una versión nueva"
+      cuando: "Cuando hay una versión nueva (lo avisa también la página de desbloquear)."
+      pasos:
+        - "Abre Configuración › Versiones."
+        - "En «Etiquetas», pulsa «Actualizar desde el origen»."
+        - "Busca la última versión: su firma tiene que salir «válida»."
+        - "Escribe su etiqueta exacta en el campo de su fila."
+        - "Pulsa «Instalar» seguido de la etiqueta."
+      resultado: "La web se corta unos segundos mientras cambia de versión. Las versiones intermedias van incluidas. Después conviene «Enviar la configuración a todos los nodos» en Infraestructura."
+    - id: volver-version
+      titulo: "Volver a una versión anterior"
+      cuando: "Si la versión nueva da problemas."
+      pasos:
+        - "Abre Configuración › Versiones."
+        - "En la fila de la versión, escribe su etiqueta exacta."
+        - "Pulsa «Volver a esta»."
+      resultado: "Solo se puede volver a versiones firmadas que no bajen de la versión mínima. Por debajo, solo desde la consola."
+    - id: alta-canal-aviso
+      titulo: "Dar de alta un canal de aviso"
+      cuando: "Para enterarte cuando algo se mueve: entradas desde un sitio nuevo, passkeys nuevas, operaciones a medias, lo que encuentre la comprobación nocturna."
+      pasos:
+        - "Abre Configuración › Avisos."
+        - "Abre «Dar de alta un canal»."
+        - "Elige «Correo», «Telegram» o «Webhook»."
+        - "Rellena el «Nombre» y los datos del canal que pide la página."
+        - "Pulsa «Guardar y mandar el código»."
+        - "Escribe en «Código» el número de seis cifras que te ha llegado y pulsa «Comprobar»."
+      resultado: "El canal sale como «comprobado» y desde entonces se usa. Si no te llegó, pulsa «Otro código»."
+    - id: probar-canal-aviso
+      titulo: "Probar o quitar un canal de aviso"
+      cuando: "Para comprobar que un canal sigue funcionando, o cuando ya no lo quieres."
+      pasos:
+        - "En Configuración › Avisos, pulsa «Enviar prueba» en el canal."
+        - "Para quitarlo, pulsa «Quitar» y confirma."
+    - id: comprobacion-nocturna
+      titulo: "Programar la comprobación nocturna"
+      cuando: "Para que cada noche la bóveda mire si los nodos y destinos contestan y si algo cambió fuera de ella."
+      pasos:
+        - "En Configuración › Avisos, ve a «Comprobación nocturna»."
+        - "Escribe la «Hora» (por ejemplo 03:30) y pulsa «Guardar». Vacía, no se hace."
+        - "Para hacerla ya, pulsa «Comprobar ahora»."
+      resultado: "Debajo sale cuándo fue la última y qué encontró, o «Todo en orden»."
+    - id: passkey-firma
+      titulo: "Añadir una passkey de firma"
+      cuando: "Para que nadie que tomara la bóveda pueda cambiar permisos en tus máquinas: esas operaciones solo se hacen con tu firma."
+      pasos:
+        - "Abre Configuración › Firma."
+        - "En «Añadir una passkey de firma», escribe un «Nombre (para reconocerla)»."
+        - "Pulsa «Añadir passkey de firma» y sigue lo que te pida el navegador."
+        - "Registra al menos dos, por si pierdes una."
+      resultado: "La passkey sale en «Passkeys de firma» con su huella y su orden."
+    - id: registrar-firma-en-nodo
+      titulo: "Registrar la passkey de firma en cada máquina"
+      cuando: "Después de añadir una passkey de firma: cada máquina tiene que conocerla para aceptar tu firma."
+      pasos:
+        - "En Configuración › Firma, busca la passkey en «Passkeys de firma»."
+        - "Copia la orden que sale debajo."
+        - "Pégala en la consola de cada máquina como root; en un nodo de Proxmox, en la Shell del nodo."
+        - "Comprueba que la huella que escribe la consola es la que enseña la página."
+      resultado: "Desde entonces, esa máquina solo hace lo reservado a tu firma si lo firmas con esa passkey."
+    - id: quitar-passkey-firma
+      titulo: "Quitar una passkey de firma"
+      cuando: "Si pierdes la llave o ya no la usas."
+      pasos:
+        - "En Configuración › Firma, pulsa «Quitar» en la passkey y confirma."
+        - "Pega en cada máquina, como root, la orden que enseña la página para quitarla también allí."
+      resultado: "Cada máquina la sigue aceptando hasta que la quites de su consola."
+    - id: firmar-lote
+      titulo: "Firmar con tu passkey"
+      cuando: "Cuando una acción (acceso directo, clave de entrada, root firmado) te lleva a la página «Firmar con tu passkey»."
+      pasos:
+        - "Lee la lista de lo que vas a firmar y, si es un fichero, su contenido entero."
+        - "Pulsa «Firmar con tu passkey» y usa tu passkey de firma."
+      resultado: "Caduca a los pocos minutos: si tardas, vuelve a empezar la acción."
+    - id: informe-tecnico
+      titulo: "Copiar el informe técnico para pedir ayuda"
+      cuando: "Si algo no funciona y vas a pedir ayuda a alguien."
+      pasos:
+        - "Abre Configuración › Ayuda."
+        - "Pulsa «Ver el informe técnico», arriba del todo."
+        - "Copia el texto de «Para pedir ayuda» tal cual."
+        - "Si quieres ver más, abre «Ver el detalle»."
+      resultado: "El informe lleva versión, datos aceptados, huellas y coherencia, solo con nombres y cuentas: ningún valor ni nombre de secreto."
+    - id: ayuda-botones
+      titulo: "Ver qué significa una opción"
+      cuando: "Si dudas de qué hace un campo o un botón."
+      pasos:
+        - "Pulsa el botón «i» redondo que hay junto a la opción."
+        - "Lee la explicación y pulsa «Entendido»."
+      resultado: "Todas esas explicaciones están también al final de la página Ayuda, plegadas en «Qué significa cada botón «i»»."

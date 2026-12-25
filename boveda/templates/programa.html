@@ -114,7 +114,7 @@
 <h2>Destinos de otro formato{{ ayuda("programa.otros_formatos") }}</h2>
 <div class="tabla"><table><caption class="solo-lector">Destinos de otro formato</caption>
 <tr><th scope="col">Secreto</th><th scope="col">CT</th><th scope="col">Formato</th><th scope="col">Fichero</th><th scope="col">Clave</th>{% if desbloqueada %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}</tr>
-{% for o in otros %}<tr><td><a href="{{ url_for('ver_secreto', nombre=o.secreto) }}">{{ o.secreto }}</a></td><td>{{ o.ct }}</td><td>{{ o.formato }}</td>
+{% for o in otros %}<tr><td><a href="{{ url_for('ver_secreto', nombre=o.secreto) }}">{{ o.secreto }}</a></td><td>{{ o.ct }}</td><td>{% if o.sin_formato %}<span class="etiqueta mal">sin formato</span>{% else %}{{ o.formato }}{% endif %}</td>
   <td><code>{{ o.fichero }}</code>{% if o.dentro %} <span class="suave">en {{ o.dentro }}</span>{% endif %}{% if o.modo or o.dueno %} <span class="suave">{{ o.modo }} {{ o.dueno }}</span>{% endif %}</td>
   <td>{% if o.clave %}<code>{{ o.clave }}</code>{% elif o.seccion %}<span class="suave">sección {{ o.seccion }}</span>{% else %}<span class="suave">fichero entero</span>{% endif %}</td>
   {% if desbloqueada %}<td>

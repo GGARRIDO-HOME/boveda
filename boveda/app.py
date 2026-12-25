@@ -531,6 +531,10 @@ def avisos_rapidos(a: dict) -> list:
     return avisos
 
 
+def _en_vault(clave: str, claves) -> bool:
+    return clave in claves or any(str(c).startswith(clave + "__") for c in claves)
+
+
 def ficha(nombre: str, seccion: str, e, vault: dict) -> dict:
     e = e if isinstance(e, dict) else {}
     destinos = [d for d in (e.get("destinos") or []) if isinstance(d, dict)]
@@ -543,7 +547,10 @@ def ficha(nombre: str, seccion: str, e, vault: dict) -> dict:
         # como «hace más de un año»).
         "rotado": str(e.get("rotado") or e.get("creado") or ""), "panel": panel_de(e.get("panel") or e.get("revocar")),
         "panel_texto": str(e.get("panel") or ""), "revocar": str(e.get("revocar") or ""),
-        "nota": str(e.get("nota") or ""), "en_vault": clave in vault.get(seccion, set()),
+        # 0.9.11: un secreto partido (pdm_tokens → pdm_tokens__n5, …; la regla de vault/poner.py) está en el vault si
+        # está alguna de sus subclaves. Antes salía «falta en el vault» y contaba como «actuar» en el Resumen.
+        "nota": str(e.get("nota") or ""), "en_vault": _en_vault(clave, vault.get(seccion) or ()),
+        "partido": clave not in (vault.get(seccion) or ()) and _en_vault(clave, vault.get(seccion) or ()),
         "rol": str(e.get("rol") or ""), "herramienta": str(e.get("herramienta") or ""),
         "usuario": str(e.get("usuario") or ""), "procedimiento": str(e.get("procedimiento") or ""),
         "aviso_rotacion": str(e.get("aviso_rotacion") or ""),
@@ -871,6 +878,14 @@ MODO_DESTINO = re.compile(r"^0[0-7]{3}$")
 CAMPOS_ENSAYO_DESTINO = ("ct", "servicio", "formato", "fichero", "clave", "var", "seccion", "dentro", "modo", "dueno")
 
 
+def _sin_formato(d: dict) -> bool:
+    """0.9.11: un destino con fichero pero sin formato que no es un .env (p. ej. un config.php al que le falta
+    `formato: php`). Sin formato se trata como un .env o como fichero entero, y así se puede corregir con «Editar»."""
+    fichero = str(d.get("fichero") or "")
+    nombre = fichero.rsplit("/", 1)[-1]
+    return fichero.startswith("/") and not (nombre.endswith(".env") or nombre.startswith(".env"))
+
+
 def _destinos_formateados(svc: str) -> list:
     """Destinos de cualquier formato que escriben en este programa. `indice` es la posición del destino
     en la lista `destinos` de su secreto (la misma que usa el registro y la entrega)."""
@@ -879,8 +894,9 @@ def _destinos_formateados(svc: str) -> list:
     for seccion in S.SECCIONES:
         for nombre, e in (mapa.get(seccion) or {}).items():
             for i, d in enumerate(((e or {}).get("destinos") or [])):
-                if isinstance(d, dict) and d.get("servicio") == svc and d.get("formato"):
-                    out.append({"secreto": nombre, "indice": i, "ct": d.get("ct"), "formato": d["formato"],
+                if isinstance(d, dict) and d.get("servicio") == svc and (d.get("formato") or _sin_formato(d)):
+                    out.append({"secreto": nombre, "indice": i, "ct": d.get("ct"), "formato": d.get("formato") or "",
+                                "sin_formato": not d.get("formato"),
                                 "fichero": d.get("fichero") or "—", "clave": d.get("clave") or d.get("var") or "",
                                 "seccion": d.get("seccion") or "", "dentro": d.get("dentro") or "",
                                 "modo": d.get("modo") or "", "dueno": d.get("dueno") or ""})
@@ -2336,8 +2352,9 @@ def _registrar(app: Flask) -> None:
 
     @app.get("/ayuda")
     def ayuda():
-        """Todas las ayudas en una página: a donde lleva el «ⓘ» sin JavaScript, y el glosario."""
-        return render_template("ayuda.html", secciones=AY.por_secciones())
+        """0.9.11: el informe técnico, los tutoriales por pestaña y, plegadas, las explicaciones de cada «i» (a donde
+        lleva el botón sin JavaScript)."""
+        return render_template("ayuda.html", secciones=AY.por_secciones(), tutoriales=AY.tutoriales())
 
     @app.get("/actividad")
     def actividad():
@@ -3314,7 +3331,7 @@ def _registrar(app: Flask) -> None:
                 if not r.ok:
                     break
             if ok:
-                if f["en_vault"]:
+                if f["en_vault"] and not f.get("partido"):    # las subclaves de uno partido no se quitan desde aquí
                     r = motor().quitar_del_vault(nombre, f["seccion"], g.sesion.clave())
                     if not r.ok:
                         ext("diario").cerrar(op, "fallo-vault")

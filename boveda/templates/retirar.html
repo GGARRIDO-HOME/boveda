@@ -16,7 +16,7 @@
 <ol>
   {% for l in plan.lineas %}<li>Quita <code>{{ l.var }}</code> de la plantilla de <a href="{{ url_for('ver_programa', svc=l.svc) }}">{{ l.svc }}</a>.</li>{% endfor %}
   {% for ct in plan.cts %}<li>Entrega en la máquina {{ ct }} y comprueba que queda idéntica.</li>{% endfor %}
-  <li>{{ "Lo quita del vault" if s.en_vault else "No está en el vault: nada que quitar ahí" }} ({{ s.seccion }}) y su entrada del mapa, con sus destinos.</li>
+  <li>{{ "Va partido en varias claves del vault: esas se quitan desde la consola" if s.partido else ("Lo quita del vault" if s.en_vault else "No está en el vault: nada que quitar ahí") }} ({{ s.seccion }}) y su entrada del mapa, con sus destinos.</li>
   <li>Regenera las huellas.</li>
   <li>Recuerda revocarlo fuera, en el proveedor.</li>
 </ol>

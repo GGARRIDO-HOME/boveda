@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boveda"
-version = "0.9.10"
+version = "0.9.11"
 description = "Interfaz web para gestionar los secretos de la instalación (sops+age) sin terminal"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,7 +24,7 @@ boveda-ayudante = "boveda.ayudante:consola"
 include = ["boveda*"]
 
 [tool.setuptools.package-data]
-boveda = ["templates/*.html", "templates/**/*.html", "static/*", "ayudas.yaml"]
+boveda = ["templates/*.html", "templates/**/*.html", "static/*", "ayudas.yaml", "tutoriales.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

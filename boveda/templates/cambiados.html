@@ -50,4 +50,5 @@
   escribir su valor. Si un secreto también va a otras máquinas, quedarte con el nuevo hará que la próxima vez que
   apliques allí se escriba ese valor.</p>
 {% endif %}
+<p><a class="boton secundario" id="cambiados-volver" href="{{ url_for('maquina', destino=destino) }}">Volver a {{ m.texto }}</a></p>
 {% endblock %}

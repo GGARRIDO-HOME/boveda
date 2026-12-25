@@ -2,13 +2,45 @@
 {% block titulo %}Ayuda{% endblock %}
 {% block contenido %}
 <h1>Ayuda</h1>
-<p class="suave">Lo que significa cada palabra y cada opción de la bóveda. En las páginas, el botón
-<strong>i</strong> redondo junto a una opción abre su explicación.</p>
-<p>Si pides ayuda a alguien, copia el <a href="{{ url_for('salud') }}">informe técnico</a>: versión, datos aceptados,
-huellas y coherencia, solo con nombres y cuentas, sin ningún valor.</p>
+<p class="suave">Cómo se hace cada cosa, pestaña por pestaña. En las páginas, el botón <strong>i</strong> redondo junto a
+una opción explica esa opción.</p>
+
+<section id="informe" class="caja-ayuda">
+<h2>Informe técnico</h2>
+<p>Versión, datos aceptados, huellas y coherencia de la bóveda, solo con nombres y cuentas, sin ningún valor. Si pides
+ayuda a alguien, cópialo entero.</p>
+<p><a class="boton" href="{{ url_for('salud') }}">Ver el informe técnico</a></p>
+</section>
+
+{% if tutoriales %}
+<nav aria-label="Tutoriales por pestaña" id="indice-tutoriales">
+<h2>Tutoriales</h2>
+<ul class="indice">{% for p in tutoriales %}<li><a href="#tut-{{ p.pestana }}">{{ p.titulo }}</a></li>{% endfor %}</ul>
+</nav>
+{% for p in tutoriales %}
+<section id="tut-{{ p.pestana }}" class="tutorial">
+<h2>{{ p.titulo }}</h2>
+{% if p.que_es %}<p>{{ p.que_es }}</p>{% endif %}
+{% if p.vistas %}<h3>Qué se ve</h3>
+<dl>{% for v in p.vistas %}<dt>{{ v.nombre }}</dt><dd>{{ v.que }}</dd>{% endfor %}</dl>{% endif %}
+{% if p.acciones %}<h3>Qué puedes hacer</h3>
+{% for x in p.acciones %}
+<details class="paso-a-paso" id="tut-{{ x.id }}">
+  <summary>{{ x.titulo }}</summary>
+  {% if x.cuando %}<p class="suave">{{ x.cuando }}</p>{% endif %}
+  <ol>{% for s in x.pasos %}<li>{{ s }}</li>{% endfor %}</ol>
+  {% if x.resultado %}<p><strong>Qué verás:</strong> {{ x.resultado }}</p>{% endif %}
+</details>
+{% endfor %}{% endif %}
+</section>
+{% endfor %}
+{% endif %}
+
+<details id="explicaciones">
+<summary>Qué significa cada botón «i»</summary>
 {% set nombres = {"glosario": "Palabras de la bóveda"} %}
 {% for seccion, entradas in secciones %}
-<h2 id="sec-{{ seccion }}">{{ nombres.get(seccion, seccion|replace("_", " ")|capitalize) }}</h2>
+<h3 id="sec-{{ seccion }}">{{ nombres.get(seccion, seccion|replace("_", " ")|capitalize) }}</h3>
 <dl class="glosario">
   {% for ancla, a in entradas %}
   <dt id="{{ ancla }}">{{ a.titulo }}</dt>
@@ -18,4 +50,5 @@ huellas y coherencia, solo con nombres y cuentas, sin ningún valor.</p>
   {% endfor %}
 </dl>
 {% endfor %}
+</details>
 {% endblock %}
