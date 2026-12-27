@@ -3,6 +3,8 @@
 - Testigos: un secreto aleatorio (`bvda_…`) por agente y alcance. En disco solo va
   su SHA-256. Un testigo no desbloquea la bóveda ni llega nunca a la identidad age:
   la API no lee cookies ni sesiones.
+- Conexión por la red local (0.11.0): el dueño da un CÓDIGO de un solo uso, que dice a dónde llamar y con qué
+  huella; el agente lo canjea por su testigo, que solo vale desde las máquinas que dijo el dueño (`desde`).
 - Identificadores: opacos. Un HMAC-SHA256 del nombre con una clave de la bóveda
   (en el estado, fuera del repo de datos). Nunca se derivan del VALOR de un secreto:
   el sha256[:10] de un valor de poca entropía se saca por fuerza bruta.
@@ -15,6 +17,7 @@
 - Ninguna respuesta de la API lleva un valor, una huella, una longitud ni nada
   derivado del valor. Una propuesta con un valor del vault se rechaza.
 """
+import base64
 import datetime
 import hashlib
 import hmac
@@ -27,6 +30,7 @@ import threading
 
 import yaml
 
+from . import redes as R
 from . import seguridad as S
 from .app import (BASE_DESTINO, CLAVE_DESTINO, DUENO_DESTINO, FORMATOS_ENTERO, FORMATOS_WEB,
                   MODO_DESTINO, TRAMO_DESTINO, coincidencias_con_vault, comprobable)
@@ -45,6 +49,8 @@ CLAVES_ORIGEN = {"env_key": re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$"),
 NOTA_MAX = 500
 ESTADOS = ("pendiente", "aprobada", "rechazada", "aplicada")
 MAX_TESTIGOS = 20
+MAX_CODIGOS = 10
+VIDA_CODIGO_S = 15 * 60
 MAX_PENDIENTES = 100
 PETICIONES_POR_MIN = 60
 MOTIVO_MAX = 300
@@ -218,14 +224,16 @@ class Almacen:
         self._reloj = reloj
         self._lock = threading.RLock()
         self._clave: bytes | None = None
+        self._origenes: tuple = (None, [])      # (mtime y tamaño del fichero, [(desde, caduca)]): ver `admite`
 
     # ── disco ────────────────────────────────────────────────────────────────
     def _leer(self) -> dict:
         if not self.fichero.exists():
-            return {"testigos": [], "propuestas": []}
+            return {"testigos": [], "propuestas": [], "codigos": []}
         d = json.loads(self.fichero.read_text(encoding="utf-8"))
         d.setdefault("testigos", [])
         d.setdefault("propuestas", [])
+        d.setdefault("codigos", [])
         return d
 
     def _guardar(self, d: dict) -> None:
@@ -254,24 +262,116 @@ class Almacen:
         return pre + hmac.new(self._clave_ids(), f"{tipo}:{nombre}".encode(), hashlib.sha256).hexdigest()[:16]
 
     # ── testigos ─────────────────────────────────────────────────────────────
-    def crear_testigo(self, nombre: str, alcance: str) -> tuple:
+    def _cabe(self, d: dict, nombre: str, alcance: str) -> None:
         if not NOMBRE_TESTIGO.match(nombre or ""):
             raise S.EntradaInvalida("El nombre del testigo solo admite minúsculas, cifras, _ y - (hasta 40).")
         if alcance not in ALCANCES:
             raise S.EntradaInvalida("El alcance es «leer» o «proponer».")
+        activos = [t for t in d["testigos"] if t.get("revocado") is None]
+        if len(activos) >= MAX_TESTIGOS:
+            raise S.EntradaInvalida(f"Ya hay {MAX_TESTIGOS} testigos activos: revoca alguno.")
+        if any(t["nombre"] == nombre for t in activos):
+            raise S.EntradaInvalida("Ya hay un testigo activo con ese nombre.")
+
+    def _nuevo_testigo(self, d: dict, nombre: str, alcance: str, desde=None) -> tuple:
+        """Con el cerrojo tomado; guarda quien llama."""
+        self._cabe(d, nombre, alcance)
+        token = "bvda_" + secrets.token_urlsafe(32)
+        t = {"id": "t_" + secrets.token_hex(4), "nombre": nombre, "alcance": alcance,
+             "hash": _sha(token), "creado": _ahora_iso(self._reloj()), "revocado": None}
+        if desde:
+            t["desde"] = list(desde)
+        d["testigos"].append(t)
+        return t, token
+
+    def crear_testigo(self, nombre: str, alcance: str) -> tuple:
         with self._lock:
             d = self._leer()
-            activos = [t for t in d["testigos"] if t.get("revocado") is None]
-            if len(activos) >= MAX_TESTIGOS:
-                raise S.EntradaInvalida(f"Ya hay {MAX_TESTIGOS} testigos activos: revoca alguno.")
-            if any(t["nombre"] == nombre for t in activos):
-                raise S.EntradaInvalida("Ya hay un testigo activo con ese nombre.")
-            token = "bvda_" + secrets.token_urlsafe(32)
-            t = {"id": "t_" + secrets.token_hex(4), "nombre": nombre, "alcance": alcance,
-                 "hash": _sha(token), "creado": _ahora_iso(self._reloj()), "revocado": None}
-            d["testigos"].append(t)
+            t, token = self._nuevo_testigo(d, nombre, alcance)
             self._guardar(d)
         return dict(t), token
+
+    # ── conectar un agente (0.11.0) ──────────────────────────────────────────
+    def _vivos(self, d: dict) -> list:
+        return [x for x in d["codigos"] if x["caduca"] > self._reloj()]
+
+    def crear_codigo(self, nombre: str, alcance: str, desde: list, url: str, huella: str) -> tuple:
+        """-> (código guardado, texto para el agente). El texto lleva a dónde llamar, la huella del certificado y un
+        secreto de un solo uso; aquí solo queda el sha256 del secreto. Otro código con el mismo nombre sustituye al que
+        hubiera. `desde` vacío: es para la dirección de la web, donde no se ve la IP del agente."""
+        secreto = secrets.token_urlsafe(32)
+        with self._lock:
+            d = self._leer()
+            self._cabe(d, nombre, alcance)
+            d["codigos"] = [x for x in self._vivos(d) if x["nombre"] != nombre]
+            if len(d["codigos"]) >= MAX_CODIGOS:
+                raise S.EntradaInvalida(f"Ya hay {MAX_CODIGOS} códigos sin usar: anula alguno o espera a que caduquen.")
+            x = {"id": "c_" + secrets.token_hex(4), "nombre": nombre, "alcance": alcance, "desde": list(desde),
+                 "hash": _sha(secreto), "caduca": self._reloj() + VIDA_CODIGO_S}
+            d["codigos"].append(x)
+            self._guardar(d)
+        carga = {"v": 1, "url": url, "secreto": secreto, **({"huella": huella} if huella else {})}
+        texto = "bvdc_" + base64.urlsafe_b64encode(json.dumps(carga, separators=(",", ":")).encode()).decode().rstrip("=")
+        return {k: v for k, v in x.items() if k != "hash"}, texto
+
+    def codigos(self) -> list:
+        """Los que aún se pueden usar, con los minutos que les quedan."""
+        with self._lock:
+            ahora = self._reloj()
+            return [{**{k: v for k, v in x.items() if k != "hash"}, "minutos": max(1, round((x["caduca"] - ahora) / 60))}
+                    for x in self._vivos(self._leer())]
+
+    def anular_codigo(self, cid: str) -> dict:
+        with self._lock:
+            d = self._leer()
+            x = next((x for x in d["codigos"] if x["id"] == cid), None)
+            if x is None:
+                raise NoEncontrado()
+            d["codigos"] = [y for y in self._vivos(d) if y["id"] != cid]
+            self._guardar(d)
+            return {k: v for k, v in x.items() if k != "hash"}
+
+    def canjear(self, secreto: str, ip: str | None) -> tuple | None:
+        """El testigo nuevo a cambio del código, o None sin decir por qué (no existe, caducó, ya se usó, o no llama desde
+        donde se dijo). `ip`: la del canal de la red local; None por la dirección de la web. Un código de un sitio no vale
+        en el otro. Quien llama desde otra máquina no lo gasta: el agente de verdad aún puede usarlo."""
+        if not isinstance(secreto, str) or not 20 <= len(secreto) <= 96:
+            return None
+        h = _sha(secreto)
+        with self._lock:
+            d = self._leer()
+            hallado = None
+            for x in self._vivos(d):
+                if hmac.compare_digest(x["hash"], h):
+                    hallado = x
+            if hallado is None or bool(hallado["desde"]) != (ip is not None):
+                return None
+            if ip is not None and not R.viene_de(ip, hallado["desde"]):
+                return None
+            t, token = self._nuevo_testigo(d, hallado["nombre"], hallado["alcance"], hallado["desde"])
+            d["codigos"] = [x for x in self._vivos(d) if x["id"] != hallado["id"]]
+            self._guardar(d)
+            return {k: v for k, v in t.items() if k != "hash"}, token
+
+    def admite(self, ip: str) -> bool:
+        """¿Está esa máquina en la lista de algún testigo activo o de algún código vivo? Es lo primero que mira el canal de
+        la red local, en cada conexión y antes de hablar: por eso guarda la lista mientras el fichero no cambie."""
+        try:
+            st = self.fichero.stat()
+        except OSError:
+            return False
+        with self._lock:
+            marca = (st.st_mtime_ns, st.st_size, st.st_ino)
+            if self._origenes[0] != marca:
+                try:
+                    d = self._leer()
+                    lista = [(t["desde"], None) for t in d["testigos"] if t.get("desde") and t.get("revocado") is None]
+                    lista += [(x["desde"], x["caduca"]) for x in d["codigos"] if x["desde"]]
+                except (OSError, ValueError, KeyError, TypeError):
+                    return False
+                self._origenes = (marca, lista)
+            ahora = self._reloj()
+            return any((hasta is None or hasta > ahora) and R.viene_de(ip, desde) for desde, hasta in self._origenes[1])
 
     def _revocar_en(self, d: dict, t: dict) -> None:
         """Revoca el testigo y pasa a «rechazada» sus propuestas no aplicadas: lo que dejó pendiente

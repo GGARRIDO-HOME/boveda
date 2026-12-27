@@ -240,6 +240,8 @@ valor. Ver [`empaquetado/boveda.env.ejemplo`](empaquetado/boveda.env.ejemplo).
 | `BOVEDA_FIRMANTES` | Firmante fijado de las etiquetas (solo lectura para la web) | `/etc/boveda/allowed_signers` |
 | `BOVEDA_AYUDANTE_SOCKET` | Socket del ayudante de root (lo que la web usa para lo que necesita root) | `/run/boveda/ayudante.sock` |
 | `BOVEDA_AGENTES_PROHIBIDOS` | Guests y nodos que los agentes no pueden usar como destino, separados por coma (por ejemplo `210,250`). **Sin definir**: la API de agentes no admite propuestas de programa, asignación ni destino (503 con el motivo). Definida y vacía: ninguna fija; siguen las de `mundo: desarrollo` del registro | — |
+| `BOVEDA_AGENTES_LAN` | `IP:puerto` privados del canal de agentes en la red local, con TLS propio ([`docs/API-AGENTES.md`](docs/API-AGENTES.md)). Sin definir, se abre y se cierra desde la web (Miembros › Conectar un agente). En un contenedor, `0.0.0.0:8472` | — |
+| `BOVEDA_AGENTES_LAN_DIRECCION` | La dirección y el puerto que se dan a los agentes, si no son los de escucha (un contenedor, un `Service`) | la de escucha |
 | `BOVEDA_AGENTES_ACIERTOS` | Propuestas de agentes con un valor del vault que meten al testigo en cuarentena (sin revocarlo ni cambiar sus respuestas: el dueño decide). | `3` |
 | `BOVEDA_AGENTES_TECHO_DIA` | Propuestas por testigo y día (UTC), con o sin valor; al llegar, 429 para todos. | `200` |
 | `BOVEDA_SIN_TAILSCALE` | `1` = arrancar sin `BOVEDA_LOGINS`. Solo para el taller y la demo, que lo ponen solos | `0` |

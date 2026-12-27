@@ -16,6 +16,7 @@ from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import agentes as AG
+from . import redes as R
 from . import seguridad as S
 from .motor import CONTRATO, ErrorMotor, MotorDesanclado
 
@@ -34,12 +35,20 @@ def _error(codigo: int, mensaje: str):
     return jsonify({"error": mensaje}), codigo
 
 
+def _desde_la_lan() -> str | None:
+    """La IP del que llama por el canal de la red local; None por los otros dos caminos (el de Tailscale y el de la web).
+    La pone el envoltorio (boveda/canal_lan.py) en el entorno WSGI: una cabecera no puede."""
+    return request.environ.get("boveda.lan")
+
+
 def _auditar(testigo, codigo: int) -> None:
     ruta = request.url_rule.rule if request.url_rule else "(sin ruta)"
     quien = f"agente:{testigo['nombre']}" if testigo else "sin-testigo"
     campos = {"metodo": request.method, "ruta": ruta, "codigo": codigo}
     if testigo:
         campos["testigo"] = testigo["id"]
+    if _desde_la_lan():
+        campos["maquina"] = _desde_la_lan()
     # Sin testigo (401, o el 403 de la puerta de la web) o pasado el límite (429), agregado; el resto, línea a línea.
     donde = "rechazos" if testigo is None or codigo == 429 else "auditoria"
     _ext(donde).anotar("api-agente", quien, **campos)
@@ -48,6 +57,8 @@ def _auditar(testigo, codigo: int) -> None:
 # ── Autenticación, alcance y límite ──────────────────────────────────────────
 @bp.before_request
 def _autenticar():
+    if request.endpoint == "api_agentes.conectar":
+        return None                                  # aún no tiene testigo: trae un código de un solo uso
     cabecera = request.headers.get("Authorization", "")
     testigo = _ext("agentes").verificar(cabecera[7:].strip()) if cabecera.startswith("Bearer ") else None
     if testigo is None:
@@ -57,6 +68,11 @@ def _autenticar():
     g.testigo = testigo
     if not _ext("cubo").permitir(testigo["id"]):
         return _error(429, "demasiadas peticiones: espera un minuto")
+    lan, desde = _desde_la_lan(), testigo.get("desde")
+    if (lan is None) != (not desde) or (lan is not None and not R.viene_de(lan, desde)):
+        # Un testigo de la red local solo vale ahí y desde sus máquinas: copiado a otro sitio no sirve. Y uno sin lista de
+        # máquinas no entra por la red local, que es donde la lista cuenta.
+        return _error(403, "este testigo no vale desde aquí: solo por el canal y desde las máquinas con que se dio de alta")
     if request.method == "POST" and testigo["alcance"] != "proponer":
         return _error(403, "el testigo no tiene alcance para proponer")
     return None
@@ -125,6 +141,26 @@ def _e_http(e):
 def _e_otro(e):
     current_app.logger.exception("error en la API de agentes")
     return _error(500, "error interno")
+
+
+# ── Conectar (0.11.0) ───────────────────────────────────────────────────────
+@bp.post("/conectar")
+def conectar():
+    """El agente cambia su código de un solo uso por su testigo. El testigo no pasa por la pantalla de nadie."""
+    ip = _desde_la_lan()
+    if not _ext("cubo").permitir(f"conectar:{ip or 'web'}"):
+        return _error(429, "demasiadas peticiones: espera un minuto")
+    cuerpo = request.get_json(silent=True)
+    if not isinstance(cuerpo, dict) or set(cuerpo) != {"secreto"}:
+        raise S.EntradaInvalida("El cuerpo es {\"secreto\": …}, el del código de conexión.")
+    r = _ext("agentes").canjear(cuerpo["secreto"], ip)
+    if r is None:
+        return _error(401, "el código no vale: caducó, ya se usó, o no es para esta máquina. Pide otro en la bóveda")
+    testigo, token = r
+    g.testigo = testigo
+    _ext("auditoria").anotar("agente-conectado", f"agente:{testigo['nombre']}", testigo=testigo["id"],
+                             nombre=testigo["nombre"], alcance=testigo["alcance"], maquina=ip or "la dirección de la web")
+    return jsonify({"testigo": token, "nombre": testigo["nombre"], "alcance": testigo["alcance"]}), 201
 
 
 # ── Lectura ──────────────────────────────────────────────────────────────────

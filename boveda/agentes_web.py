@@ -13,7 +13,9 @@ from flask import Blueprint, abort, g, redirect, render_template, request, url_f
 from . import agentes as AG
 from . import app as A
 from . import ayudas as AY
+from . import canal_lan as CLAN
 from . import mapa_texto as MT
+from . import redes as R
 from . import seguridad as S
 
 bp = Blueprint("agentes_web", __name__)
@@ -108,6 +110,75 @@ def testigo_revocar(tid):
         abort(404)
     A.auditar("testigo-revocar", testigo=t["id"], nombre=t["nombre"])
     return redirect(url_for("agentes_web.agentes_lista"))
+
+
+# ── Conectar un agente (0.11.0) ──────────────────────────────────────────────
+def _canal() -> CLAN.Gestor:
+    return A.ext("canal_lan")
+
+
+def _por_la_web() -> str:
+    """La dirección de la web, si un agente puede entrar por ella solo con su token: https, con acceso por contraseña y sin
+    exigir un login de Tailscale (un agente no tiene ni contraseña ni login)."""
+    c = A.cfg()
+    return c.url if c.url.startswith("https://") and c.acceso == "clave" and not c.logins else ""
+
+
+@bp.get("/agentes/conectar")
+@A.requiere_desbloqueo
+def conectar():
+    canal = _canal().estado()
+    fuera = [{"ip": x["ip"], "cuando": AG._ahora_iso(x["cuando"])} for x in canal["fuera"]]
+    return render_template("agente_conectar.html", canal=canal, fuera=fuera, web=_por_la_web(), puerto=R.PUERTO,
+                           ips=[] if canal["querido"] or not canal["posible"] else CLAN.ips_de_esta_maquina(),
+                           codigos=_almacen().codigos())
+
+
+@bp.post("/agentes/canal/abrir")
+@A.requiere_desbloqueo
+def canal_abrir():
+    ip, puerto = (str(request.form.get(k, "")).strip() for k in ("ip", "puerto"))
+    e = _canal().abrir(R.con_puerto(ip.strip("[]"), puerto or R.PUERTO))
+    A.auditar("canal-lan-abrir", escucha=e["direccion"])
+    return redirect(url_for("agentes_web.conectar"))
+
+
+@bp.post("/agentes/canal/cerrar")
+@A.requiere_desbloqueo
+def canal_cerrar():
+    _canal().cerrar()
+    A.auditar("canal-lan-cerrar")
+    return redirect(url_for("agentes_web.conectar"))
+
+
+@bp.post("/agentes/conectar")
+@A.requiere_desbloqueo
+def codigo_crear():
+    nombre, alcance, via = (str(request.form.get(k, "")).strip() for k in ("nombre", "alcance", "via"))
+    if via == "web":
+        url, huella, desde = _por_la_web(), "", []
+        if not url:
+            raise S.EntradaInvalida("Por la dirección de la web no puede entrar un agente en esta instalación.")
+    else:
+        canal = _canal().estado()
+        if not canal["abierto"]:
+            raise A.Conflicto("El canal de la red local no está abierto: ábrelo antes de dar un código.")
+        url, huella = "https://" + canal["direccion"], canal["huella"]
+        desde = R.validar_origenes(request.form.get("desde", ""))
+    x, texto = _almacen().crear_codigo(nombre, alcance, desde, url, huella)
+    A.auditar("agente-codigo", nombre=x["nombre"], alcance=x["alcance"], maquina=", ".join(desde) or "la dirección de la web")
+    return render_template("agente_codigo.html", x=x, codigo=texto, url=url, segundos=AG.VIDA_CODIGO_S)
+
+
+@bp.post("/agentes/codigos/<cid>/anular")
+@A.requiere_desbloqueo
+def codigo_anular(cid):
+    try:
+        x = _almacen().anular_codigo(cid)
+    except AG.NoEncontrado:
+        abort(404)
+    A.auditar("agente-codigo-anular", nombre=x["nombre"])
+    return redirect(url_for("agentes_web.conectar"))
 
 
 def resumen(p: dict) -> str:

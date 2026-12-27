@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.11.0
+Seguridad: no
+
+Los agentes entran por la red local, sin Tailscale. No cambia el receptor: no hay que volver a pegar nada en los nodos. La versión
+mínima sigue en v0.9.10.
+
+- **Canal de agentes en la red local.** Un puerto aparte, solo para la API de agentes, en una IP privada de la máquina de la bóveda.
+  Se abre y se cierra en Miembros › «Conectar un agente», sin reiniciar. Va con TLS y un certificado que crea la bóveda, y solo
+  contesta a las máquinas de los agentes dados de alta. Hasta ahora el canal solo admitía una IP de Tailscale.
+- **Un agente se conecta con un código de un solo uso.** Se pega en su máquina y ella recibe el token, que ya no pasa por tu
+  pantalla y solo vale desde las máquinas que dijiste. El código lleva la huella del certificado: el agente no manda nada a quien no
+  la tenga.
+- **Con usuario y contraseña, los agentes no podían entrar.** Es el acceso de Docker y el de un proxy: la API contestaba 403 aunque el
+  token fuera bueno. Ahora la dirección de la web también sirve la API de agentes, y lo que la abre es el token.
+- **Docker:** `compose.agentes.yaml` publica el canal en la IP que digas.
+- «Tokens de agente» dice desde qué máquina entra cada uno, y hay avisos al abrir el canal y al conectarse un agente nuevo.
+- Cinco campos de formularios (nombres de token, de servicio y de passkey) vuelven a avisar al escribir algo que no vale: los
+  navegadores ya no entendían su patrón. La bóveda lo comprobaba igual al enviar.
+
 ## 0.10.0
 Seguridad: no
 

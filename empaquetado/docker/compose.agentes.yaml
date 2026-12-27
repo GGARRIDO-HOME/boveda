@@ -1,0 +1,13 @@
+# Suma a compose.proxy.yaml el canal de agentes en la red local (docs/API-AGENTES.md, «Por la red local»).
+#
+#   en .env:  BOVEDA_AGENTES_DIRECCION=192.168.1.10     # la IP de ESTA máquina en la red local
+#   docker compose -f compose.proxy.yaml -f compose.agentes.yaml up -d
+#
+# Dentro del contenedor escucha en todas sus redes; fuera, el puerto se publica SOLO en la IP que digas. No pongas 0.0.0.0.
+# Va con TLS propio y solo contesta a las máquinas de los agentes que des de alta en Miembros › Conectar un agente.
+services:
+  boveda:
+    ports: ["${BOVEDA_AGENTES_DIRECCION:?falta BOVEDA_AGENTES_DIRECCION en .env (la IP de esta máquina en la red local)}:8472:8472"]
+    environment:
+      BOVEDA_AGENTES_LAN: 0.0.0.0:8472
+      BOVEDA_AGENTES_LAN_DIRECCION: ${BOVEDA_AGENTES_DIRECCION}:8472

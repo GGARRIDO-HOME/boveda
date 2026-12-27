@@ -15,7 +15,7 @@
 <section class="caja" id="alta-firma" data-firma-registro data-csrf="{{ csrf }}" data-opciones="{{ url_for('firma_web.opciones_registro') }}" data-enviar="{{ url_for('firma_web.registrar') }}">
   <h2>Añadir una passkey de firma</h2>
   <label for="firma-nombre">Nombre (para reconocerla)</label>
-  <input id="firma-nombre" type="text" maxlength="40" pattern="[A-Za-z0-9 ._-]{1,40}" placeholder="p. ej. llave USB">
+  <input id="firma-nombre" type="text" maxlength="40" pattern="[A-Za-z0-9 ._\-]{1,40}" placeholder="p. ej. llave USB">
   <button type="button" data-firma="registrar">Añadir passkey de firma</button>
   <p class="suave" data-firma-mensaje role="status"></p>
 </section>

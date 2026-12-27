@@ -90,6 +90,7 @@ def main(argv=None) -> int:
     host = config.escucha.strip("[]")
     if config.agentes_nodos:
         _canal_agentes(app, config)
+    app.extensions["boveda"]["canal_lan"].arrancar()          # 0.11.0: el de la red local, si está abierto
     logging.getLogger("boveda").info("escuchando en %s:%s (un proceso, hilos)", host, config.puerto)
     waitress.serve(app, host=host, port=config.puerto, threads=8, ident="boveda",
                    clear_untrusted_proxy_headers=True)

@@ -633,7 +633,7 @@
     - nombre: "Personas"
       que: "Cada persona que puede entrar, con su contraseña, sus passkeys y sus sesiones abiertas. Para añadir a alguien, la página enseña la orden que imprime un enlace de un solo uso en la consola de la bóveda."
     - nombre: "Agentes"
-      que: "Cuántos tokens de agente están activos, con los botones «Tokens de agente» e «Historial de propuestas»."
+      que: "Cuántos tokens de agente están activos, con los botones «Conectar un agente», «Tokens de agente» e «Historial de propuestas»."
     - nombre: "Mi acceso"
       que: "Tus passkeys de entrada, tu contraseña y tus sesiones."
   acciones:
@@ -665,12 +665,22 @@
       pasos:
         - "En «Mi acceso», ve a «Sesiones»."
         - "Pulsa «Cerrar las demás»."
+    - id: conectar-agente
+      titulo: "Conectar un agente de tu red"
+      cuando: "Para que un agente que está en otra máquina de tu red lea la bóveda y te proponga cambios."
+      pasos:
+        - "Pulsa «Conectar un agente»."
+        - "La primera vez, comprueba la IP de esta máquina y pulsa «Abrir en la red local»."
+        - "Escribe un nombre, elige qué puede hacer y pon la IP de la máquina del agente."
+        - "Pulsa «Crear el código» y cópialo."
+        - "Pégalo en la máquina del agente, donde su MCP de la bóveda lo pida. Vale una vez y caduca en 15 minutos."
+      resultado: "El agente sale en «Tokens de agente», con la máquina desde la que entra."
     - id: crear-token-agente
-      titulo: "Crear un token de agente"
-      cuando: "Para que un agente pueda leer la bóveda o proponer cambios."
+      titulo: "Crear un token de agente a mano"
+      cuando: "Si el agente entra por Tailscale o por la dirección de la web y no puede usar un código."
       pasos:
         - "Pulsa «Tokens de agente»."
-        - "En «Crear un token», escribe un «Nombre»."
+        - "En «Crear un token a mano», escribe un «Nombre»."
         - "En «Alcance», elige «solo leer» o «leer y proponer»."
         - "Pulsa «Crear token»."
         - "Copia el token en la pantalla siguiente: solo se enseña esa vez."

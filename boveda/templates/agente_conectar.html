@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block titulo %}Conectar un agente{% endblock %}
+{% block contenido %}
+<h1>Conectar un agente{{ ayuda("agentes.conectar") }}</h1>
+<p class="suave">Un agente lee nombres, nunca valores, y propone cambios que tú aceptas. Aquí le das un código de un solo uso: con él
+  su máquina recibe su token.</p>
+
+{% if canal.posible %}
+<section class="caja">
+  <h2>1. El canal en la red local{{ ayuda("agentes.canal_lan") }}</h2>
+  {% if canal.abierto %}
+    <p><span class="etiqueta ok">abierto</span> en <code>{{ canal.direccion }}</code>, solo para las máquinas de tus agentes.</p>
+    <details class="mas"><summary>Huella del certificado</summary><p><code class="largo">{{ canal.huella }}</code></p>
+      <p class="suave">Va dentro del código: el agente comprueba con ella que habla con esta bóveda. No tienes que copiarla.</p></details>
+    {% if fuera %}<div class="aviso"><p>Han llamado máquinas que no están en la lista de ningún agente, y no se les ha contestado:</p>
+      <ul>{% for x in fuera %}<li><code>{{ x.ip }}</code> · {{ x.cuando|fecha_texto }}</li>{% endfor %}</ul>
+      <p class="suave">Si una es la de tu agente, crea su código con esa IP.</p></div>{% endif %}
+    {% if canal.fijo %}<p class="suave">Lo abre la configuración (<code>BOVEDA_AGENTES_LAN</code>).</p>
+    {% else %}<form method="post" action="{{ url_for('agentes_web.canal_cerrar') }}" class="enlinea" data-confirmar="¿Cerrar el canal? Los agentes de la red local dejan de llegar a la bóveda hasta que lo abras otra vez. Sus tokens no se borran.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Cerrar el canal</button></form>{% endif %}
+  {% elif canal.querido %}
+    <div class="aviso grave">El canal tendría que estar abierto en <code>{{ canal.direccion }}</code> y no lo está{% if canal.motivo %}: {{ canal.motivo }}{% endif %}.
+      La bóveda lo sigue intentando.</div>
+    {% if not canal.fijo %}<form method="post" action="{{ url_for('agentes_web.canal_cerrar') }}" class="enlinea">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Dejar de intentarlo</button></form>{% endif %}
+  {% else %}
+    <p><span class="etiqueta">cerrado</span> Ábrelo para que los agentes de tu red lleguen a la bóveda. Va cifrado, no sale a Internet y no
+      deja llegar a esta web.</p>
+    <form method="post" action="{{ url_for('agentes_web.canal_abrir') }}" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label for="ip">IP de esta máquina en la red local</label>
+      {% if ips|length > 1 %}<select id="ip" name="ip">{% for ip in ips %}<option value="{{ ip }}">{{ ip }}</option>{% endfor %}</select>
+      {% else %}<input id="ip" type="text" name="ip" required value="{{ ips[0] if ips else '' }}" placeholder="192.168.1.10">{% endif %}
+      <label for="puerto">Puerto</label><input id="puerto" type="number" name="puerto" min="1024" max="65535" value="{{ puerto }}">
+      <button type="submit">Abrir en la red local</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if canal.abierto or web %}
+<section class="caja">
+  <h2>{% if canal.posible %}2. {% endif %}El código del agente</h2>
+  <form method="post" action="{{ url_for('agentes_web.codigo_crear') }}" autocomplete="off">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <label for="nombre">Nombre del agente (minúsculas, cifras, _ y -)</label>
+    <input id="nombre" type="text" name="nombre" required pattern="[a-z0-9][a-z0-9_\-]{0,39}" placeholder="agente-portatil">
+    <label for="alcance">Qué puede hacer</label>
+    <select id="alcance" name="alcance"><option value="proponer">leer y proponer</option><option value="leer">solo leer</option></select>
+    {% if canal.abierto and web %}
+    <fieldset class="segmentos"><legend>Por dónde llega</legend>
+      <label><input type="radio" name="via" value="lan" checked> Por la red local, a <code>{{ canal.direccion }}</code></label>
+      <label><input type="radio" name="via" value="web"> Por la dirección de la web, <code>{{ web }}</code> (si la alcanza)</label>
+    </fieldset>
+    {% else %}<input type="hidden" name="via" value="{{ 'lan' if canal.abierto else 'web' }}">{% endif %}
+    {% if canal.abierto %}
+    <label for="desde">Desde qué máquina se conecta (su IP en la red local)</label>
+    <input id="desde" type="text" name="desde"{% if not web %} required{% endif %} placeholder="192.168.1.20" value="{{ fuera[0].ip if fuera else '' }}" aria-describedby="desde-nota">
+    <p class="suave" id="desde-nota">Varias, separadas por comas. También una red, como la de los pods de un Kubernetes (<code>10.42.0.0/16</code>).
+      El token no vale desde ninguna otra.{% if web %} Por la dirección de la web no se usa.{% endif %}</p>
+    {% else %}<p class="suave">Entrará por <code>{{ web }}</code>. Por ahí la bóveda no ve su IP, así que el token vale desde cualquier sitio que
+      llegue a esa dirección.</p>{% endif %}
+    <button type="submit">Crear el código</button>
+  </form>
+</section>
+{% endif %}
+
+{% if codigos %}
+<section class="caja">
+  <h2>Códigos sin usar</h2>
+  <ul class="filas">{% for x in codigos %}<li><span class="fila"><span class="crece"><strong>{{ x.nombre }}</strong>
+    <small>{{ 'leer y proponer' if x.alcance == 'proponer' else 'solo leer' }} · {{ x.desde|join(", ") or "por la dirección de la web" }} · caduca en {{ x.minutos }} min</small></span>
+    <form method="post" action="{{ url_for('agentes_web.codigo_anular', cid=x.id) }}" class="enlinea"><input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" class="secundario">Anular</button></form></span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+<p><a class="boton secundario" href="{{ url_for('agentes_web.agentes_lista') }}">Ver los tokens de agente</a></p>
+{% endblock %}

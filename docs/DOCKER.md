@@ -12,7 +12,7 @@ Sirve en cualquier máquina con Docker: un servidor, un VPS o un NAS.
 | Root y ayudante | No. La web corre como uid 10001, sin capacidades | Sí (instalación y versiones desde la web) |
 | El motor | El código de la imagen, de root y de solo lectura | El de `/opt/boveda/actual`, de root y de solo lectura |
 | Actualizar | Imagen nueva de la etiqueta firmada siguiente | Página Versiones |
-| Canal de agentes | No | Sí, si se configura |
+| Agentes | Sí: por la dirección de la web o por la red local (abajo) | Sí: por la red local, Tailscale o la dirección de la web |
 
 - **El código no lo puede cambiar la web.** Va en `/opt/boveda/fuente`, de root y sin permiso de escritura. El
   contenedor corre con el sistema de ficheros de solo lectura. Es lo mismo que hace `instalar.sh`: dependencias de
@@ -35,8 +35,8 @@ No hay imagen publicada en ningún registro: la construyes tú desde una versió
 
 ```bash
 git clone https://github.com/GGARRIDO-HOME/boveda.git && cd boveda
-git -c gpg.ssh.allowedSignersFile=empaquetado/allowed_signers verify-tag v0.10.0   # «Good» y la huella del README
-git checkout v0.10.0
+git -c gpg.ssh.allowedSignersFile=empaquetado/allowed_signers verify-tag v0.11.0   # «Good» y la huella del README
+git checkout v0.11.0
 cd empaquetado/docker
 cp .env.ejemplo .env            # y rellénalo (abajo)
 docker compose build
@@ -105,6 +105,31 @@ ssh -L 8470:127.0.0.1:8470 ESTA_MAQUINA        # desde tu ordenador; abre http:/
 
 Usa la red del anfitrión: la bóveda escucha en el `127.0.0.1` de la máquina. En Docker Desktop (macOS o Windows)
 la red del anfitrión no es la de tu ordenador. Allí usa el modo personal sin Docker ([`PERSONAL.md`](PERSONAL.md)).
+
+## Agentes (0.11.0)
+
+Un agente propone cambios con su token; no usa tu usuario ni tu contraseña ([`API-AGENTES.md`](API-AGENTES.md)). Lo das de alta
+en Miembros › **Conectar un agente**. Por dónde entra depende del compose:
+
+| Compose | Por dónde entra |
+|---|---|
+| `compose.yaml` (Tailscale) | Por la dirección de la web, desde un equipo de tu tailnet |
+| `compose.proxy.yaml` (Caddy) | Por la dirección de la web. O por la red local, sin pasar por el proxy, sumando `compose.agentes.yaml` |
+| `compose.local.yaml` (red del anfitrión) | Por la red local: se abre desde la web, con la IP de la máquina |
+
+`compose.agentes.yaml` publica el puerto 8472 **solo en la IP que pongas** en `BOVEDA_AGENTES_DIRECCION`:
+
+```bash
+docker compose -f compose.proxy.yaml -f compose.agentes.yaml up -d
+```
+
+La bóveda mira desde qué IP llama cada agente. Docker conserva la IP de los otros equipos con su red normal; en Docker Desktop, en
+modo sin root o desde el propio anfitrión, lo que ve es la del puente de Docker. Si un agente no conecta, la página
+«Conectar un agente» enseña qué IP llamó: es la que hay que poner.
+
+**En un Kubernetes (K3s, por ejemplo)**, con la imagen de esta página: `BOVEDA_AGENTES_LAN=0.0.0.0:8472`,
+`BOVEDA_AGENTES_LAN_DIRECCION` con el nombre del `Service` y su puerto (`boveda.boveda.svc:8472`) y, al dar de alta un agente, la
+red de los pods (`10.42.0.0/16` en K3s). No hay manifiestos hechos, y la bóveda aún no entrega valores a un `Secret`.
 
 ## Primer arranque
 

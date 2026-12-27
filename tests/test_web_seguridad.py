@@ -485,13 +485,16 @@ def test_auditoria_y_actividad_sin_valores_de_configuracion(abierto_pim, doble):
 # Los únicos módulos de la web que abren un socket: el ayudante con root (boveda/ayudante.py, lado servidor) y su
 # cliente (boveda/ayudante_cliente.py, lado web). Hablan SOLO con el socket Unix local (AF_UNIX), nunca de red.
 SOCKET_PERMITIDO = {"ayudante.py", "ayudante_cliente.py"}
+# 0.11.0: el canal de agentes en la red local ESCUCHA en una IP privada (boveda/canal_lan.py). No llama a nadie.
+SOCKET_DE_ESCUCHA = {"canal_lan.py"}
 
 
 def test_la_web_no_hace_peticiones_http_ni_importa_librerias_de_red():
     """La prueba funcional se hace en el CT (el desplegador), no desde la web.
 
     Excepción común (0.3.0): `socket` solo lo importan `SOCKET_PERMITIDO`, y en esos dos módulos solo se usa
-    AF_UNIX. Ningún otro módulo abre sockets, y las librerías HTTP no las importa nadie.
+    AF_UNIX. Ningún otro módulo abre sockets, y las librerías HTTP no las importa nadie. El canal de la red local
+    (0.11.0) escucha con el suyo, y no tiene ninguna de las llamadas con las que se sale hacia otro equipo.
     """
     import ast
     import pathlib
@@ -500,7 +503,7 @@ def test_la_web_no_hace_peticiones_http_ni_importa_librerias_de_red():
     vistos = set()
     for fichero in list(raiz.glob("*.py")):
         texto = fichero.read_text()
-        prohibidos = prohibidos_siempre if fichero.name in SOCKET_PERMITIDO else prohibidos_siempre + ("socket",)
+        prohibidos = prohibidos_siempre if fichero.name in SOCKET_PERMITIDO | SOCKET_DE_ESCUCHA else prohibidos_siempre + ("socket",)
         for nodo in ast.walk(ast.parse(texto)):
             nombres = []
             if isinstance(nodo, ast.Import):
@@ -514,7 +517,10 @@ def test_la_web_no_hace_peticiones_http_ni_importa_librerias_de_red():
         if fichero.name in SOCKET_PERMITIDO:
             assert "AF_UNIX" in texto, (fichero.name, "sin AF_UNIX")
             assert "AF_INET" not in texto and "AF_INET6" not in texto, (fichero.name, "otra familia de sockets")
-    assert vistos <= SOCKET_PERMITIDO, vistos - SOCKET_PERMITIDO
+        if fichero.name in SOCKET_DE_ESCUCHA:
+            llamadas = {n.attr for n in ast.walk(ast.parse(texto)) if isinstance(n, ast.Attribute)}
+            assert not llamadas & {"connect", "connect_ex", "create_connection", "sendto", "getaddrinfo"}, fichero.name
+    assert vistos <= SOCKET_PERMITIDO | SOCKET_DE_ESCUCHA, vistos
 
 
 # ── destinos de cualquier formato (paso 5c, B1): cada campo, hostil, no cambia nada ──

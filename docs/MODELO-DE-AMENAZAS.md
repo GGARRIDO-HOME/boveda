@@ -144,6 +144,11 @@ leer lo que se toca, porque la bóveda necesita leerlo para parchear.
 - **La cabecera de Tailscale.** La web identifica al usuario por `Tailscale-User-Login`. Solo es fiable si la petición
   llega por `tailscale serve`, que la pone. **Esto no está probado con Tailscale real** (§8).
 
+- **El canal de agentes en la red local (0.11.0).** Es el único puerto de la bóveda que no está en `127.0.0.1` ni en la tailnet. Con
+  TLS, solo la API y solo para las máquinas de la lista. Lo que queda al descubierto si alguien se lleva un testigo y llama desde su
+  máquina son los nombres de los secretos, dónde se usan y la opción de proponer; ningún valor. Un fallo en el propio servidor TLS sí
+  estaría en el proceso de la web, que es el que tiene la identidad cuando está desbloqueada: por eso se cierra si no se usa.
+
 ## 6. Dónde está la identidad mientras la bóveda corre
 
 - Desbloqueada: en memoria del proceso web (`bytearray`), y en el entorno de los hijos mientras dura su orden.

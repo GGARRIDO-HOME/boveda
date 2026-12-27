@@ -11,11 +11,17 @@ Para el MCP del orquestador de agentes. El agente **lee** y **propone**; el due�
   tampoco vale.
 - Un testigo **no desbloquea nada** y no llega nunca a la identidad age: la API no toca la frase, ni
   la identidad, ni el descifrado.
-- Por el listener de personas (loopback, tras `tailscale serve`) sigue el login de Tailscale
-  (`BOVEDA_LOGINS`), igual que en la web: sin él, `403`.
-- Por el **canal de agentes** (abajo) no hay login de persona: el nodo se identifica por su etiqueta.
-- Los testigos se crean y revocan **desde la web** (`/agentes`), con la sesión desbloqueada y CSRF.
-  El valor se enseña **una vez**. En disco solo queda su SHA-256 (`estado/agentes.json`, 0600).
+- Hay **tres caminos**, y en los tres hace falta el testigo:
+
+  | Camino | Cuándo | Qué más se pide |
+  |---|---|---|
+  | [La red local](#por-la-red-local-0110) | Lo normal: el agente y la bóveda en la misma red | Que llame una de las máquinas con que se dio de alta |
+  | La dirección de la web | Con un proxy, o en Docker | Nada más. Con `BOVEDA_LOGINS`, el login de Tailscale, como en la web: sin él, `403` |
+  | [Tailscale](#por-tailscale) | El agente está en otra red | La etiqueta del nodo |
+
+- Un testigo se da con un **código de conexión** (abajo) o se crea a mano en `/agentes`, siempre **desde la web**, con la sesión
+  desbloqueada y CSRF. A mano, el valor se enseña **una vez**; con el código, no se enseña: lo recibe la máquina del agente. En
+  disco solo queda su SHA-256 (`estado/agentes.json`, 0600).
 - Límite: **60 peticiones por minuto y por testigo** (`429` al pasarse). Es en memoria, por proceso.
 
 ## Alcances
@@ -172,7 +178,8 @@ pendiente --aprobar (el hash que ve)--> aprobada --ensayar--> ensayo mostrado --
 Cada petición de la API queda en `auditoria.jsonl` con `accion: api-agente`, `quien: agente:<nombre>`
 (o `sin-testigo`), método, **ruta de la plantilla** (no los valores de la URL), código y el id del
 testigo. Las altas, revocaciones, aprobaciones, ensayos y aplicaciones quedan con su acción propia
-(`testigo-crear`, `propuesta-aprobar`, `propuesta-aplicar`…).
+(`testigo-crear`, `propuesta-aprobar`, `propuesta-aplicar`…). Por la red local, además, `maquina` con la IP que llamó, y
+`canal-lan-abrir`, `canal-lan-cerrar`, `agente-codigo` y `agente-conectado`.
 
 ## Ejemplo
 
@@ -191,7 +198,59 @@ curl -s -H "Authorization: Bearer $BOVEDA_TESTIGO" -H 'Content-Type: application
 - No tiene `DELETE`, ni `PUT`, ni edición de propuestas: si cambia, se propone otra.
 - No ve las propuestas de otros testigos.
 
-## Canal de agentes: cómo entra el orquestador
+## Conectar un agente (0.11.0)
+
+En Miembros › **Conectar un agente** das un nombre, qué puede hacer y desde qué máquina llamará. Sale un código (`bvdc_…`) que
+vale una vez y caduca a los 15 minutos. Se pega en la máquina del agente, y su cliente lo cambia por el testigo.
+
+El código es `bvdc_` y un JSON en base64url sin relleno:
+
+| Campo | Qué es |
+|---|---|
+| `v` | `1` |
+| `url` | A dónde llamar (`https://dirección:puerto`, sin ruta) |
+| `huella` | sha256 en hexadecimal del certificado (DER). Solo por la red local; sin ella, el certificado tiene que valer para el sistema |
+| `secreto` | De un solo uso. En la bóveda solo queda su sha256 |
+
+Lo que tiene que hacer un cliente, en este orden:
+1. Si hay `huella`, saludar por TLS y comparar el sha256 del certificado. **Si no es igual, parar sin mandar nada.**
+2. `POST /api/agente/v1/conectar` con `{"secreto": "…"}`, sin `Authorization`. Responde `201` con `{testigo, nombre, alcance}`.
+   Si el código caducó, ya se usó o no es para esa máquina, `401`, sin decir cuál de las tres.
+3. Guardar el testigo y el certificado, solo para su usuario, y aceptar desde entonces **solo ese certificado**.
+
+Un código pedido desde otra máquina no se gasta. Uno de la red local no vale por la dirección de la web, ni al revés.
+
+## Por la red local (0.11.0)
+
+Un puerto aparte (8472) en una IP **privada** de la máquina de la bóveda. No hace falta Tailscale, ni un dominio, ni abrir nada en
+el router.
+
+- **Se abre y se cierra en la web**, en Miembros › Conectar un agente, sin reiniciar. Cerrado por defecto. En un contenedor lo fija
+  `BOVEDA_AGENTES_LAN` ([`DOCKER.md`](DOCKER.md#agentes-0110)).
+- **Solo la API.** Cualquier otra ruta es `404` antes de llegar a la aplicación; la web de las personas sigue en `127.0.0.1`.
+- **TLS 1.3 con un certificado propio**, que se crea la primera vez (`estado/canal-lan.pem`, 0600). No lo firma ninguna autoridad:
+  el agente lo reconoce por la huella que iba en su código.
+- **Solo contesta a las máquinas de la lista**, la de los testigos activos y los códigos vivos. A las demás les cuelga sin una
+  palabra. Sin agentes dados de alta, a nadie. La página enseña qué máquinas llamaron y no estaban.
+- **Un testigo de la red local solo vale ahí y desde sus máquinas.** Uno creado a mano no vale por aquí.
+- Topes: 24 conexiones a la vez, 8 por máquina, y 30 segundos cada una.
+
+**Qué protege y qué no.** La IP no es una llave: en una red local se puede imitar. La llave es el testigo, que va cifrado y del que la
+bóveda solo guarda el sha256. Quien robe un testigo **y** llame desde su máquina puede leer nombres y mandar propuestas; no puede ver un
+valor ni aplicar nada. Se corta revocándolo.
+
+**Cambiar el certificado** (si alguien pudo leer `canal-lan.pem`): cierra el canal, borra ese fichero, ábrelo otra vez, revoca los
+testigos de la red local y conecta de nuevo a sus agentes. Dura diez años.
+
+**A mano, con `curl`** (`-k` porque el certificado es propio; la que manda es la huella de su clave):
+
+```bash
+openssl s_client -connect 192.168.1.10:8472 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256   # la de la página
+curl -k --pinnedpubkey "sha256//$HUELLA_DE_LA_CLAVE" -H "Authorization: Bearer $BOVEDA_TESTIGO" \
+  https://192.168.1.10:8472/api/agente/v1/salud
+```
+
+## Por Tailscale
 
 El orquestador es un **nodo etiquetado** de la tailnet (`tag:agentes`), no una persona. Por eso no entra por la web
 de personas, que exige el login de Tailscale. Entra por un **segundo listener**, que solo sirve esta API.
@@ -217,7 +276,8 @@ de personas, que exige el login de Tailscale. Entra por un **segundo listener**,
 | `BOVEDA_AGENTES_ESCUCHA` | IP de la **tailnet** y puerto del canal | `100.64.1.2:8472` |
 
 - Sin `BOVEDA_AGENTES_NODOS`, el canal no se abre. Una de las dos sin la otra es error de arranque.
-- La IP tiene que ser de la tailnet (`100.64.0.0/10` o `fd7a:115c:a1e0::/48`). Loopback o de la LAN, no arranca.
+- La IP tiene que ser de la tailnet (`100.64.0.0/10` o `fd7a:115c:a1e0::/48`). Loopback o de la LAN, no arranca: este canal va sin
+  TLS, dentro del túnel. Para la LAN está el de arriba.
 - Solo producción. El puerto no puede ser el de la web (`BOVEDA_PUERTO`).
 - Sin `tailscale whois` que funcione para el usuario de la web, el canal rechaza **todo** (`403`):
   falla cerrado. Es un requisito del despliegue, no de la app.

@@ -56,6 +56,7 @@ class Conflicto(Exception):
 # ── Arranque ──────────────────────────────────────────────────────────────────
 def create_app(config: Config | None = None, motor: Motor | None = None, reloj=None) -> Flask:
     from . import agentes as AG   # aquí y no arriba: agentes.py importa de este fichero
+    from . import canal_lan as CLAN
     config = config or Config.desde_entorno()
     app = Flask(__name__)
     app.config["BOVEDA"] = config
@@ -84,6 +85,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
         "exploraciones": CacheEnsayos(config.estado / "exploraciones.json"),
         "copias": {}, "barrido": {"ultimo": -1e9},
         "agentes": AG.Almacen(config.estado, reloj), "cubo": AG.Cubo(reloj),
+        "canal_lan": CLAN.Gestor(app, config),   # 0.11.0: cerrado hasta que se abre; lo arranca servidor.py
         "instalacion": INS.Almacen(reloj, config.sesion_min),
         # 0.4: la puerta de usuario y contraseña (o passkey). Solo se usa con BOVEDA_ACCESO=clave.
         "acceso": AC.Almacen(config.estado, reloj, config.acceso_dias), "retos": PK.Retos(reloj),

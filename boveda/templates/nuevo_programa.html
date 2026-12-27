@@ -8,7 +8,7 @@
 
 <h2>1. Dónde</h2>
 <label for="servicio">Nombre del programa (minúsculas, cifras y guiones){{ ayuda("nuevo_programa.nombre") }}</label>
-<input id="servicio" type="text" name="servicio" required pattern="[a-z0-9][a-z0-9-]*" placeholder="mi-app">
+<input id="servicio" type="text" name="servicio" required pattern="[a-z0-9][a-z0-9\-]*" placeholder="mi-app">
 <label for="ct">CT donde corre (su número en Proxmox){{ ayuda("nuevo_programa.ct") }}</label>
 <input id="ct" type="text" name="ct" required list="maquinas" placeholder="199" autocomplete="off" value="{{ ct or '' }}">
 <datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>

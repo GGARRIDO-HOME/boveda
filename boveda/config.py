@@ -33,6 +33,9 @@ huellas es una ruta.
                           Sin definir, el canal de agentes NO se abre (por defecto apagado).
     BOVEDA_AGENTES_ESCUCHA  IP de la tailnet y puerto del canal de agentes (p. ej. 100.64.1.2:8472).
                           Solo con BOVEDA_AGENTES_NODOS; solo producción. Ver docs/API-AGENTES.md.
+    BOVEDA_AGENTES_LAN      IP:puerto del canal de agentes en la red local, con TLS propio (boveda/canal_lan.py). Sin
+                          definir, se abre y se cierra desde la web. En la imagen Docker, 0.0.0.0:8472.
+    BOVEDA_AGENTES_LAN_DIRECCION  la dirección:puerto que se da a los agentes si no es la de escucha (contenedor).
     BOVEDA_MARCA_INSTALADA  fichero que dice «instalada» (por defecto /etc/boveda/instalada en producción).
                           Mientras no existe, la web arranca en modo instalación (docs/INSTALADOR-WEB.md §3).
                           Solo producción: en personal no hay ayudante ni asistente /instalar
@@ -148,7 +151,7 @@ def agentes_prohibidos(crudo):
 
 # Un nodo de agente se reconoce por su etiqueta de Tailscale (tag:nombre), nunca por un nombre libre.
 TAG_NODO = re.compile(r"^tag:[a-z][a-z0-9-]{0,39}$")
-# La IP del canal de agentes tiene que ser de la tailnet (CGNAT de Tailscale o su rango IPv6), nunca de la LAN
+# La IP de este canal tiene que ser de la tailnet (CGNAT de Tailscale o su rango IPv6), nunca de la LAN
 # ni de loopback: el canal escucha en la tailnet, y `tailscale whois` es lo que identifica al que llama.
 RANGOS_TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
@@ -198,6 +201,9 @@ class Config:
     agentes_techo_dia: int = 200
     agentes_nodos: tuple = ()
     agentes_escucha: str = ""
+    # 0.11.0: el canal de agentes en la red local, fijado por la configuración (un contenedor). Vacío: se abre desde la web.
+    agentes_lan: str = ""
+    agentes_lan_direccion: str = ""
     # None = sin marca de instalación: la web se comporta como siempre (BOVEDA_LOGINS obligatorio). Solo
     # desde_entorno() pone la ruta por defecto, así que el modo instalación es de producción real.
     marca: pathlib.Path | None = None
@@ -281,6 +287,8 @@ class Config:
             agentes_techo_dia=_int("BOVEDA_AGENTES_TECHO_DIA", 200),
             agentes_nodos=etiquetas_nodo(os.environ.get("BOVEDA_AGENTES_NODOS", "")),
             agentes_escucha=os.environ.get("BOVEDA_AGENTES_ESCUCHA", "").strip(),
+            agentes_lan=os.environ.get("BOVEDA_AGENTES_LAN", "").strip(),
+            agentes_lan_direccion=os.environ.get("BOVEDA_AGENTES_LAN_DIRECCION", "").strip(),
             marca=None if personal else _ruta("BOVEDA_MARCA_INSTALADA", pathlib.Path("/etc/boveda/instalada")),
             ayudante_socket=os.environ.get("BOVEDA_AYUDANTE_SOCKET", "").strip() or SOCKET_AYUDANTE,
             origen_repo=os.environ.get("BOVEDA_REPO_ORIGEN", "").strip() or ORIGEN_REPO_POR_DEFECTO,
@@ -296,7 +304,9 @@ class Config:
 
     def comprobar_agentes(self) -> None:
         """Canal de agentes, APAGADO por defecto y que falla cerrado. Con BOVEDA_AGENTES_NODOS se abre un
-        segundo listener, solo para la API, en una IP de la tailnet. Sin las dos variables completas, no."""
+        segundo listener, solo para la API, en una IP de la tailnet. Sin las dos variables completas, no.
+        El de la red local (0.11.0) es otro listener, con TLS propio: boveda/canal_lan.py."""
+        self._comprobar_canal_lan()
         if not self.agentes_nodos:
             if self.agentes_escucha:
                 raise ErrorConfig("BOVEDA_AGENTES_ESCUCHA sin BOVEDA_AGENTES_NODOS: el canal de agentes va con las dos.")
@@ -314,9 +324,29 @@ class Config:
         except ValueError:
             raise ErrorConfig(f"BOVEDA_AGENTES_ESCUCHA tiene que ser IP:puerto, no {self.agentes_escucha!r}.") from None
         if not any(ip in r for r in RANGOS_TAILNET):
-            raise ErrorConfig(f"BOVEDA_AGENTES_ESCUCHA ({ip}) no es una IP de la tailnet: el canal no sale a la LAN.")
+            raise ErrorConfig(f"BOVEDA_AGENTES_ESCUCHA ({ip}) no es una IP de la tailnet. Ese canal va sin TLS, dentro del "
+                              "túnel de Tailscale; para la red local está el otro, que se abre en Miembros › Conectar un agente.")
         if not 1 <= puerto_n <= 65535 or puerto_n == self.puerto:
             raise ErrorConfig("BOVEDA_AGENTES_ESCUCHA: el puerto tiene que estar libre y no ser el de la web.")
+
+    def _comprobar_canal_lan(self) -> None:
+        """BOVEDA_AGENTES_LAN (y su dirección para los agentes). Lo que esté mal no arranca, y dice el porqué."""
+        from . import redes
+        if not self.agentes_lan:
+            if self.agentes_lan_direccion:
+                raise ErrorConfig("BOVEDA_AGENTES_LAN_DIRECCION sin BOVEDA_AGENTES_LAN: falta decir dónde escucha el canal.")
+            return
+        if self.modo == "taller":
+            raise ErrorConfig("El canal de agentes no se abre en modo taller: sus datos son de juguete y solo sirve en loopback.")
+        try:
+            ip, _ = redes.validar_escucha(self.agentes_lan, contenedor=self.empaquetado == "docker", web=self.puerto)
+            if self.agentes_lan_direccion:
+                self.agentes_lan_direccion = redes.validar_direccion(self.agentes_lan_direccion)
+        except redes.EntradaInvalida as e:
+            raise ErrorConfig(f"BOVEDA_AGENTES_LAN: {e}") from None
+        if ip in ("0.0.0.0", "::") and not self.agentes_lan_direccion:
+            raise ErrorConfig("Con BOVEDA_AGENTES_LAN en todas las redes del contenedor hace falta BOVEDA_AGENTES_LAN_DIRECCION: "
+                              "la IP y el puerto (o el nombre) con los que los agentes llegan desde fuera de él.")
 
     def comprobar_modo(self) -> None:
         """El taller y la producción no se mezclan. El taller ejecuta código SIN firmar y solo sirve

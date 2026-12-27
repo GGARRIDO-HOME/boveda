@@ -227,3 +227,17 @@ def test_un_pyproject_raro_no_se_cuela_en_la_pagina(tmp_path, monkeypatch):
     assert A._version(tmp_path) == "1.0.0"
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "2.3.4"\n', encoding="utf-8")
     assert A._version(tmp_path) == "2.3.4"
+
+
+def test_el_canal_de_agentes_se_publica_solo_en_la_ip_que_se_diga():
+    """0.11.0: compose.agentes.yaml. Lo que dice arranca con la imagen, y el puerto no sale en todas las redes."""
+    from boveda.config import Config
+    c = yaml.safe_load((DOCKER / "compose.agentes.yaml").read_text(encoding="utf-8"))["services"]
+    assert set(c) == {"boveda"} and set(c["boveda"]) == {"ports", "environment"}
+    (puerto,) = c["boveda"]["ports"]
+    assert puerto.startswith("${BOVEDA_AGENTES_DIRECCION:?") and puerto.endswith("}:8472:8472")
+    e = c["boveda"]["environment"]
+    direccion = e["BOVEDA_AGENTES_LAN_DIRECCION"].replace("${BOVEDA_AGENTES_DIRECCION}", "192.168.1.10")
+    Config(modo="personal", empaquetado="docker", acceso="clave", agentes_lan=e["BOVEDA_AGENTES_LAN"],
+           agentes_lan_direccion=direccion).comprobar_agentes()
+    assert "BOVEDA_AGENTES_DIRECCION=" in (DOCKER / ".env.ejemplo").read_text(encoding="utf-8")

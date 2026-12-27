@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %}Código de {{ x.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Código para «{{ x.nombre }}»</h1>
+<p>Pégalo en la máquina del agente, donde su MCP de la bóveda lo pida. Vale <strong>una vez</strong> y caduca en 15 minutos.</p>
+<div class="revelado" id="valor-revelado" data-quitar="{{ segundos }}" tabindex="0" aria-label="Código de conexión">{{ codigo }}</div>
+<div class="copiar-caja" id="copiar-caja" hidden>
+  <button type="button" id="copiar-valor" class="secundario">Copiar</button>
+</div>
+<p id="copiar-estado" role="status"></p>
+<p id="ya-no" tabindex="-1" hidden>El código ha caducado: <a href="{{ url_for('agentes_web.conectar') }}">crea otro</a>.</p>
+<p id="portapapeles" role="status"></p>
+<dl><dt>Llamará a</dt><dd><code>{{ url }}</code></dd>
+<dt>Desde</dt><dd>{{ x.desde|join(", ") or "cualquier sitio que llegue a esa dirección" }}</dd>
+<dt>Podrá</dt><dd>{{ 'leer nombres y proponer cambios' if x.alcance == 'proponer' else 'solo leer nombres' }}; nunca ver un valor ni aplicar nada</dd></dl>
+<p class="suave">Cuando se conecte, saldrá en «Tokens de agente» y recibirás un aviso, si tienes avisos puestos.</p>
+<p><a class="boton secundario" href="{{ url_for('agentes_web.conectar') }}">Volver</a></p>
+{% endblock %}

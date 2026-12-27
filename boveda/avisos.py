@@ -75,6 +75,8 @@ DE_LA_AUDITORIA = {
     "acceso-directo": ("infraestructura", "{quien} dio acceso directo al CT {ct} de {nodo} como {destino}: "
                                           "{resultado}."),
     "testigo-crear": ("agentes", "{quien} creó el token de agente «{nombre}» ({alcance})."),
+    "canal-lan-abrir": ("agentes", "{quien} abrió el canal de agentes en la red local, en {escucha}."),
+    "agente-conectado": ("agentes", "El agente «{nombre}» ({alcance}) se conectó por primera vez, desde {maquina}."),
     "avisos-canal-comprobado": ("avisos", "Canal de aviso nuevo: «{nombre}» ({tipo}), dado de alta por {quien}."),
     "avisos-hora": ("avisos", "{quien} cambió la hora de la comprobación nocturna a {hora}."),
 }

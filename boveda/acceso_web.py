@@ -50,6 +50,12 @@ def puerta() -> Response | None:
         if login_ts not in permitidos:
             g.quien = login_ts or "anónimo"
             return _prohibido()
+    if request.blueprint == "api_agentes":
+        # 0.11.0: un agente no tiene contraseña ni cookie, tiene su testigo (boveda/api_agentes.py). Hasta la 0.10.0 la API
+        # respondía 403 con este acceso, que es el de Docker y el de un proxy: allí no podía entrar ninguno. Se mira la
+        # vista a la que va la petición, no el principio de la ruta.
+        g.quien, g.login_sesion = "agente", ""
+        return None
     s = _ext("acceso").sesion(request.cookies.get(COOKIE))
     if s is not None:
         g.acceso = s
