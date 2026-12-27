@@ -121,6 +121,8 @@ case "$1" in
     esac ;;
   inspect)
     case "$*" in
+      *"json .Config.Env"*) cat $(vivos) | python3 -c 'import json, re, sys
+print(json.dumps([e for e in re.split(r"\n(?=[A-Za-z_][A-Za-z0-9_]*=)", sys.stdin.read().rstrip("\n")) if e]))' ;;
       *Config.Env*) for f in $(vivos); do cat "$f"; done ;;
       *StartedAt*) date -u +%Y-%m-%dT%H:%M:%S.000000000Z ;;
       *) echo "" ;;
