@@ -550,19 +550,16 @@ echo "###ENV"
 # lineas no puede transportar valores multilinea.
 if command -v docker >/dev/null 2>&1; then
   for c in $(docker ps --format '{{.Names}}'); do
-    docker inspect "$c" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
+    docker inspect "$c" --format '{{json .Config.Env}}' 2>/dev/null \
       | python3 -c '
-import base64, sys
+import base64, json, sys
 cont = sys.argv[1]
-crudo = sys.stdin.read()
-# Reconstruir: una entrada empieza donde hay CLAVE= al principio de linea.
-import re
-partes = re.split(r"\n(?=[A-Za-z_][A-Za-z0-9_]*=)", crudo.rstrip("\n"))
-for e in partes:
-    k, _, v = e.partition("=")
-    if not k:
-        continue
-    print("%s\t%s\t%s" % (cont, k, base64.b64encode(v.encode()).decode()))
+# En JSON cada variable llega entera. Compose apunta solo el nombre, sin «=», de las que declara y nadie define;
+# leyendo por lineas, ese nombre se pegaba al valor anterior y salia DISTINTO.
+for e in json.load(sys.stdin) or []:
+    k, igual, v = e.partition("=")
+    if k and igual:
+        print("%s\t%s\t%s" % (cont, k, base64.b64encode(v.encode()).decode()))
 ' "$c" 2>/dev/null
   done
 fi
