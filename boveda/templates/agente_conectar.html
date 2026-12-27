@@ -39,8 +39,17 @@
 {% endif %}
 
 {% if canal.abierto or web %}
+{% set n = 1 if canal.posible else 0 %}
 <section class="caja">
-  <h2>{% if canal.posible %}2. {% endif %}El código del agente</h2>
+  <h2>{{ n + 1 }}. El programa, en la máquina del agente{{ ayuda("agentes.cliente") }}</h2>
+  <p>Un solo fichero de Python (3.9 o posterior), sin nada más que instalar. Si esa máquina ya lo tiene, pasa al código.</p>
+  {% if cliente.url %}<pre class="orden">curl -fsSLo boveda-mcp.py {{ cliente.url }}
+echo "{{ cliente.huella }}  boveda-mcp.py" | sha256sum -c</pre>
+  <p class="suave">La segunda línea tiene que decir que está bien (OK): el fichero es el mismo que lleva esta bóveda.</p>{% endif %}
+  <p><a class="boton secundario" href="{{ url_for('agentes_web.cliente') }}" download="boveda-mcp.py">Descargarlo de aquí</a></p>
+</section>
+<section class="caja">
+  <h2>{{ n + 2 }}. El código del agente</h2>
   <form method="post" action="{{ url_for('agentes_web.codigo_crear') }}" autocomplete="off">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <label for="nombre">Nombre del agente (minúsculas, cifras, _ y -)</label>

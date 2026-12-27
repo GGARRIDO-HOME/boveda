@@ -2,7 +2,8 @@
 {% block titulo %}Código de {{ x.nombre }}{% endblock %}
 {% block contenido %}
 <h1>Código para «{{ x.nombre }}»</h1>
-<p>Pégalo en la máquina del agente, donde su MCP de la bóveda lo pida. Vale <strong>una vez</strong> y caduca en 15 minutos.</p>
+<p>En la máquina del agente, ejecuta <code>python3 boveda-mcp.py conectar</code> y pega el código. Vale <strong>una vez</strong> y caduca
+  en 15 minutos. Al acabar, esa orden te dice cómo dárselo a Claude, a Codex o a otro.</p>
 <div class="revelado" id="valor-revelado" data-quitar="{{ segundos }}" tabindex="0" aria-label="Código de conexión">{{ codigo }}</div>
 <div class="copiar-caja" id="copiar-caja" hidden>
   <button type="button" id="copiar-valor" class="secundario">Copiar</button>

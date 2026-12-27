@@ -671,9 +671,11 @@
       pasos:
         - "Pulsa «Conectar un agente»."
         - "La primera vez, comprueba la IP de esta máquina y pulsa «Abrir en la red local»."
+        - "Si la máquina del agente no tiene el programa, copia allí las dos órdenes de «El programa»."
         - "Escribe un nombre, elige qué puede hacer y pon la IP de la máquina del agente."
         - "Pulsa «Crear el código» y cópialo."
-        - "Pégalo en la máquina del agente, donde su MCP de la bóveda lo pida. Vale una vez y caduca en 15 minutos."
+        - "En la máquina del agente, ejecuta «python3 boveda-mcp.py conectar» y pega el código. Vale una vez y caduca en 15 minutos."
+        - "Copia la orden que sale al acabar: es la que da la bóveda a tu agente (Claude, Codex u otro)."
       resultado: "El agente sale en «Tokens de agente», con la máquina desde la que entra."
     - id: crear-token-agente
       titulo: "Crear un token de agente a mano"

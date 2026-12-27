@@ -6,9 +6,12 @@ la aprobación fija la huella del estado de la bóveda) -> ensayo -> confirmar -
 aplicar. Si el hash o el estado cambian antes de ensayar, vuelve a pendiente.
 """
 import datetime
+import hashlib
 import hmac
+import pathlib
+import re
 
-from flask import Blueprint, abort, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, g, redirect, render_template, request, url_for
 
 from . import agentes as AG
 from . import app as A
@@ -124,6 +127,26 @@ def _por_la_web() -> str:
     return c.url if c.url.startswith("https://") and c.acceso == "clave" and not c.logins else ""
 
 
+# 0.12.0: el programa que usa el agente (un servidor MCP por stdio). Se ejecuta en SU máquina: aquí solo se ofrece el fichero, el
+# mismo que va en esta versión. No se importa: lo vigila tests/test_0120_mcp.py.
+CLIENTE = pathlib.Path(__file__).parent / "cliente" / "boveda_mcp.py"
+EN_GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?")
+
+
+@bp.get("/agentes/cliente")
+def cliente():
+    return Response(CLIENTE.read_bytes(), mimetype="text/x-python",
+                    headers={"Content-Disposition": "attachment; filename=boveda-mcp.py", "Cache-Control": "no-store"})
+
+
+def _cliente() -> dict:
+    """De dónde lo baja la máquina del agente: la etiqueta firmada de ESTA versión en GitHub, y la huella que tiene que salir. La
+    huella es la del fichero de aquí: si lo de allí no es lo mismo, no cuadra."""
+    m = EN_GITHUB.fullmatch(A.cfg().origen_repo or "") if re.fullmatch(r"\d+\.\d+\.\d+", A.VERSION) else None
+    url = f"https://raw.githubusercontent.com/{m[1]}/v{A.VERSION}/boveda/cliente/boveda_mcp.py" if m else ""
+    return {"huella": hashlib.sha256(CLIENTE.read_bytes()).hexdigest(), "url": url}
+
+
 @bp.get("/agentes/conectar")
 @A.requiere_desbloqueo
 def conectar():
@@ -131,7 +154,7 @@ def conectar():
     fuera = [{"ip": x["ip"], "cuando": AG._ahora_iso(x["cuando"])} for x in canal["fuera"]]
     return render_template("agente_conectar.html", canal=canal, fuera=fuera, web=_por_la_web(), puerto=R.PUERTO,
                            ips=[] if canal["querido"] or not canal["posible"] else CLAN.ips_de_esta_maquina(),
-                           codigos=_almacen().codigos())
+                           codigos=_almacen().codigos(), cliente=_cliente())
 
 
 @bp.post("/agentes/canal/abrir")

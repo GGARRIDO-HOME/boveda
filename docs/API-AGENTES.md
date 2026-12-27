@@ -1,6 +1,6 @@
 # API de agentes (`/api/agente/v1/`)
 
-Para el MCP del orquestador de agentes. El agente **lee** y **propone**; el dueño
+La API que usa el servidor MCP de la bóveda ([`MCP.md`](MCP.md)) o cualquier otro cliente. El agente **lee** y **propone**; el dueño
 **aprueba**, **ensaya** y **confirma**. Un agente nunca aplica nada.
 
 ## Autenticación
@@ -212,7 +212,7 @@ El código es `bvdc_` y un JSON en base64url sin relleno:
 | `huella` | sha256 en hexadecimal del certificado (DER). Solo por la red local; sin ella, el certificado tiene que valer para el sistema |
 | `secreto` | De un solo uso. En la bóveda solo queda su sha256 |
 
-Lo que tiene que hacer un cliente, en este orden:
+El cliente de este repositorio es `boveda-mcp.py` ([`MCP.md`](MCP.md)). Lo que tiene que hacer otro, en este orden:
 1. Si hay `huella`, saludar por TLS y comparar el sha256 del certificado. **Si no es igual, parar sin mandar nada.**
 2. `POST /api/agente/v1/conectar` con `{"secreto": "…"}`, sin `Authorization`. Responde `201` con `{testigo, nombre, alcance}`.
    Si el código caducó, ya se usó o no es para esa máquina, `401`, sin decir cuál de las tres.

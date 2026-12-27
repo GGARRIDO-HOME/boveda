@@ -20,6 +20,7 @@ VM o máquina) con un ayudante de root. Para instalarla, en cualquiera de los do
 | [`docs/INSTALADOR-WEB.md`](docs/INSTALADOR-WEB.md) | Instalar, configurar, actualizar y operar desde la web (producción) |
 | [`docs/ORDEN-FORZADA.md`](docs/ORDEN-FORZADA.md) | El único comando que la clave de la bóveda puede ejecutar en un nodo |
 | [`docs/FIRMA.md`](docs/FIRMA.md) | Cómo se firma una versión del motor |
+| [`docs/MCP.md`](docs/MCP.md) | Conectar un agente (Claude, Codex…): el servidor MCP que lee nombres y propone cambios |
 | [`docs/API-AGENTES.md`](docs/API-AGENTES.md) | API de agentes: leen y proponen, nunca aplican |
 | [`docs/INTERFAZ-0.8.md`](docs/INTERFAZ-0.8.md) | La web: qué pantalla enseña qué, y por qué |
 | [`docs/DOCKER.md`](docs/DOCKER.md) | La bóveda en Docker: construirla desde la etiqueta firmada, detrás de Tailscale o de un proxy |

@@ -35,8 +35,8 @@ No hay imagen publicada en ningún registro: la construyes tú desde una versió
 
 ```bash
 git clone https://github.com/GGARRIDO-HOME/boveda.git && cd boveda
-git -c gpg.ssh.allowedSignersFile=empaquetado/allowed_signers verify-tag v0.11.0   # «Good» y la huella del README
-git checkout v0.11.0
+git -c gpg.ssh.allowedSignersFile=empaquetado/allowed_signers verify-tag v0.12.0   # «Good» y la huella del README
+git checkout v0.12.0
 cd empaquetado/docker
 cp .env.ejemplo .env            # y rellénalo (abajo)
 docker compose build
@@ -129,7 +129,7 @@ modo sin root o desde el propio anfitrión, lo que ve es la del puente de Docker
 
 **En un Kubernetes (K3s, por ejemplo)**, con la imagen de esta página: `BOVEDA_AGENTES_LAN=0.0.0.0:8472`,
 `BOVEDA_AGENTES_LAN_DIRECCION` con el nombre del `Service` y su puerto (`boveda.boveda.svc:8472`) y, al dar de alta un agente, la
-red de los pods (`10.42.0.0/16` en K3s). No hay manifiestos hechos, y la bóveda aún no entrega valores a un `Secret`.
+red de los pods (`10.42.0.0/16` en K3s). Cómo se conecta el agente, en [`MCP.md`](MCP.md). No hay manifiestos hechos, y la bóveda aún no entrega valores a un `Secret`.
 
 ## Primer arranque
 

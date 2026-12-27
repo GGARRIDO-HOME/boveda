@@ -1,5 +1,20 @@
 # Cambios
 
+## 0.12.0
+Seguridad: no
+
+El servidor MCP para los agentes va con la bóveda. No cambia el receptor: no hay que volver a pegar nada en los nodos. La versión
+mínima sigue en v0.9.10.
+
+- **`boveda-mcp.py`**, un solo fichero de Python 3.9 o posterior sin dependencias, conecta Claude, Codex u otro agente MCP con la bóveda.
+  Lee nombres y propone cambios; no tiene herramienta para ver un valor, aprobar ni aplicar. Hasta ahora la bóveda tenía el canal y el
+  código, pero el programa que los usa no estaba publicado. En [`docs/MCP.md`](docs/MCP.md).
+- **Se baja de la propia bóveda** o de la etiqueta firmada en GitHub: Miembros › «Conectar un agente» da las órdenes y la huella que tiene que
+  salir, la del fichero de la versión instalada.
+- **`conectar` pega el código y ya está**: comprueba el certificado de la bóveda antes de mandar nada, guarda el testigo solo para tu
+  usuario y da la orden exacta para Claude y para Codex.
+- Habla la versión vigente del protocolo MCP (2026-07-28) y las anteriores.
+
 ## 0.11.0
 Seguridad: no
 

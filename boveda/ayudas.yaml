@@ -542,6 +542,11 @@ agentes.conectar:
   que: "Le das a la máquina del agente un código que vale una vez y caduca en 15 minutos. Con él recibe su token sin que pase por tu pantalla."
   dudas: "Si el agente no conecta, mira aquí mismo si ha llamado una máquina que no está en la lista: suele ser la suya, con otra IP."
 
+agentes.cliente:
+  titulo: "El programa del agente"
+  que: "Es un servidor MCP: el puente entre tu agente (Claude, Codex u otro) y la bóveda. Solo tiene herramientas para leer nombres y proponer. No hay ninguna para ver un valor ni para aplicar un cambio."
+  dudas: "Se ejecuta en la máquina del agente, no en la de la bóveda. No hace falta instalar allí la bóveda."
+
 agentes.canal_lan:
   titulo: "El canal en la red local"
   que: "Es un puerto de esta máquina, solo para agentes y solo dentro de tu red. Va cifrado, no da acceso a esta web y solo contesta a las máquinas de los agentes que des de alta."
