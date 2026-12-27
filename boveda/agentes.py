@@ -32,7 +32,17 @@ from .app import (BASE_DESTINO, CLAVE_DESTINO, DUENO_DESTINO, FORMATOS_ENTERO, F
                   MODO_DESTINO, TRAMO_DESTINO, coincidencias_con_vault, comprobable)
 
 ALCANCES = ("leer", "proponer")
-TIPOS = ("programa", "asignacion", "destino", "rotacion")
+TIPOS = ("programa", "asignacion", "destino", "rotacion", "alta")
+TIPOS_TEXTO = "programa, asignacion, destino, rotacion o alta"
+# 0.10.0: el alta. El agente dice cómo se llama el secreto y DÓNDE está el valor; el valor lo lee la bóveda cuando el dueño
+# acepta. Las formas de leerlo son las del motor (`adopcion.TIPOS_ALTA`; lo vigila tests/test_0100_altas.py).
+MODOS_ALTA = ("externa", "interna", "no_rotar")
+ORIGENES_CON_CLAVE = ("env_key", "entrecomillado")
+ORIGENES = ORIGENES_CON_CLAVE + ("fichero", "fichero_b64")
+RUTA_ORIGEN = re.compile(r"^/[A-Za-z0-9_./@+-]{1,254}$")
+CLAVES_ORIGEN = {"env_key": re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$"),
+                 "entrecomillado": re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")}
+NOTA_MAX = 500
 ESTADOS = ("pendiente", "aprobada", "rechazada", "aplicada")
 MAX_TESTIGOS = 20
 MAX_PENDIENTES = 100
@@ -73,8 +83,8 @@ class SinTopologia(Exception):
 
 
 MENSAJE_SIN_CONFIGURACION = ("falta BOVEDA_AGENTES_PROHIBIDOS en la configuración de la bóveda: sin ella no se "
-                             "admiten propuestas de programa, asignación ni destino. Pon los guests que los agentes "
-                             "no pueden usar (por ejemplo 111,141), o déjala vacía si no hay ninguno fijo.")
+                             "admiten propuestas de programa, asignación, destino ni altas leídas de una máquina. Pon los "
+                             "guests que los agentes no pueden usar (por ejemplo 111,141), o déjala vacía si no hay ninguno fijo.")
 
 
 def _ahora_iso(ahora: float) -> str:
@@ -416,6 +426,7 @@ CAMPOS = {
     "asignacion": {"programa", "variable", "secreto", "nuevo"},
     "destino": {"programa", "secreto", "formato", "fichero", "clave", "seccion", "dentro", "modo", "dueno"},
     "rotacion": {"secreto"},
+    "alta": {"nombre", "modo", "nota", "panel", "origen"},
 }
 
 
@@ -484,17 +495,67 @@ def retener_valores(datos_normalizados: dict, motivo: str) -> tuple:
     return datos, motivo, marcas[0]
 
 
+def _linea(crudo: dict, campo: str) -> str:
+    """Un texto libre del agente que acaba en el mapa: una línea, y solo lo que se ve (ni controles, ni U+2028, ni
+    caracteres invisibles: el dueño tiene que poder leer lo que acepta)."""
+    v = _texto(crudo, campo)
+    if len(v) > NOTA_MAX or not v.isprintable():
+        raise S.EntradaInvalida(f"El campo {campo} es una línea de hasta {NOTA_MAX} caracteres, sin caracteres invisibles.")
+    return v
+
+
+def _normalizar_alta(mapa: dict, crudo: dict, despliegues: dict, fijos, topo: dict | None) -> dict:
+    """Un secreto nuevo: nombre, cómo se rota, nota y de dónde se lee. Sin `origen`, el valor lo pone el dueño."""
+    nombre = S.validar_nombre(_texto(crudo, "nombre"))
+    if nombre in {str(k) for s in S.SECCIONES for k in (mapa.get(s) or {})}:
+        raise S.EntradaInvalida("Ya hay un secreto con ese nombre.")
+    modo = _texto(crudo, "modo") or "externa"
+    if modo not in MODOS_ALTA:
+        raise S.EntradaInvalida("El modo de un alta es «externa», «interna» o «no_rotar».")
+    out = {"nombre": nombre, "modo": modo}
+    for campo in ("nota", "panel"):
+        v = _linea(crudo, campo)
+        if v:
+            out[campo] = v
+    if "origen" not in crudo:
+        return out
+    o = crudo["origen"]
+    if not isinstance(o, dict) or set(o) - {"ct", "tipo", "fichero", "clave"}:
+        raise S.EntradaInvalida("El origen lleva solo ct, tipo, fichero y clave.")
+    if fijos is None:
+        raise SinConfiguracion()
+    ct = S.validar_ct(o.get("ct"))
+    if ct_prohibido(ct, despliegues, fijos, topo):
+        raise Prohibido()
+    forma = _texto(o, "tipo")
+    if forma not in ORIGENES:
+        raise S.EntradaInvalida("El tipo del origen es env_key, entrecomillado, fichero o fichero_b64.")
+    fichero = S.validar_ruta(_texto(o, "fichero"))
+    if not RUTA_ORIGEN.match(fichero):
+        raise S.EntradaInvalida("La ruta del origen solo admite letras, cifras y _./@+-.")
+    clave = _texto(o, "clave")
+    if forma in ORIGENES_CON_CLAVE:
+        if not CLAVES_ORIGEN[forma].match(clave):
+            raise S.EntradaInvalida("Falta la clave del origen, o no es un nombre de variable.")
+    elif clave:
+        raise S.EntradaInvalida("Un fichero entero no lleva clave.")
+    out["origen"] = {"ct": ct, "tipo": forma, "fichero": fichero, **({"clave": clave} if clave else {})}
+    return out
+
+
 def normalizar(almacen: Almacen, mapa: dict, tipo: str, crudo, fijos, topo: dict | None = None) -> dict:
     """Valida y pasa a nombres. Refs desconocidas, campos de más, rutas malas y
     destinos prohibidos se rechazan aquí. Los mensajes no repiten lo que llegó.
     `topo` es la topología de boveda.yaml (`topologia_de`); None si no se puede leer."""
     if tipo not in TIPOS:
-        raise S.EntradaInvalida("Tipo de propuesta desconocido (programa, asignacion, destino o rotacion).")
+        raise S.EntradaInvalida(f"Tipo de propuesta desconocido ({TIPOS_TEXTO}).")
     if not isinstance(crudo, dict):
         raise S.EntradaInvalida("datos tiene que ser un objeto.")
     if set(crudo) - CAMPOS[tipo]:
         raise S.EntradaInvalida("La propuesta lleva campos que este tipo no admite.")
     despliegues = {str(k): v for k, v in (mapa.get("despliegues") or {}).items() if isinstance(v, dict)}
+    if tipo == "alta":
+        return _normalizar_alta(mapa, crudo, despliegues, fijos, topo)
     if tipo != "rotacion" and fijos is None:
         raise SinConfiguracion()
 

@@ -12,11 +12,25 @@ from flask import Blueprint, abort, g, redirect, render_template, request, url_f
 
 from . import agentes as AG
 from . import app as A
+from . import ayudas as AY
 from . import mapa_texto as MT
 from . import seguridad as S
 
 bp = Blueprint("agentes_web", __name__)
-ETIQUETAS = {"programa": "Programa", "asignacion": "Asignación", "destino": "Destino", "rotacion": "Rotación"}
+ETIQUETAS = {"programa": "Programa", "asignacion": "Asignación", "destino": "Destino", "rotacion": "Rotación",
+             "alta": "Alta de un secreto"}
+FORMAS = {"env_key": "la variable {clave} de {fichero}", "entrecomillado": "el valor entre comillas de {clave} en {fichero}",
+          "fichero": "el fichero {fichero} entero", "fichero_b64": "el fichero {fichero} entero, en base64"}
+
+
+def _de_donde(o: dict) -> str:
+    return FORMAS[o["tipo"]].format(clave=o.get("clave", ""), fichero=o["fichero"]) + f" (CT {o['ct']})"
+
+
+def _pide_valor(p: dict) -> bool:
+    """¿El valor lo pone el dueño en la página? Una asignación con secreto nuevo, o un alta sin origen."""
+    d = p["datos"] or {}
+    return bool(d.get("nuevo")) or (p["tipo"] == "alta" and "origen" not in d)
 
 
 @bp.errorhandler(AG.Prohibido)
@@ -96,6 +110,20 @@ def testigo_revocar(tid):
     return redirect(url_for("agentes_web.agentes_lista"))
 
 
+def resumen(p: dict) -> str:
+    """Una propuesta en una línea, con nombres. Un campo retenido sale como nota, nunca lo que llevaba."""
+    d = _nota(p["datos"] or {})
+    texto = {"alta": lambda: f"guardar el secreto «{d['nombre']}»",
+             "programa": lambda: f"añadir el servicio «{d['servicio']}» (CT {d['ct']})",
+             "asignacion": lambda: f"dar {d['variable']} a «{d['programa']}»",
+             "destino": lambda: f"escribir «{d['secreto']}» en otro fichero de «{d['programa']}»",
+             "rotacion": lambda: f"rotar «{d['secreto']}»"}.get(p["tipo"])
+    try:
+        return texto()[:200]
+    except (KeyError, TypeError):
+        return ETIQUETAS.get(p["tipo"], "un cambio").lower()
+
+
 # ── Propuestas: lista y detalle ──────────────────────────────────────────────
 def _nota(v):
     """Un valor retenido (marcador) se enseña como nota; el resto, tal cual."""
@@ -116,10 +144,16 @@ def _legible(p: dict) -> list:
             filas += [(f"destino · {kk}", vv) for kk, vv in v.items() if kk != "servicio"]
         elif k == "nuevo":
             filas += [("secreto nuevo · nombre", v["nombre"]), ("secreto nuevo · modo", v["modo"])]
+        elif k == "origen" and isinstance(v, dict):
+            filas.append(("de dónde sale el valor", _de_donde(v)))
+        elif k == "modo" and p["tipo"] == "alta":
+            filas.append(("cómo se cambia", AY.NOMBRE_MODO.get(v, v)))
         elif k == "variables":
             filas.append(("variables", ", ".join(v) or "—"))
         else:
             filas.append((k, v))
+    if p["tipo"] == "alta" and "origen" not in d:
+        filas.append(("de dónde sale el valor", "lo pones tú al aceptarla"))
     return filas
 
 
@@ -138,7 +172,7 @@ def propuesta_ver(pid):
     return render_template("propuesta.html", p=p, etiqueta=ETIQUETAS.get(p["tipo"], p["tipo"]),
                            filas=_legible(p), alfabetos=sorted(S.ALFABETOS), modos=S.MODOS,
                            campos=AG.campos_retenidos(p["datos"], p["motivo"]), motivo=_nota(p["motivo"]),
-                           nuevo=bool((p["datos"] or {}).get("nuevo")))
+                           nuevo=_pide_valor(p))
 
 
 @bp.post("/propuestas/<pid>/aprobar")
@@ -157,6 +191,8 @@ def propuesta_aprobar(pid):
         "hash": p["hash"], "huella_estado": _motor().huella_estado(), "por": g.quien,
         "cuando": _almacen().ahora_iso()})
     A.auditar("propuesta-aprobar", propuesta=pid, tipo=p["tipo"])
+    if request.form.get("seguir") == "1" and p["tipo"] != "rotacion":
+        return propuesta_ensayo(pid)            # 0.10.0: aprobar y ver qué cambia, de una vez. Confirmar sigue aparte.
     return redirect(url_for("agentes_web.propuesta_ver", pid=pid))
 
 
@@ -260,7 +296,60 @@ def _plan_de(p: dict, mapa: dict):
                    + (f", clave {destino['clave']}" if destino.get("clave") else "") + "."]
         plan = {"tipo": tipo, "svc": svc, "ct": ct, "secreto": nombre, "destino": destino}
         return plan, cambios, A._diff(antes, despues), info
+    if tipo == "alta":
+        return _plan_alta(d, mapa, antes, desp)
     raise S.EntradaInvalida("Esta propuesta no tiene ensayo.")
+
+
+NO_LEIDO = {"NOACCESIBLE": "no existe o no se puede leer", "NOENCONTRADO": "esa clave no está en el fichero"}
+
+
+def _con_ese_valor(huella: str) -> list:
+    """Los secretos que ya guardan el valor de esa huella: dar de alta lo mismo con otro nombre casi nunca se quiere."""
+    h = _motor().huellas() or {}
+    nombres = {str(n).lower() for n, d in (h.get("secretos") or {}).items()
+               if isinstance(d, dict) and d.get("huella") == huella}
+    entero = (h.get("agujas") or {}).get(huella)
+    return sorted(nombres | ({str(entero).lower()} if entero else set()))
+
+
+def _plan_alta(d: dict, mapa: dict, antes: str, desp: dict):
+    """El alta de un secreto. Con `origen`, la bóveda lee el valor ahora (solo su huella) y al aplicar guarda ESE: si
+    cambia entre medias, la captura no cuadra y no se guarda nada."""
+    nombre, o = d["nombre"], d.get("origen")
+    if MT.seccion_de(mapa, nombre):
+        raise A.Conflicto(f"Ya existe un secreto llamado «{nombre}».")
+    A._nombre_libre(nombre, mapa)
+    extra = {k: d[k] for k in ("nota", "panel") if d.get(k)}
+    entrada = {"rotacion": d["modo"], "creado": _hoy(), **extra}
+    cambios = [f"Se crea el secreto «{nombre}». {AY.NOMBRE_MODO_CORTO.get(d['modo'], d['modo'])}."]
+    if o:
+        if _prohibido_aqui(o["ct"], desp):
+            raise AG.Prohibido()
+        _, info = _motor().huella_captura(o["ct"], o["fichero"], o.get("clave", ""), "services", o["tipo"])
+        if not info["ok"]:
+            motivo = NO_LEIDO.get(info["motivo"], info["motivo"])
+            raise A.Conflicto(f"No se pudo leer {_de_donde(o)}: {motivo}. No se guarda nada. Si la carpeta no está entre las "
+                              "permitidas del nodo, añádela en su consola o da el secreto de alta a mano.")
+        clave = (o["clave"],) if o.get("clave") else ()
+        entrada["origen"] = {"ct": o["ct"], "fichero_real": o["fichero"], "clave": o.get("clave") or "-",
+                             "huella": info["huella"]}
+        entrada["captura"] = [str(o["ct"]), o["tipo"], o["fichero"], *clave, "services"]
+        cambios.append(f"El valor lo lee la bóveda, y ya lo ha encontrado: {_de_donde(o)}. No pasa por el agente ni por esta "
+                       "página.")
+        if o["tipo"] == "fichero_b64":
+            cambios.append("Se guarda en base64: para recuperarlo, copia el valor y pásalo por «base64 -d».")
+        repetidos = _con_ese_valor(info["huella"])
+        if repetidos:
+            cambios.append(f"Ojo: ese mismo valor ya está guardado en {', '.join(repetidos)}.")
+        cambios.append("En la máquina no se escribe nada.")
+    else:
+        cambios.append("El valor es el que pones en esta página.")
+    entrada["destinos"] = []
+    despues = MT.anadir_entrada(antes, "services", nombre, entrada)
+    plan = {"tipo": "alta", "svc": None, "secreto": nombre, "entrada": entrada, "ct": o["ct"] if o else None,
+            "pide_valor": not o}
+    return plan, cambios, A._diff(antes, despues), None
 
 
 @bp.post("/propuestas/<pid>/ensayo")
@@ -274,7 +363,7 @@ def propuesta_ensayo(pid):
     _exigir_aprobacion_vigente(p)
     mapa = _motor().mapa()
     plan, cambios, diff, info = _plan_de(p, mapa)
-    valor = A.leer_valor() if plan.get("nuevo") else None
+    valor = A.leer_valor(seccion="services") if plan.get("nuevo") or plan.get("pide_valor") else None
     if valor is not None:
         g.sesion.recordar(valor)
     if info is not None and not info.get("ok"):
@@ -297,7 +386,26 @@ def propuesta_ensayo(pid):
                            volver_url=url_for("agentes_web.propuesta_ver", pid=pid))
 
 
+def _aplicar_alta(plan: dict, valor, avisos: list) -> None:
+    m, nombre = _motor(), plan["secreto"]
+    m.editar_mapa(lambda t: MT.anadir_entrada(t, "services", nombre, plan["entrada"]))
+    try:
+        r = m.poner(nombre, "services", valor, g.sesion.clave()) if plan["pide_valor"] \
+            else m.capturar(plan["ct"], g.sesion.clave(), [nombre])
+        if not r.ok or "No se escribe nada" in r.texto:
+            raise A.Conflicto("No se guardó nada; el mapa queda como estaba. Si dice «HUELLA≠», el valor cambió en la máquina "
+                              f"desde que lo viste: vuelve a revisar la propuesta. {r.texto[-300:]}")
+    except Exception:
+        m.editar_mapa(lambda t: MT.quitar_entrada(t, "services", nombre))
+        raise
+    aviso = A.regenerar_huellas()
+    if aviso:
+        avisos.append(aviso)
+
+
 def _aplicar(plan: dict, valor, avisos: list) -> None:
+    if plan["tipo"] == "alta":
+        return _aplicar_alta(plan, valor, avisos)
     m = _motor()
     antes = m.mapa_texto()
     svc = plan["svc"]
@@ -352,8 +460,8 @@ def propuesta_aplicar(pid):
         # Lo que llegue por cualquier camino: el CT (y el del destino, si lo hay) se mira otra vez contra el
         # registro vigente, no contra el que se guardó al proponer.
         desp_ahora = A.despliegues()
-        if plan["tipo"] == "programa":
-            if _prohibido_aqui(plan["ct"], desp_ahora):
+        if plan["tipo"] in ("programa", "alta"):
+            if plan["ct"] is not None and _prohibido_aqui(plan["ct"], desp_ahora):
                 raise AG.Prohibido()
         else:
             if plan["svc"] not in desp_ahora:
@@ -376,6 +484,9 @@ def propuesta_aplicar(pid):
         A.auditar("propuesta-aplicar", propuesta=pid, tipo=p["tipo"])
     finally:
         S.borrar(pend.valor)
-    return render_template("resultado.html", titulo=f"Propuesta {pid}", ok=True, avisos=avisos,
-                           texto="Aplicada con tu sesión. El fichero del CT no se ha tocado: ensaya la entrega y entrega.",
-                           volver=url_for("agentes_web.propuesta_ver", pid=pid))
+    alta = p["tipo"] == "alta"
+    texto = (f"«{plan['secreto']}» guardado en el vault y en el mapa. {A.falta_publicar()}" if alta else
+             "Aplicada con tu sesión. El fichero del CT no se ha tocado: ensaya la entrega y entrega.")
+    return render_template("resultado.html", titulo=f"Propuesta {pid}", ok=True, avisos=avisos, texto=texto,
+                           volver=url_for("ver_secreto", nombre=plan["secreto"]) if alta
+                           else url_for("agentes_web.propuesta_ver", pid=pid))

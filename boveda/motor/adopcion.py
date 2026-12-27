@@ -40,6 +40,8 @@ informativo.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import pathlib
@@ -86,17 +88,33 @@ def coincide_huella(esperada: str, valor, pimienta: bytes | None):
 DONDE_OK = re.compile(r"[0-9]{1,9}|[a-z][a-z0-9.-]{0,62}")
 
 
-def huella_de_captura(ct: str, ruta: str, var: str, seccion: str) -> dict:
-    """Lee UNA variable de un .env del CT (solo lectura) y devuelve su huella con pimienta.
-    No devuelve el valor. Lo llama la web al enseñar lo que se va a adoptar (paso 5c)."""
-    if not DONDE_OK.fullmatch(str(ct)) or not RUTA_OK.match(ruta or "") or not VAR_OK.match(var or ""):
+# 0.10.0: de dónde puede salir un alta que propone un agente. El valor lo lee la bóveda; el agente solo dice el sitio.
+#   env_key         la variable `clave` de un .env
+#   entrecomillado  `clave "valor"`, `clave = 'valor'`, `"clave": "valor"` (Gradle, TOML, JSON…)
+#   fichero         el fichero entero, si es una sola línea
+#   fichero_b64     el fichero entero en base64 (un almacén de claves, un respaldo): cabe en una línea
+TIPOS_CON_CLAVE = ("env_key", "entrecomillado")
+TIPOS_ALTA = TIPOS_CON_CLAVE + ("fichero", "fichero_b64")
+CLAVE_COMILLAS_OK = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+MAX_BINARIO = 48 << 10
+_NO_ES_TEXTO = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")      # los sustitutos: bytes que no eran UTF-8
+
+
+def huella_de_captura(ct: str, ruta: str, var: str, seccion: str, tipo: str = "env_key") -> dict:
+    """Lee UN valor del CT (solo lectura) y devuelve su huella con pimienta: una variable de un .env o, con `tipo`, lo
+    demás de TIPOS_ALTA. No devuelve el valor. Lo llama la web al enseñar lo que se va a adoptar (paso 5c)."""
+    if tipo not in TIPOS_ALTA:
+        return {"ok": False, "motivo": "forma de leer desconocida"}
+    if not DONDE_OK.fullmatch(str(ct)) or not RUTA_OK.match(ruta or ""):
+        return {"ok": False, "motivo": "ct, ruta o variable no válidos"}
+    if tipo in TIPOS_CON_CLAVE and not (VAR_OK if tipo == "env_key" else CLAVE_COMILLAS_OK).match(var or ""):
         return {"ok": False, "motivo": "ct, ruta o variable no válidos"}
     if seccion not in ("services", "infrastructure"):
         return {"ok": False, "motivo": "sección desconocida"}
     pim = _huellas.cargar_pimienta()
     if pim is None:
         return {"ok": False, "motivo": "sin la pimienta de las huellas: no se puede calcular la huella"}
-    c = ("huella", str(ct), "env_key", ruta, var, seccion)
+    c = ("huella", str(ct), tipo, ruta, *((var,) if tipo in TIPOS_CON_CLAVE else ()), seccion)
     try:
         _, valor, _, err = capturar_una(c)
     except Exception as e:                       # noqa: BLE001 - se dice el motivo, sin el valor
@@ -104,8 +122,15 @@ def huella_de_captura(ct: str, ruta: str, var: str, seccion: str) -> dict:
     if err:
         return {"ok": False, "motivo": str(err)[:200]}
     if not valor:
-        return {"ok": False, "motivo": "la variable está vacía o no existe"}
+        return {"ok": False, "motivo": "la variable está vacía o no existe" if tipo in TIPOS_CON_CLAVE
+                else "el fichero está vacío"}
     texto = valor if isinstance(valor, str) else valor[0][1]
+    if "${SECRET:" in texto.upper():
+        return {"ok": False, "motivo": "el valor es una referencia a un secreto de la bóveda, no un valor"}
+    if _NO_ES_TEXTO.search(texto):
+        return {"ok": False, "motivo": "no es texto (lleva bytes que no lo son): propónlo como fichero_b64"}
+    if tipo != "env_key" and _validar({"valor": texto}, seccion):
+        return {"ok": False, "motivo": "tiene varias líneas y en «services» solo cabe una: propónlo como fichero_b64"}
     return {"ok": True, "huella": _huellas.hp(texto.rstrip("\n"), pim), "longitud": len(texto.rstrip("\n"))}
 
 
@@ -132,8 +157,10 @@ def comparar_ct(ct: str) -> dict:
         esp = str((((mapa.get(seccion) or {}).get(nombre) or {}).get("origen") or {}).get("huella") or "")
         item = {"nombre": nombre, "seccion": seccion, "tipo": str(c[2]), "ruta": "", "var": "", "estado": "",
                 "motivo": "", "huella_nueva": ""}
-        if c[2] == "env_key" and len(c) >= 5:
+        if c[2] in TIPOS_CON_CLAVE and len(c) >= 5:
             item.update(ruta=str(c[3]), var=str(c[4]))
+        elif c[2] in ("fichero", "fichero_b64"):
+            item.update(ruta=str(c[3]))
         try:
             r = capturar_una(c)
         except Exception as e:                       # noqa: BLE001 - se dice el motivo, sin el valor
@@ -333,7 +360,7 @@ def _main_huella() -> int:
         print(_json.dumps({"ok": False, "motivo": "la petición tiene que ser un objeto"}))
         return 2
     r = huella_de_captura(pedido.get("ct"), pedido.get("ruta"), pedido.get("var"),
-                          pedido.get("seccion") or "services")
+                          pedido.get("seccion") or "services", str(pedido.get("tipo") or "env_key"))
     print(_json.dumps(r, ensure_ascii=False))
     return 0 if r["ok"] else 1
 
@@ -442,6 +469,12 @@ echo NOENCONTRADO
 def script_fichero(ruta: str) -> str:
     return f"""[ -r {C(ruta)} ] || {{ echo NOACCESIBLE; exit 0; }}
 cat {C(ruta)}
+"""
+
+
+def script_fichero_b64(ruta: str) -> str:
+    return f"""[ -r {C(ruta)} ] || {{ echo NOACCESIBLE; exit 0; }}
+head -c {MAX_BINARIO + 1} {C(ruta)} | base64 | tr -d '\\n'; echo
 """
 
 
@@ -558,9 +591,14 @@ def _transporte_orden():
 
 def _leer_por_orden(t, ct: str, ruta: str) -> str | None:
     """El contenido del fichero (texto) o None si no existe. ErrorRemoto si el nodo no deja."""
+    crudo = _bytes_por_orden(t, ct, ruta)
+    return None if crudo is None else crudo.decode("utf-8", "surrogateescape")
+
+
+def _bytes_por_orden(t, ct: str, ruta: str) -> bytes | None:
     from ..conectores import operaciones as _op
     try:
-        return t.leer_adoptar(t.lugar(ct), ruta).decode("utf-8", "surrogateescape")
+        return t.leer_adoptar(t.lugar(ct), ruta)
     except _op.NoExiste:
         return None
     except _op.ErrorOrden as e:
@@ -581,6 +619,38 @@ def valor_env(texto: str, clave: str) -> str | None:
             v = v[1:] if v.startswith(q) else v
         return v
     return None
+
+
+def valor_entrecomillado(texto: str, clave: str) -> tuple:
+    """`clave "valor"`, `clave = 'valor'`, `"clave": "valor"` -> (valor, error). Si la clave sale con valores distintos no
+    se elige uno: se dice. Una expresión (`"${…}"`) o una barra de escape tampoco se interpretan: lo que se guardaría no
+    sería el valor que usa el programa."""
+    patron = re.compile(r"(?<![\w.-])" + re.escape(clave) + r"""["']?[ \t]*[=:]?[ \t]*(["'])(.*?)\1""")
+    vistos = []
+    for l in lineas(texto.replace("\r\n", "\n")):
+        if l.lstrip().startswith(("#", "//", "/*", "*")):
+            continue
+        for m in patron.finditer(l):
+            if m.group(2) not in vistos:
+                vistos.append(m.group(2))
+    if not vistos:
+        return None, "NOENCONTRADO"
+    if len(vistos) > 1:
+        return None, f"«{clave}» sale con {len(vistos)} valores distintos en el fichero: no se sabe cuál es"
+    if not vistos[0]:
+        return None, "NOENCONTRADO"
+    if "\\" in vistos[0] or "${" in vistos[0]:
+        return None, f"«{clave}» no es un texto tal cual (lleva una expresión o una barra de escape): dalo de alta a mano"
+    return vistos[0], None
+
+
+def en_base64(datos: bytes) -> tuple:
+    """Un fichero entero en una línea -> (texto, error)."""
+    if not datos:
+        return None, "el fichero está vacío"
+    if len(datos) > MAX_BINARIO:
+        return None, f"el fichero pasa de {MAX_BINARIO >> 10} KiB: no es para el vault"
+    return base64.b64encode(datos).decode("ascii"), None
 
 
 def valor_php(texto: str, clave: str) -> str | None:
@@ -639,6 +709,15 @@ def _capturar_por_orden(c, t):
             return (nombre, extraer_pw_de_url(v) if tipo == "env_url_pw" else v, destino_fich, None)
         if tipo == "fichero":
             return (nombre, leer(c[3]).replace("\r\n", "\n").replace("\r", "\n"), destino_fich, None)
+        if tipo == "fichero_b64":
+            crudo = _bytes_por_orden(t, ct, c[3])
+            if crudo is None:
+                raise _NoAccesible()
+            v, error = en_base64(crudo)
+            return (nombre, v, destino_fich, error)
+        if tipo == "entrecomillado":
+            v, error = valor_entrecomillado(leer(c[3]), c[4])
+            return (nombre, v, destino_fich, error)
         if tipo == "yaml_seccion":
             v = valor_yaml_seccion(leer(c[3]), c[4], c[5])
             return (nombre, v.strip(), destino_fich, None) if v and v.strip() else \
@@ -707,6 +786,23 @@ def _capturar_una(c, solo_ct=None):
         if valor.endswith("\n\n"):
             valor = valor[:-1]
         return (nombre, valor, destino_fich, None)
+
+    elif tipo == "fichero_b64":
+        raw = ejecutar_script(ct, script_fichero_b64(c[3])).strip()
+        if raw == "NOACCESIBLE":
+            return (nombre, None, destino_fich, "NOACCESIBLE")
+        try:
+            v, error = en_base64(base64.b64decode(raw, validate=True))
+        except (binascii.Error, ValueError):
+            v, error = None, "la máquina no devolvió base64"
+        return (nombre, v, destino_fich, error)
+
+    elif tipo == "entrecomillado":
+        raw = ejecutar_script(ct, script_fichero(c[3]))
+        if raw.strip() == "NOACCESIBLE":
+            return (nombre, None, destino_fich, "NOACCESIBLE")
+        v, error = valor_entrecomillado(raw, c[4])
+        return (nombre, v, destino_fich, error)
 
     elif tipo == "docker_json":
         cont, ruta, clave = c[3], c[4], c[5]

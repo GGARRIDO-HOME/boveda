@@ -24,6 +24,7 @@ todo va por los programas `git`, `ssh`, `ssh-keygen` y `ssh-keyscan`.
 from __future__ import annotations
 
 import errno
+import functools
 import os
 import pathlib
 import pwd
@@ -31,6 +32,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 
 
@@ -55,6 +57,18 @@ URL_SSH = re.compile(rf"^ssh://(?:(?P<usuario>{_USUARIO})@)?(?P<host>{_HOST})(?:
 URL_LOCAL = re.compile(r"^/[A-Za-z0-9._~/-]{1,300}$")
 HUELLA = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
 RAMA = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+
+
+# 0.10.0: el Resumen mira el remoto en segundo plano: dos git a la vez sobre la misma referencia se estorban.
+_RED = threading.RLock()
+
+
+def _de_uno_en_uno(f):
+    @functools.wraps(f)
+    def g(*a, **k):
+        with _RED:
+            return f(*a, **k)
+    return g
 
 
 class ErrorRemoto(Exception):
@@ -295,6 +309,22 @@ def _cuentas(cfg, raiz, rama_: str) -> tuple | None:
     return delante, detras
 
 
+def cuentas(cfg, raiz) -> tuple | None:
+    """0.10.0: (por subir, por traer) contra lo último que se miró del remoto, sin red. None sin repo, sin remoto o si
+    nunca se ha mirado."""
+    if not _es_repo(raiz) or not url_actual(cfg, raiz):
+        return None
+    return _cuentas(cfg, raiz, rama(cfg, raiz))
+
+
+def asuntos_por_traer(cfg, raiz, cuantos: int = 5) -> list:
+    rama_ = rama(cfg, raiz)
+    r = _git(cfg, raiz, "log", f"-{int(cuantos)}", "--format=%s", f"HEAD..refs/remotes/{NOMBRE}/{rama_}", "--", tiempo=15)
+    if r.returncode != 0:
+        return []
+    return ["".join(x if x.isprintable() else "·" for x in l)[:160] for l in r.stdout.split("\n") if l.strip()]
+
+
 def por_subir(cfg, raiz) -> int:
     """0.8.3: commits guardados que la copia remota aún no tiene (sin red: contra lo último que se trajo). Sin remoto, 0."""
     if not _es_repo(raiz):
@@ -411,20 +441,36 @@ def _enlaces_nuevos(cfg, raiz, ref: str):
     return salida
 
 
+def _bajar(cfg, raiz, rama_: str) -> Resultado:
+    """`git fetch` de la rama a `refs/remotes/`. No avanza la rama de aquí ni toca un fichero."""
+    r = _git(cfg, raiz, "fetch", "--no-tags", NOMBRE, f"+refs/heads/{rama_}:refs/remotes/{NOMBRE}/{rama_}")
+    if r.returncode != 0:
+        if "couldn't find remote ref" in _salida(r):
+            return Resultado(True, "El remoto está vacío: no hay nada que traer.", {"vacio": True})
+        p = probar(cfg, raiz)
+        return Resultado(False, f"No pude traer: {p.texto if not p.ok else _salida(r)}")
+    return Resultado(True, "")
+
+
+@_de_uno_en_uno
+def mirar(cfg, raiz) -> Resultado:
+    """0.10.0: ¿hay algo nuevo en el remoto? Solo lo baja para poder contarlo (`cuentas`): traerlo es «Traer»."""
+    if not _es_repo(raiz) or not url_actual(cfg, raiz):
+        return Resultado(True, "")
+    return _bajar(cfg, raiz, rama(cfg, raiz))
+
+
+@_de_uno_en_uno
 def traer(cfg, raiz) -> Resultado:
     """Trae lo nuevo del remoto, solo si avanza (fast-forward). Con cambios sin guardar, git solo deja seguir si lo que
     llega no toca esos ficheros. Si las dos copias se separaron, no mezcla: lo dice."""
     if not url_actual(cfg, raiz):
         return Resultado(False, "No hay remoto: elige uno en «Repositorio».")
     rama_ = rama(cfg, raiz)
-    r = _git(cfg, raiz, "fetch", "--no-tags", NOMBRE, f"+refs/heads/{rama_}:refs/remotes/{NOMBRE}/{rama_}")
-    if r.returncode != 0:
-        if "couldn't find remote ref" in _salida(r):
-            return Resultado(True, "El remoto está vacío: no hay nada que traer.", {"traidos": 0})
-        p = probar(cfg, raiz)
-        return Resultado(False, f"No pude traer: {p.texto if not p.ok else _salida(r)}")
-    cuentas = _cuentas(cfg, raiz, rama_) or (0, 0)
-    delante, detras = cuentas
+    b = _bajar(cfg, raiz, rama_)
+    if not b.ok or b.datos.get("vacio"):
+        return Resultado(b.ok, b.texto, {"traidos": 0} if b.ok else {})
+    delante, detras = _cuentas(cfg, raiz, rama_) or (0, 0)
     if detras == 0:
         return Resultado(True, "Ya estaba al día: no hay nada nuevo en el remoto.", {"traidos": 0})
     if delante:
@@ -445,6 +491,7 @@ def traer(cfg, raiz) -> Resultado:
                            "aceptarlos antes de volver a escribir.", {"traidos": detras})
 
 
+@_de_uno_en_uno
 def subir(cfg, raiz) -> Resultado:
     """Sube lo guardado. Si el remoto tiene algo que aquí no está, git lo rechaza y se dice que hay que traer antes."""
     if not url_actual(cfg, raiz):

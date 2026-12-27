@@ -172,9 +172,10 @@ class Motor(abc.ABC):
     # 0.9.7: con `secretos`, solo esas entradas del mapa (las demás del CT ni se capturan ni se comparan).
 
     @abc.abstractmethod
-    def huella_captura(self, ct: int, ruta: str, var: str, seccion: str) -> tuple: ...
+    def huella_captura(self, ct: int, ruta: str, var: str, seccion: str, tipo: str = "env_key") -> tuple: ...
     # (Resultado, {"ok", "huella", "longitud", "motivo"}): la huella CON PIMIENTA de la variable `var` del
     # .env `ruta` del CT. SOLO LECTURA; el valor nunca sale. Sin clave: no descifra nada.
+    # 0.10.0: `tipo`, otra forma de leer (`adopcion.TIPOS_ALTA`); en las de fichero entero `var` va vacía.
 
     @abc.abstractmethod
     def comparar_maquina(self, ct) -> tuple: ...

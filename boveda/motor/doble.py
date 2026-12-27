@@ -527,7 +527,9 @@ class MotorDoble(Motor):
                     self.vault[s][n.upper() if s == "services" else n] = "capturado-" + n
         return Resultado(0, "capturados")
 
-    def huella_captura(self, ct, ruta, var, seccion):
+    huellas_guest: dict = {}        # 0.10.0: (ct, ruta, var) -> huella, cuando una prueba quiere otra
+
+    def huella_captura(self, ct, ruta, var, seccion, tipo="env_key"):
         self._exigir_anclado()
         self._anotar("huella_captura", ct)
         f = self._fallo("huella_captura")
@@ -535,6 +537,7 @@ class MotorDoble(Motor):
             return f, {"ok": False, "huella": None, "longitud": None, "motivo": str(f.texto)}
         import hashlib as _h
         huella = _h.sha256(f"{ct}|{ruta}|{var}|{seccion}".encode()).hexdigest()[:16]
+        huella = self.huellas_guest.get((str(ct), ruta, var), huella)
         return Resultado(0, "ok"), {"ok": True, "huella": huella, "longitud": 24, "motivo": ""}
 
     def comparar_maquina(self, ct):
@@ -552,8 +555,8 @@ class MotorDoble(Motor):
                     continue
                 cambio = self.cambiados.get(str(ct), {}).get(n)
                 sin_huella = not ((e or {}).get("origen") or {}).get("huella")
-                secretos.append({"nombre": n, "seccion": s, "tipo": c[1], "ruta": c[2] if c[1] == "env_key" else "",
-                                 "var": c[3] if c[1] == "env_key" else "",
+                secretos.append({"nombre": n, "seccion": s, "tipo": c[1], "ruta": c[2] if c[1] in ("env_key", "entrecomillado", "fichero", "fichero_b64") else "",
+                                 "var": c[3] if c[1] in ("env_key", "entrecomillado") else "",
                                  "estado": "sin_huella" if sin_huella and cambio else
                                  ("distinta" if cambio else "igual"), "motivo": "",
                                  "huella_nueva": cambio or ""})

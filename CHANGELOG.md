@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.10.0
+Seguridad: no
+
+Los agentes proponen altas sin ver el valor, y el Resumen avisa de lo que hay fuera. No cambia el receptor: no hay que volver
+a pegar nada en los nodos. La versión mínima sigue en v0.9.10.
+
+- **Altas propuestas por un agente.** Para guardar una clave que ya está en una máquina, el agente dice cómo llamarla y dónde
+  está (una variable de un `.env`, un valor entre comillas de un `build.gradle`, un fichero entero o un fichero en base64);
+  tú lo revisas y la bóveda lee el valor. No pasa por el agente, ni por un terminal, ni por la página. Hasta ahora había que
+  copiarlo a mano. En `docs/API-AGENTES.md`, el tipo `alta`.
+- **Una propuesta se acepta en una página menos**: «Aprobar y ver qué cambia» enseña el cambio exacto, y se confirma ahí.
+- **El Resumen avisa de una versión nueva y de los cambios del repositorio sin traer**, con su botón, y cuentan en la
+  campana. Antes no salía nada hasta pulsar «Traer». Se mira al desbloquear y al abrir el Resumen, como mucho cada cuarto de
+  hora, o con «Buscar novedades». Si las dos copias de los datos se han separado, lo dice en rojo.
+- **«Traer»** lleva a la página de aceptar cuando lo que llega hay que revisarlo.
+- **«Quedarse con el valor de la máquina»** vale también para un secreto que vive en un fichero suelto. Antes decía «desde la
+  consola», aunque el valor cambiado fuera un token de una línea.
+- El Resumen dice qué agente propone y qué; antes salía «?».
+
 ## 0.9.12
 Seguridad: no
 

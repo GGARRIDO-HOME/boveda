@@ -468,7 +468,7 @@ def pendiente_guardar() -> dict:
 
 # 0.8.14 (A3): lo que no describe un cambio (lecturas, sesión, el propio guardado) no entra en el mensaje.
 NO_DESCRIBE = re.compile(r"^(ensayo|ensayo-pendientes|verificar|buscar-copias|explorar|huellas-regenerar|commit.*|"
-                         r"subir|desbloqueo.*|bloqueo|sesion-.*|acceso.*|revelar.*|.*-ensayo|.*-fallido|"
+                         r"subir|buscar-novedades|desbloqueo.*|bloqueo|sesion-.*|acceso.*|revelar.*|.*-ensayo|.*-fallido|"
                          r"publicar-solo)$")
 NOMBRE_CAMPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
@@ -1738,8 +1738,11 @@ def _registrar(app: Flask) -> None:
     def inicio():
         """0.8.14 (I2): el Resumen absorbe Operaciones (y lo que hacía Diagnóstico): las cuatro cifras, cada una con
         cuántas hay que actuar y cuántas revisar, y debajo todo lo pendiente con su botón (boveda/pendiente.py)."""
+        from . import novedades as NOV
         from . import pendiente as PEN
         from . import vistas_web as VW
+        if desbloqueada():
+            NOV.buscar_si_toca(current_app._get_current_object())       # 0.10.0: sin esperar; saldrá en la siguiente
         a = arbol()
         lista = secretos()
         todo = PEN.calcular(a, completo=True)
@@ -1760,7 +1763,16 @@ def _registrar(app: Flask) -> None:
         solas = {x["clave"] for x in todo} & {"aceptar", "huellas", "sin_simular", "verificacion", "diferencias"}
         return render_template("inicio.html", arbol=a, pendientes=PEN.visibles(todo), cifras=cifras,
                                verificacion=ext("verificacion").get("todo"), ocupado=motor().ocupado(),
-                               al_dia=len(solas) > 1)
+                               al_dia=len(solas) > 1, novedades={**NOV.ver(), **NOV.ultima()})
+
+    @app.post("/novedades")
+    @requiere_desbloqueo
+    def buscar_novedades():
+        """0.10.0: el botón del Resumen. Solo mira (versiones y repositorio de datos): no instala ni trae."""
+        from . import novedades as NOV
+        d = NOV.buscar_ahora()
+        auditar("buscar-novedades", resultado="fallo" if d["problema_version"] or d["problema_repositorio"] else "ok")
+        return redirect(url_for("inicio") + "#novedades")
 
     @app.get("/infraestructura")
     def infraestructura():
@@ -2493,8 +2505,8 @@ def _registrar(app: Flask) -> None:
                 auditar("aceptar-motor-fallido", motivo=str(err)[:200])
                 return redirect(url_for("aceptar"))      # 0.8.14: a revisar lo que hay por aceptar
             auditar("aceptar-motor", antes=e.ancla, ahora=nuevo)
-        from . import versiones_web as VW
-        VW.buscar_en_segundo_plano(current_app._get_current_object())
+        from . import novedades as NOV
+        NOV.buscar_si_toca(current_app._get_current_object(), NOV.ESPERA_AL_ENTRAR)
         siguiente = request.form.get("siguiente", "")
         # Solo rutas locales: «//host» o «/\\host» serían otro sitio (redirección abierta).
         return redirect(siguiente if SIGUIENTE_BUENO.fullmatch(siguiente or "") else url_for("inicio"))
@@ -3849,10 +3861,16 @@ def _registrar(app: Flask) -> None:
         ds = ((mapa.get(seccion) or {}).get(nombre) or {}).get("destinos") or []
         return sorted({str(d.get("ct")) for d in ds if isinstance(d, dict) and str(d.get("ct")) != destino})
 
+    def _elegible(tipo: str, seccion: str) -> bool:
+        """0.10.0: además de una variable de un .env, un fichero suelto (el token del CI del CT 917 se cambió así y la web
+        solo decía «desde la consola»). Los de infrastructure no: guardarlos pide la clave «infra», que aquí no está."""
+        return tipo == "env_key" or (tipo in ("entrecomillado", "fichero", "fichero_b64") and seccion == "services")
+
     def _pagina_cambiados(destino, codigo=200, error=None):
         _, info = motor().comparar_maquina(destino)
         mapa = motor().mapa()
         for s in info["secretos"]:
+            s["elegible"] = _elegible(s["tipo"], s["seccion"])
             s["fuera"] = _destinos_fuera(mapa, s["seccion"], s["nombre"], destino)
         m = arbol()["maquinas"][destino]
         return render_template("cambiados.html", destino=destino, m=m, info=info, error=error,
@@ -3882,26 +3900,28 @@ def _registrar(app: Flask) -> None:
             c = e.get("captura") or []
             if not c or str(c[0]) != destino:
                 raise S.EntradaInvalida(f"«{nombre}» no se captura de {destino}.")
-            if c[1] != "env_key" or len(c) < 5:
-                raise S.EntradaInvalida(f"«{nombre}» no está en un .env: hazlo desde la consola.")
-            _, info = motor().huella_captura(destino, c[2], c[3], c[4])
+            if not _elegible(c[1], c[-1]) or len(c) != (5 if c[1] in ("env_key", "entrecomillado") else 4):
+                raise S.EntradaInvalida(f"«{nombre}» no está en un .env ni en un fichero suelto que la bóveda sepa guardar: "
+                                        "hazlo desde la consola.")
+            ruta, var = c[2], c[3] if len(c) == 5 else ""
+            _, info = motor().huella_captura(destino, ruta, var, c[-1], c[1])
             if not info["ok"]:
                 raise Conflicto(f"No se puede calcular la huella de {nombre}: {info['motivo']}. No se cambia nada.")
             mostrada = request.form.get(f"huella_{nombre}", "")
             if not mostrada or mostrada != info["huella"]:
                 raise Conflicto(f"{nombre} cambió otra vez en la máquina desde que se mostró. Vuelve a comprobarlo.")
-            elegidos.append((nombre, info["huella"]))
+            elegidos.append((nombre, info["huella"], var or "-"))
         antes_mapa = motor().mapa_texto()
-        lista = [n for n, _ in elegidos]
+        lista = [n for n, _, _ in elegidos]
         with motor().escritor(f"web quedarse con el valor de {destino} ({por()})"):
             op = ext("diario").abrir("quedarse-maquina", ",".join(lista), [destino], por())
             try:
-                for nombre, huella in elegidos:
+                for nombre, huella, var in elegidos:
                     e = mapa[MT.seccion_de(mapa, nombre)][nombre] or {}
                     if isinstance(e.get("origen"), dict):
                         motor().editar_mapa(lambda t, n=nombre, h=huella: MT.fijar_huella_origen(t, n, h))
                     else:                   # 0.9.9: sin `origen` en el mapa: se le pone, con la huella
-                        origen = {"ct": destv, "clave": e["captura"][3], "huella": huella}
+                        origen = {"ct": destv, "clave": var, "huella": huella}
                         motor().editar_mapa(lambda t, n=nombre, o=origen: MT.marcar_campo(t, n, "origen", o))
                 r = motor().capturar(destv, g.sesion.clave(), lista)
                 if not r.ok or "No se escribe nada" in r.texto:

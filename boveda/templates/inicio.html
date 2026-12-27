@@ -21,6 +21,18 @@
   <span class="suave">Acepta, regenera las huellas, simula todas, comprueba los destinos y los nodos, de una vez.</span></p>{% endif %}
 <h2 id="pendiente">Pendiente <span class="chip{{ ' mal' if pendientes|selectattr('g', 'equalto', 'grave')|list }}">{{ pendientes|length }}</span></h2>
 <section class="caja" aria-labelledby="pendiente">{{ lista(pendientes) }}</section>
+<section class="caja" id="novedades">
+  <h2>Versión y repositorio{{ ayuda("inicio.novedades") }}</h2>
+  <p>{% if novedades.version %}<span class="ojo">Hay una versión nueva, <strong>{{ novedades.version.nueva }}</strong></span> (tienes {{ novedades.version.actual }}).{% else %}No hay ninguna versión más nueva que la instalada.{% endif %}
+    {% if novedades.hay_remoto %}{% if novedades.detras %}<span class="ojo">El repositorio de datos tiene {{ novedades.detras }} cambio(s) sin traer.</span>{% else %}Del repositorio de datos no falta nada por traer.{% endif %}{% endif %}
+    <span class="suave">{% if novedades.cuando %}Última búsqueda: {{ novedades.cuando|fecha_epoch }}.{% else %}Aún no se ha buscado.{% endif %}</span></p>
+  {% if novedades.problema_version %}<p class="ojo" id="novedades-version">Versiones: {{ novedades.problema_version }}.</p>{% endif %}
+  {% if novedades.problema_repositorio %}<p class="ojo" id="novedades-repositorio">Repositorio: {{ novedades.problema_repositorio }}</p>{% endif %}
+  {% if desbloqueada %}<form method="post" action="{{ url_for('buscar_novedades') }}" class="acciones">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" class="secundario">Buscar novedades</button>
+  </form>{% endif %}
+</section>
 <section class="caja" id="comprobacion">
   <h2>Comprobación de los destinos{{ ayuda("salud.verificar") }}</h2>
   {% if verificacion %}<p id="verificacion-veredicto" class="{{ 'mal' if verificacion.graves or verificacion.rara else ('ojo' if verificacion.sin_respuesta else 'ok') }}">La última ({{ verificacion.cuando|fecha }}) {% if verificacion.graves %}encontró {{ verificacion.graves|length }} diferencia(s){% elif verificacion.rara %}no terminó bien{% else %}cuadró{% endif %}{% if verificacion.filas %}: {{ verificacion.bien }} de {{ verificacion.filas|length }} bien{% endif %}{% if verificacion.sin_respuesta %}; {{ verificacion.sin_respuesta|length }} sin respuesta de su máquina{% endif %}{% if verificacion.no_comprobables %}; {{ verificacion.no_comprobables }} no se pueden comprobar desde aquí{{ ayuda("inicio.no_comprobables") }}{% endif %}.</p>

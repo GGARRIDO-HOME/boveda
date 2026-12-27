@@ -28,8 +28,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 from dataclasses import dataclass
 
 from flask import Blueprint, render_template, request
@@ -756,11 +754,7 @@ def _accion(verbo: str):
                             "esta página para ver la versión nueva; no hace falta aceptarla otra vez."))
 
 
-# ── 0.5.3: aviso de versión nueva al entrar y búsqueda en segundo plano ──────────────────────────────────────────
-CADA_BUSQUEDA = 6 * 3600        # como mucho una búsqueda de etiquetas en segundo plano cada 6 h
-_busqueda_en_curso = threading.Lock()
-
-
+# ── 0.5.3: aviso de versión nueva (desde la 0.10.0, buscar en segundo plano es cosa de novedades.py) ──────────────────
 def version_nueva() -> dict | None:
     """{"nueva", "actual"} si en el clon de descargas hay una etiqueta vX.Y.Z más nueva que la instalada; si no, None.
     Solo mira lo ya bajado (sin red) y nunca falla: es un aviso."""
@@ -777,32 +771,3 @@ def version_nueva() -> dict | None:
     if _orden(nombres[0]) > _orden(actual["etiqueta"]):
         return {"nueva": nombres[0], "actual": actual["etiqueta"]}
     return None
-
-
-def buscar_en_segundo_plano(app) -> None:
-    """Al desbloquear: trae las etiquetas del origen sin hacer esperar a nadie, como mucho cada CADA_BUSQUEDA.
-    Sin auditoría de valores ni nada de la petición: el origen es el de la configuración. Un fallo (sin red, repo
-    privado sin acceso) solo se registra en el log; «Versiones» lo dice al pulsar «Buscar versiones»."""
-    if _base() is None or A.cfg().modo != "produccion":
-        return
-    ajustes, modo = _ajustes(), A.cfg().modo
-    sello = A.cfg().estado / "versiones-busqueda"
-    try:
-        if time.time() - sello.stat().st_mtime < CADA_BUSQUEDA:
-            return
-    except OSError:
-        pass
-    if not _busqueda_en_curso.acquire(blocking=False):
-        return
-
-    def trabajo():
-        try:
-            with app.app_context():
-                sello.touch()
-                descargar(ajustes, modo)
-        except Exception as err:          # noqa: BLE001 — es un aviso, nunca tumba nada
-            log.info("búsqueda de versiones en segundo plano: %s", err)
-        finally:
-            _busqueda_en_curso.release()
-
-    threading.Thread(target=trabajo, name="boveda-versiones", daemon=True).start()

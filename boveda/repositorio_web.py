@@ -6,7 +6,7 @@ sesión desbloqueada y queda en la auditoría (sin la dirección entera: el serv
 """
 from __future__ import annotations
 
-from flask import Blueprint, render_template, request, url_for
+from flask import Blueprint, redirect, render_template, request, url_for
 
 from . import app as A
 from . import remoto as REM
@@ -94,5 +94,7 @@ def traer():
     with A.motor().escritor(f"web traer ({A.por()})"):
         r = A.motor().traer()
     A.auditar("traer", resultado="ok" if r.ok else "fallo")
+    if r.ok and not A.motor().estado_motor().anclado:
+        return redirect(url_for("aceptar"))         # 0.10.0: lo que llegó hay que revisarlo: se va directo a eso
     return render_template("resultado.html", titulo="Traer", ok=r.ok, salida=r.texto,
                            texto="Traído." if r.ok else "No se pudo traer.", volver=url_for("repositorio_web.pagina"))

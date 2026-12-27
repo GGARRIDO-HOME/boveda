@@ -15,9 +15,12 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
 <p class="suave">Aprobar fija este hash. Si la propuesta cambia, o cambia el mapa, una plantilla, el vault o el motor antes de ensayar, hay que volver a aprobarla.</p>
 
 {% if p.estado == 'pendiente' and not p.retenida %}
-<form method="post" action="{{ url_for('agentes_web.propuesta_aprobar', pid=p.id) }}" class="caja">
+<form method="post" action="{{ url_for('agentes_web.propuesta_aprobar', pid=p.id) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="hash" value="{{ p.hash }}">
-  <button type="submit">Aprobar lo que veo</button>
+  {% if p.tipo != 'rotacion' %}<input type="hidden" name="seguir" value="1">{% endif %}
+  {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no el agente.</p>{% include "_valor.html" %}{% endif %}
+  <button type="submit">{{ 'Aprobar lo que veo' if p.tipo == 'rotacion' else 'Aprobar y ver qué cambia' }}</button>
+  {% if p.tipo != 'rotacion' %}<p class="suave">Todavía no guarda nada: enseña el cambio exacto y te pide confirmarlo.</p>{% endif %}
 </form>
 {% endif %}
 

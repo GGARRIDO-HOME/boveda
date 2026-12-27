@@ -166,6 +166,11 @@ inicio.estado:
   titulo: "Estado de la bóveda"
   que: "Te dice si todo está en orden o si hay cosas que revisar. Mírala si algo te parece raro."
 
+inicio.novedades:
+  titulo: "Versión y repositorio"
+  que: "La bóveda mira si hay una versión nueva y si el repositorio de los datos tiene cambios que aquí no están. Lo hace al desbloquear y al abrir el Resumen, como mucho cada cuarto de hora, y siempre que pulsas «Buscar novedades»."
+  dudas: "Solo mira: ni instala ni trae nada. Si hay cambios sin traer, tráelos antes de cambiar algo aquí; si no, las dos copias se separan."
+
 inicio.no_comprobables:
   titulo: "Destinos que no se pueden comprobar desde aquí"
   que: "No son diferencias. Unos son de infraestructura y su clave no está en ninguna máquina, a propósito. Otros tienen un formato que la bóveda escribe pero no sabe leer de vuelta (una fila de una base de datos, un config.php dentro de un contenedor), o se escriben a mano."
@@ -540,6 +545,7 @@ agentes.alcance:
 propuestas.que_es:
   titulo: "Propuestas de agentes"
   que: "Un agente puede sugerir un cambio, pero nunca lo aplica. Tú revisas cada propuesta y decides si la apruebas."
+  dudas: "También puede proponer guardar un secreto que ya está en una máquina: él dice dónde está y la bóveda lee el valor cuando tú lo confirmas. El agente no lo ve."
 
 adoptar.que_es:
   titulo: "Traer valores de una máquina"

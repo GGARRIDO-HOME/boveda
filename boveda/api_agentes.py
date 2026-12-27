@@ -265,7 +265,7 @@ def proponer():
     tipo = cuerpo.get("tipo")
     motivo = cuerpo.get("motivo", "")
     if not isinstance(tipo, str) or tipo not in AG.TIPOS:
-        raise S.EntradaInvalida("Tipo de propuesta desconocido (programa, asignacion, destino o rotacion).")
+        raise S.EntradaInvalida(f"Tipo de propuesta desconocido ({AG.TIPOS_TEXTO}).")
     if not isinstance(motivo, str) or "\n" in motivo or "\r" in motivo or len(motivo) > AG.MOTIVO_MAX:
         raise S.EntradaInvalida(f"El motivo es una línea de hasta {AG.MOTIVO_MAX} caracteres.")
     if AG.MARCA in json.dumps(cuerpo, ensure_ascii=False):

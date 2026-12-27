@@ -62,7 +62,26 @@ listados; cualquier otro campo, `400`.
 | `programa` | `servicio`, `ct`, `ruta`, `unidad`?, `mundo`?, `variables` (nombres) | un programa nuevo |
 | `asignacion` | `programa` (ref), `variable`, y **`secreto` (ref) o `nuevo: {nombre, modo}`** | `nuevo` no lleva valor: el dueño lo pone o lo genera al aprobar |
 | `destino` | `programa` (ref), `secreto` (ref), `formato`, `fichero`, `clave`?, `seccion`?, `dentro`?, `modo`?, `dueno`? | las mismas reglas que el formulario de destinos |
+| `alta` | `nombre`, `modo`? (`externa`, `interna` o `no_rotar`), `nota`?, `panel`?, `origen`? | un secreto nuevo sin asignarlo a un programa. Nunca lleva el valor: ver abajo |
 | `rotacion` | `secreto` (ref) | solo para secretos con modo `interna` o `externa`; la rotación se hace en su pantalla |
+
+**El alta (0.10.0)** guarda en la bóveda algo que ya existe en una máquina: una clave de cifrado, un almacén de claves, un
+respaldo. El agente dice **dónde está** y la bóveda lo lee cuando el dueño lo confirma. `origen` es
+`{"ct": 201, "tipo": …, "fichero": "/ruta", "clave"?: …}`:
+
+| `origen.tipo` | Qué lee | `clave` |
+|---|---|---|
+| `env_key` | una variable de un `.env` | la variable |
+| `entrecomillado` | `clave "valor"`, `clave = 'valor'`, `"clave": "valor"` (Gradle, TOML, JSON). Si sale con dos valores distintos, o no es un texto tal cual, no se elige: hay que darlo de alta a mano | la clave |
+| `fichero` | el fichero entero, si es una línea de texto | — |
+| `fichero_b64` | el fichero entero en base64, hasta 48 KiB | — |
+
+- Sin `origen`, el valor lo pone o lo genera el dueño al aprobar.
+- La API no lee la máquina al proponer: la respuesta es la misma exista o no el fichero. La lectura es del dueño, en el
+  ensayo, y solo dentro de las carpetas que el nodo permite. Un fallo se lo dice a él, no al agente.
+- La máquina del origen sigue las reglas de «Máquinas prohibidas»: un agente no propone guardar lo que él mismo escribe.
+- Se guarda **el valor que había en el ensayo** (por su huella). Si cambia antes de confirmar, no se guarda nada.
+- `nota` y `panel` acaban en el mapa, que se sube: una línea de hasta 500 caracteres, sin caracteres invisibles y sin valores.
 
 Una propuesta **no puede llevar un valor del vault**, pero el agente no lo sabe por la respuesta. Una propuesta
 bien formada da **siempre el mismo `201`** (mismo código, cabeceras y forma del cuerpo), lleve o no un valor. Si lo
@@ -99,7 +118,7 @@ registro.
 
 | Situación | Efecto |
 |---|---|
-| Sin `BOVEDA_AGENTES_PROHIBIDOS` | **Falla cerrado**: propuestas de programa, asignación y destino dan `503` con el motivo. Las rotaciones no usan máquina y siguen |
+| Sin `BOVEDA_AGENTES_PROHIBIDOS` | **Falla cerrado**: propuestas de programa, asignación, destino y altas con `origen` dan `503` con el motivo. Las rotaciones y las altas sin `origen` no usan máquina y siguen |
 | Definida y vacía | Ninguna máquina fija. Las de `mundo: desarrollo` siguen prohibidas |
 | Con valores (p. ej. `210,250`) | Esas, más las de desarrollo |
 
@@ -124,6 +143,7 @@ pendiente --aprobar (el hash que ve)--> aprobada --ensayar--> ensayo mostrado --
     +--rechazar--> rechazada               +-- si cambia el hash o la huella del estado: pendiente otra vez
 ```
 
+- Desde la 0.10.0 el botón es **«Aprobar y ver qué cambia»**: aprueba y ensaya de una vez. Confirmar sigue siendo otro paso.
 - **Aprobar** exige el `hash` exacto de la pantalla. Fija el hash y la huella del estado de la bóveda
   (mapa, plantillas, vault, HEAD del motor).
 - **Ensayar** vuelve a comprobar la aprobación y la máquina de destino. Un destino de formato se

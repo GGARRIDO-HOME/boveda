@@ -57,6 +57,31 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
     except Exception:                                   # noqa: BLE001 - la lista no tumba la portada
         log.exception("estado del motor")
 
+    # 1b. 0.10.0: lo que hay fuera (novedades.py): cambios del repositorio sin traer y una versión nueva.
+    try:
+        from . import novedades as NOV
+        nov = NOV.ver()
+        if nov["detras"]:
+            llega = NOV.que_llega() if completo else []
+            que = f" Llega: {'; '.join(llega[:3])}{'…' if len(llega) > 3 or nov['detras'] > 3 else ''}." if llega else ""
+            ver = _enlace(url_for("repositorio_web.pagina"), "Ver el repositorio", secundario=abierta)
+            if nov["delante"]:
+                poner("grave", "Las dos copias de los datos se han separado",
+                      f"Aquí hay {nov['delante']} cambio(s) sin subir y en el repositorio {nov['detras']} que aquí no "
+                      f"están. La bóveda no los mezcla sola: hay que recolocar unos encima de los otros.{que}", [ver],
+                      clave="separadas")
+            else:
+                poner("leve", f"{nov['detras']} cambio(s) en el repositorio de datos sin traer",
+                      "Tráelos antes de cambiar nada aquí: si no, las dos copias se separan. Después te enseña qué cambia y "
+                      f"te pide aceptarlo.{que}",
+                      ([_form(url_for("repositorio_web.traer"), "Traer")] if abierta else []) + [ver], clave="traer")
+        if nov["version"]:
+            poner("leve", f"Hay una versión nueva de la bóveda: {nov['version']['nueva']}",
+                  f"Tienes la {nov['version']['actual']}. Antes de instalar se comprueba su firma.",
+                  [_enlace(url_for("versiones_web.pagina"), "Ver e instalar")], clave="version")
+    except Exception:                                   # noqa: BLE001
+        log.exception("novedades")
+
     # 2. Operaciones a medias: hasta cerrarlas no se puede empezar otra.
     try:
         abiertas = A.ext("diario").abiertas()
@@ -177,12 +202,18 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
 
     # 8. Propuestas de agentes.
     if abierta:
+        from . import agentes_web as AW
         try:
             props = [p for p in A.ext("agentes").propuestas() if p["estado"] == "pendiente"]
         except Exception:                               # noqa: BLE001
             props = []
         for p in props:
-            poner("info", f"Propuesta {p['id']} de {p.get('agente', '?')}", str(p.get("tipo") or ""),
+            quien = (p.get("testigo") or {}).get("nombre", "?")
+            # 0.10.0: con su nombre y contando en la campana: es algo que solo puedes hacer tú.
+            poner("grave" if p.get("retenida") else "leve",
+                  f"{quien} propone: {AW.resumen(p)}",
+                  "Sospechosa: lleva un valor del vault. Ábrela y recházala." if p.get("retenida") else
+                  "Mira qué cambia y decide. Hasta que lo confirmes no se guarda nada.",
                   [_enlace(url_for("agentes_web.propuesta_ver", pid=p["id"]), "Revisarla")], clave="propuesta")
 
     # 9. Una operación en curso (el cerrojo): no es un fallo, pero hasta que acabe no se puede empezar otra.

@@ -9,7 +9,9 @@
     - nombre: "Cifras"
       que: "Cuatro cajas: Equipos, Servicios, Secretos y Claves SSH. Cada una dice cuántos hay y cuántos piden «actuar» (rojo) o «revisar» (amarillo); si no, «al día». Al pulsarla se abre su pestaña filtrada por lo más urgente."
     - nombre: "Pendiente"
-      que: "La lista de lo que hay que hacer, lo más grave primero, cada cosa con su botón: aceptar una versión o unos datos, operaciones a medias, huellas, máquinas cuya simulación no cuadra, variables que solo tiene una máquina, servicios sin simular, propuestas de agentes… Si no hay nada, sale «Nada pendiente»."
+      que: "La lista de lo que hay que hacer, lo más grave primero, cada cosa con su botón: aceptar una versión o unos datos, cambios del repositorio sin traer, una versión nueva, operaciones a medias, huellas, máquinas cuya simulación no cuadra, variables que solo tiene una máquina, servicios sin simular, propuestas de agentes… Si no hay nada, sale «Nada pendiente»."
+    - nombre: "Versión y repositorio"
+      que: "Si hay una versión nueva, si el repositorio de datos tiene cambios sin traer y cuándo se miró por última vez."
     - nombre: "Comprobación de los destinos"
       que: "Cuándo se comprobó por última vez que cada máquina tiene los valores que guarda la bóveda, y si cuadró."
     - nombre: "La cabecera"
@@ -47,6 +49,14 @@
         - "Lee la frase de cada aviso y pulsa su botón: por ejemplo «Revisar y aceptar», «Simular cambios», «Importarlas», «Simular los pendientes», «Regenerar las huellas» o «Revisarla»."
         - "Si el aviso es de una máquina, «Ver en el mapa» te la enseña en el mapa de Infraestructura."
       resultado: "Cada aviso desaparece cuando lo resuelves. Si no queda nada, sale «Nada pendiente»."
+    - id: buscar-novedades
+      titulo: "Ver si hay una versión nueva o cambios sin traer"
+      cuando: "La bóveda lo mira sola al desbloquear y al abrir el Resumen. Púlsalo si acabas de firmar una versión o de cambiar los datos desde otro sitio."
+      pasos:
+        - "En «Versión y repositorio», pulsa «Buscar novedades»."
+        - "Si hay algo, sale en «Pendiente»: «Traer» para los datos, «Ver e instalar» para la versión."
+        - "Si hay cambios sin traer, tráelos antes de cambiar nada aquí."
+      resultado: "Buscar solo mira: no instala ni trae nada."
     - id: poner-al-dia
       titulo: "Poner al día"
       cuando: "Tras traer datos nuevos, aceptar o instalar una versión, cuando el Resumen enseña el botón «Poner al día» (con la bóveda desbloqueada)."
@@ -677,9 +687,10 @@
       pasos:
         - "Pulsa «Revisarla» en el Resumen, o ábrela desde «Historial de propuestas»."
         - "Lee «Lo que propone» y el «Motivo del agente»."
-        - "Si estás de acuerdo, pulsa «Aprobar lo que veo». Si no, pulsa «Rechazar»."
-        - "Ya aprobada, pulsa «Simular cambios» (si el secreto es nuevo, el valor lo pones tú) y aplica."
-        - "Si es una rotación, pulsa «Ir a rotar» y, al terminar, «Marcar hecha»."
+        - "Si estás de acuerdo, pulsa «Aprobar y ver qué cambia». Si no, pulsa «Rechazar»."
+        - "Si el secreto es nuevo y el valor no está en ninguna máquina, lo pones tú en esa misma página. Si está en una máquina, lo lee la bóveda."
+        - "Lee «Qué cambia» y pulsa «Aplicar»."
+        - "Si es una rotación, pulsa «Aprobar lo que veo», «Ir a rotar» y, al terminar, «Marcar hecha»."
       resultado: "Si sale «Sospechosa», la propuesta lleva un valor guardado en la bóveda y no se puede aprobar: recházala."
 
 - pestana: configuracion
@@ -708,9 +719,9 @@
       cuando: "Cuando alguien ha cambiado los datos desde otro sitio y quieres tenerlos aquí."
       pasos:
         - "Abre Configuración › Repositorio."
-        - "Pulsa «Traer» y confirma."
-        - "Ve al Resumen: lo que no escribió esta bóveda sale en «Pendiente» como algo por aceptar."
-        - "Pulsa «Revisar y aceptar», lee lo que cambió, escribe tu frase y pulsa «Aceptar esta versión y estos datos» (o «Aceptar y poner al día»)."
+        - "Pulsa «Traer» y confirma. También está en el Resumen, cuando hay algo por traer."
+        - "Si lo que llega no lo escribió esta bóveda, te lleva a la página de aceptar. También sale en el Resumen, con «Revisar y aceptar»."
+        - "Lee lo que cambió, escribe tu frase y pulsa «Aceptar esta versión y estos datos» (o «Aceptar y poner al día»)."
       resultado: "Hasta que lo aceptas, lo traído es solo un dato: la bóveda queda en solo lectura y no lo usa para entregar."
     - id: subir
       titulo: "Subir lo guardado a la copia remota"

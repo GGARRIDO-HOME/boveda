@@ -1058,9 +1058,9 @@ class MotorPaquete(Motor):
             args += ["--secreto", S.validar_nombre(n)]
         return self._correr(args, clave=clave, tiempo=600)
 
-    def huella_captura(self, ct, ruta: str, var: str, seccion: str):
+    def huella_captura(self, ct, ruta: str, var: str, seccion: str, tipo: str = "env_key"):
         # Solo lectura: el hijo lee la variable del CT y devuelve su huella con pimienta. Sin clave.
-        pedido = json.dumps({"ct": _donde(ct), "ruta": ruta, "var": var, "seccion": seccion})
+        pedido = json.dumps({"ct": _donde(ct), "ruta": ruta, "var": var, "seccion": seccion, "tipo": tipo})
         r = self._correr(self._mod(M_ADOPCION, "--huella"), entrada=pedido.encode(), tiempo=300)
         return r, _info_huella(r.texto)
 
