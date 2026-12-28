@@ -4,7 +4,7 @@
 {% block contenido %}
 <h1>Ver el valor de {{ s.nombre }}</h1>
 <p>Se enseña una vez y queda anotado en la auditoría (quién, cuándo y cuál; nunca el valor).</p>
-<form method="post" action="{{ url_for('revelar_post', nombre=s.nombre) }}" class="caja" autocomplete="off">
+<form method="post" action="{{ accion or url_for('revelar_post', nombre=s.nombre) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">{% if volver == "valor" %}<input type="hidden" name="volver" value="valor">{% endif %}
   <label for="frase">Tu frase otra vez</label>
   <input id="frase" type="password" name="frase" autocomplete="current-password" required>

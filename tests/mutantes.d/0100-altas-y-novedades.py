@@ -57,7 +57,7 @@ MUTANTES = [
     ("0100 no avisa del valor repetido", "boveda/agentes_web.py",
      "        if repetidos:\n", "        if False:\n", f"{A}test_avisa_si_ese_valor_ya_esta_guardado"),
     ("0100 al aplicar no se mira otra vez la máquina", "boveda/agentes_web.py",
-     '            if plan["ct"] is not None and _prohibido_aqui(plan["ct"], desp_ahora):', "            if False:",
+     '            if plan["ct"] is not None and _prohibido_aqui(plan["ct"], desp_ahora, p):', "            if False:",
      f"{A}test_si_la_maquina_pasa_a_estar_prohibida_no_se_aplica"),
     ("0100 la sospechosa no se distingue", "boveda/pendiente.py",
      '"Sospechosa: lleva un valor del vault. Ábrela y recházala." if p.get("retenida") else', '',

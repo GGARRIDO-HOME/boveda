@@ -674,9 +674,10 @@
       cuando: "Si tu papel es «Proponer»: necesitas un secreto nuevo, dárselo a un servicio o cambiar uno."
       pasos:
         - "Entra: se abre «Proponer un cambio»."
-        - "Elige qué necesitas y rellena el formulario. Nunca escribas el valor de un secreto."
+        - "Elige qué necesitas y rellena el formulario."
+        - "Si tienes tú el valor, escríbelo solo en su campo: se cifra al llegar y lo abre quien aprueba."
         - "Di por qué hace falta y pulsa «Enviar la propuesta»."
-      resultado: "Le sale a quien aprueba, en su Resumen. En «Tus propuestas» ves cómo va."
+      resultado: "Le sale a quien aprueba, en su Resumen. En «Tus propuestas» ves cómo va, y con «Retirar» te echas atrás."
     - id: anadir-passkey-entrada
       titulo: "Añadir una passkey para entrar"
       cuando: "Para entrar en la web con una llave o con el móvil en vez de con la contraseña."
@@ -740,9 +741,9 @@
         - "Pulsa «Revisarla» en el Resumen, o ábrela desde «Historial de propuestas»."
         - "Lee «Lo que propone» y «Por qué lo propone»."
         - "Si estás de acuerdo, pulsa «Aprobar y ver qué cambia». Si no, pulsa «Rechazar»."
-        - "Si el secreto es nuevo y el valor no está en ninguna máquina, lo pones tú en esa misma página. Si está en una máquina, lo lee la bóveda."
+        - "Mira de dónde sale el valor: lo manda quien propone (con «Ver el valor que manda» lo compruebas), lo lee la bóveda de una máquina o lo pones tú."
         - "Lee «Qué cambia» y pulsa «Aplicar»."
-        - "Si es una rotación, pulsa «Aprobar lo que veo», «Ir a rotar» y, al terminar, «Marcar hecha»."
+        - "Si es una rotación, pulsa «Aprobar lo que veo», «Ir a rotar» y, al terminar, «Marcar hecha». Si traía el valor, se marca sola."
       resultado: "Si sale «Sospechosa», la propuesta lleva un valor guardado en la bóveda y no se puede aprobar: recházala."
 
 - pestana: configuracion

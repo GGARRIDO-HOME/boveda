@@ -55,9 +55,14 @@
 {% if flujo and autoriza %}
 <form method="post" action="{{ url_for('rotar_ensayo', nombre=s.nombre) }}"{% if flujo == "externa" %} class="caja" autocomplete="off"{% endif %}>
   <input type="hidden" name="_csrf" value="{{ csrf }}">
-  {% if flujo == "externa" %}<input type="hidden" name="origen" value="pegado"><input type="hidden" name="seccion" value="{{ s.seccion }}">
-  <label for="valor">Valor nuevo (no se vuelve a enseñar)</label>
-  <textarea id="valor" name="valor" required autocomplete="off" spellcheck="false"></textarea>
+  {% if flujo == "externa" %}<input type="hidden" name="seccion" value="{{ s.seccion }}">
+  {% if enviado %}<input type="hidden" name="propuesta" value="{{ enviado.id }}">
+  <fieldset class="segmentos"><legend>El valor nuevo</legend>
+    <label><input type="radio" name="origen" value="enviado" checked data-muestra="origen"> El que manda «{{ enviado.testigo.nombre }}»</label>
+    <label><input type="radio" name="origen" value="pegado" data-muestra="origen"> Otro</label></fieldset>
+  {% else %}<input type="hidden" name="origen" value="pegado">{% endif %}
+  <div{% if enviado %} data-grupo="origen" data-valor="pegado" hidden{% endif %}><label for="valor">Valor nuevo (no se vuelve a enseñar)</label>
+  <textarea id="valor" name="valor"{% if not enviado %} required{% endif %} autocomplete="off" spellcheck="false"></textarea></div>
   {% endif %}
   <button type="submit">{{ "Ensayar" if flujo == "externa" else "Simular la rotación" }}</button>
 </form>

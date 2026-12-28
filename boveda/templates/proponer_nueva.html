@@ -5,6 +5,9 @@
 <input id="{{ id }}" type="{{ tipo }}" name="{{ id }}" value="{{ f.get(id, '') }}" placeholder="{{ ejemplo }}"{% if obliga %} required{% endif %} maxlength="500">{% endmacro %}
 {% macro modo() %}<label for="modo">Cómo se cambia</label>
 <select id="modo" name="modo"><option value="externa">La da un proveedor (una API, un panel)</option><option value="interna"{% if f.get("modo") == "interna" %} selected{% endif %}>La inventa la bóveda</option><option value="no_rotar"{% if f.get("modo") == "no_rotar" %} selected{% endif %}>No se cambia: rompería algo</option></select>{% endmacro %}
+{% macro valor(texto) %}<label for="valor">{{ texto }}</label>
+<textarea id="valor" name="valor" autocomplete="off" spellcheck="false" aria-describedby="valor-nota"></textarea>
+<p class="suave" id="valor-nota">Se cifra al llegar. Solo lo puede ver quien aprueba; tú tampoco podrás volver a verlo.</p>{% endmacro %}
 {% block titulo %}{{ titulo }}{% endblock %}
 {% block contenido %}
 <h1>{{ titulo }}</h1>
@@ -14,6 +17,7 @@
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   {% if tipo == "rotacion" %}
     {{ elegir("secreto", "Qué secreto", secretos, " required") }}
+    {{ valor("El valor nuevo, si ya te lo ha dado el proveedor") }}
   {% elif tipo == "programa" %}
     {{ campo("servicio", "Nombre del servicio (minúsculas, cifras y guion)", "tienda", True) }}
     {{ campo("ct", "Número del CT o la VM donde corre", "210", True) }}
@@ -29,6 +33,7 @@
     {{ elegir("secreto", "Si ya está, cuál", secretos) }}
     {{ campo("nombre", "Si es nuevo, cómo se llamará (minúsculas, cifras y _)", "tienda_api_token") }}
     {{ modo() }}
+    {{ valor("Si es nuevo y tienes el valor, escríbelo aquí") }}
   {% else %}
     {{ campo("nombre", "Cómo se llamará (minúsculas, cifras y _)", "tienda_api_token", True) }}
     {{ modo() }}
@@ -36,7 +41,8 @@
     {{ campo("panel", "Dónde se cambia, si es de un proveedor", "https://panel.ejemplo.org/claves") }}
     <label for="forma">Dónde está ahora el valor</label>
     <select id="forma" name="forma">{% for v, texto in formas %}<option value="{{ v }}"{% if f.get("forma") == v %} selected{% endif %}>{{ texto }}</option>{% endfor %}</select>
-    <p class="suave">Si está en una máquina, la bóveda lo lee allí cuando se apruebe. Si no, díselo a quien apruebe por un sitio seguro: aquí no.</p>
+    {{ valor("Si lo tienes tú, escríbelo aquí") }}
+    <p class="suave">Si está en una máquina, deja el valor vacío y di dónde: la bóveda lo lee allí cuando se apruebe.</p>
     {{ campo("ct", "Si está en una máquina, su número (CT o VM)", "210") }}
     {{ campo("fichero", "En qué fichero (la ruta entera)", "/opt/tienda/.env") }}
     {{ campo("clave", "Con qué nombre, si es una variable o va entre comillas", "API_TOKEN") }}

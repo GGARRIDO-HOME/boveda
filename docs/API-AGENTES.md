@@ -2,7 +2,8 @@
 
 La API que usa el servidor MCP de la bóveda ([`MCP.md`](MCP.md)) o cualquier otro cliente. El agente **lee** y **propone**; el dueño
 **aprueba**, **ensaya** y **confirma**. Un agente nunca aplica nada. Desde la 0.13.0, una persona con el papel de proponer manda las mismas
-propuestas desde la web ([`ACCESO.md`](ACCESO.md)); para ella no hay máquinas vetadas.
+propuestas desde la web ([`ACCESO.md`](ACCESO.md)); para ella no hay máquinas vetadas. Desde la 0.14.0 también puede mandar el valor, cifrado. **Un agente no**: dice dónde
+está el valor y no lo toca.
 
 ## Autenticación
 
@@ -148,6 +149,8 @@ crea directamente en la web siguen su flujo normal.
 pendiente --aprobar (el hash que ve)--> aprobada --ensayar--> ensayo mostrado --confirmar--> aplicada
     |                                      |
     +--rechazar--> rechazada               +-- si cambia el hash o la huella del estado: pendiente otra vez
+
+retirada: la cierra la persona que la mandó (0.14.0); un agente no retira.
 ```
 
 - Desde la 0.10.0 el botón es **«Aprobar y ver qué cambia»**: aprueba y ensaya de una vez. Confirmar sigue siendo otro paso.

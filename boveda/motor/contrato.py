@@ -162,6 +162,9 @@ class Motor(abc.ABC):
     def revelar(self, nombre: str, seccion: str, clave: str) -> bytearray: ...
 
     @abc.abstractmethod
+    def destinatarios(self) -> list: ...             # 0.14.0: las claves públicas que abren el vault de servicios. Sin descifrar; [] si no se sabe
+
+    @abc.abstractmethod
     def entornos(self) -> dict | None: ...           # 0.8.4: {"rutas", "por_maquina" (0.8.14), "destinatarios"} sin descifrar; None si no hay
 
     @abc.abstractmethod

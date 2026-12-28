@@ -122,19 +122,24 @@ VIO = {"revelar": "secreto", "revelar-entorno": "fichero"}
 
 
 def lo_que_vio(usuario: str) -> list:
-    """Los secretos y los .env cuyo valor pidió ver esa persona, según la auditoría: lo que conviene rotar cuando se va."""
+    """Los secretos y los .env cuyo valor pidió ver esa persona, y los secretos cuyo valor mandó ella en una propuesta (0.14.0), según la
+    auditoría: lo que conviene rotar cuando se va."""
     vistos = {}
     for x in A.ext("auditoria").leer(10 ** 9):
         campo = VIO.get(x.get("accion"))
         if campo and x.get("quien") == usuario and x.get(campo):
             vistos[(campo, str(x[campo]))] = str(x.get("cuando", ""))
+        elif x.get("lo_mando") == usuario and x.get("secreto"):
+            vistos[("secreto", str(x["secreto"]))] = str(x.get("cuando", ""))
     return sorted(({"que": campo, "nombre": n, "cuando": c} for (campo, n), c in vistos.items()), key=lambda v: v["cuando"], reverse=True)
 
 
 @bp.get("/miembros/<usuario>/quitar")
 @A.requiere_desbloqueo
 def quitar(usuario):
-    return render_template("miembro_quitar.html", ficha=_otra(usuario), RO=RO, vistos=lo_que_vio(usuario))
+    mapa = A.motor().mapa()
+    return render_template("miembro_quitar.html", ficha=_otra(usuario), RO=RO, vistos=lo_que_vio(usuario),
+                           hay={str(n) for s in S.SECCIONES for n in mapa.get(s) or {}})
 
 
 @bp.post("/miembros/<usuario>/quitar")

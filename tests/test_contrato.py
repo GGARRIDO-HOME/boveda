@@ -341,6 +341,33 @@ def test_contrato_web_rotar_externa(propio):
 
 
 @pytest.mark.lento
+def test_contrato_web_el_valor_que_manda_quien_propone(propio):
+    """0.14.0: cifrado para el vault de verdad, lo abre quien aprueba y acaba en el vault y no en otro sitio."""
+    import dataclasses
+
+    from boveda import roles as RO
+    from boveda import valor_enviado as VE
+    from test_0130_roles import CONTRA, Persona
+    info, m = propio
+    assert VE.abrir(VE.cerrar(NUEVO_RARO.encode(), m.destinatarios()), _clave(info)).decode() == NUEVO_RARO
+    app = create_app(dataclasses.replace(_config(info), acceso="clave", url="https://boveda.ejemplo.org"), motor=m)
+    gente = app.extensions["boveda"]["acceso"]
+    gente.crear_usuario("ana", CONTRA, RO.ADMINISTRAR)
+    gente.crear_usuario("pepe", CONTRA, RO.PROPONER)
+    ana, pepe = Persona(app, "ana"), Persona(app, "pepe")
+    r = pepe.post("/proponer/alta", nombre="pasarela_clave", modo="externa", valor=NUEVO_RARO, motivo="la da el banco")
+    assert r.status_code == 302, r.get_data(as_text=True)[-800:]
+    assert NUEVO_RARO not in (info["estado"] / "agentes.json").read_text()
+    assert ana.abrir(info["frase"]).status_code == 302
+    (p,) = app.extensions["boveda"]["agentes"].propuestas()
+    r = ana.post(f"/propuestas/{p['id']}/aprobar", hash=p["hash"], seguir="1", origen="enviado")
+    assert r.status_code == 200 and f"{len(NUEVO_RARO)} caracteres" in r.get_data(as_text=True), r.get_data(as_text=True)[-800:]
+    r = ana.post(f"/propuestas/{p['id']}/aplicar", pendiente=_pendiente(r.get_data(as_text=True)))
+    assert r.status_code == 200, r.get_data(as_text=True)[-800:]
+    assert m.revelar("pasarela_clave", "services", _clave(info)).decode() == NUEVO_RARO
+    assert "sobre" not in (info["estado"] / "agentes.json").read_text()
+
+
 def test_contrato_web_guardar(propio):
     info, m = propio
     _, n = _web(info, m)

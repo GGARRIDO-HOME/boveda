@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.14.0
+Seguridad: no
+
+Quien propone puede mandar también el valor, cifrado. No cambia el receptor: no hay que volver a pegar nada en los nodos. La versión mínima
+sigue en v0.9.10.
+
+- **El valor va dentro de la propuesta.** Quien consigue una clave nueva la escribe en su campo al proponer un secreto o un cambio de valor. Se cifra al
+  llegar y solo la abre quien aprueba. Hasta ahora había que pasarla por otro sitio, normalmente un chat. En [`docs/ACCESO.md`](docs/ACCESO.md).
+- **Quien aprueba decide con qué valor se queda**: el que le mandan u otro. Puede verlo antes con su frase, y la bóveda le avisa si ese valor ya está
+  guardado o si parece mal pegado. A quien lo manda no se le dice.
+- **Una rotación propuesta con su valor se hace sin volver a pegarlo**, y al terminar la propuesta queda hecha.
+- **El valor cifrado se borra al cerrar la propuesta**: aplicada, rechazada o retirada.
+- **«Retirar»**: quien propuso algo puede echarse atrás mientras no se haya aplicado.
+- Al quitar a una persona salen también los valores que mandó y se usaron, para rotarlos.
+- Los agentes siguen sin poder mandar un valor: dicen dónde está.
+- **Una variable que el servicio declara sin valor ya no sale como DISTINTO.** La comprobación en vivo se la pegaba al valor de al lado y daba por distinto uno
+  que estaba bien (#1).
+
 ## 0.13.0
 Seguridad: no
 

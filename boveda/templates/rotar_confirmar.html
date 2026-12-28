@@ -6,6 +6,7 @@
 <h1>Confirmar: rotar {{ s.nombre }} <span class="suave">({{ s.modo }})</span></h1>
 <h2>Plan</h2>
 {{ destinos(plan) }}
+{% if nota %}<p>{{ nota }}</p>{% endif %}
 {% if reinicios %}<p>Reinicios: {{ reinicios }}</p>{% endif %}
 {% if s.modo in ("interna", "derivada") and s.prueba and s.prueba.url %}
 <p>Prueba funcional: el valor se manda a <code>{{ s.prueba.url }}</code>, antes y después de rotar. Si esa dirección

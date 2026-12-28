@@ -31,7 +31,7 @@ def _tabla() -> dict:
     for v in ("static", "ayuda", "bloquear", "sesion_estado", "sesion_seguir",
               "acceso.cuenta", "acceso.contrasena", "acceso.passkey_borrar", "acceso.passkey_opciones_registro",
               "acceso.passkey_registrar", "acceso.cerrar_otras", "acceso.salir",
-              "proponer_web.inicio", "proponer_web.que_hay", "proponer_web.nueva", "proponer_web.nueva_post",
+              "proponer_web.inicio", "proponer_web.que_hay", "proponer_web.nueva", "proponer_web.nueva_post", "proponer_web.retirar",
               # antes de entrar no hay papel que mirar; ya dentro, no hacen nada que no pueda cualquiera
               "acceso.entrar", "acceso.entrar_post", "acceso.enlace", "acceso.enlace_post", "acceso.passkey_opciones_entrada",
               "acceso.passkey_entrar"):
@@ -52,7 +52,7 @@ def _tabla() -> dict:
               "guardar", "guardar_commit", "guardar_subir", "guardar_publicar",
               "agentes_web.propuestas_lista", "agentes_web.propuesta_ver", "agentes_web.propuesta_aprobar",
               "agentes_web.propuesta_rechazar", "agentes_web.propuesta_ensayo", "agentes_web.propuesta_aplicar",
-              "agentes_web.propuesta_cerrar_rotacion",
+              "agentes_web.propuesta_cerrar_rotacion", "agentes_web.propuesta_valor", "agentes_web.propuesta_valor_post",
               "vistas_web.buscar", "vistas_web.claves_ssh", "vistas_web.claves_ssh_mirar", "vistas_web.configuracion",
               "vistas_web.dependencias", "vistas_web.miembros", "vistas_web.operaciones", "nodos_web.nodo"):
         t[v] = APROBAR

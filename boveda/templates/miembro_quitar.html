@@ -4,12 +4,13 @@
 <h1>Quitar a «{{ ficha.nombre }}»</h1>
 <p>{{ RO.NOMBRE[ficha.rol] }}. Dejará de poder entrar en el acto: se cierran sus sesiones y se borran su contraseña, sus passkeys y su frase. Lo que tuviera
   propuesto sin aplicar queda rechazado.</p>
-<h2>Lo que ha visto</h2>
+<h2>Los valores que conoce</h2>
 {% if vistos %}
-<p>Estos valores los pidió ver y pudo apuntarlos. Quitarle no los cambia: <strong>rótalos</strong>.</p>
-<ul class="filas">{% for v in vistos %}<li><span class="fila"><span class="crece">{% if v.que == "secreto" %}<a href="{{ url_for('ver_secreto', nombre=v.nombre) }}"><strong>{{ v.nombre }}</strong></a>{% else %}<code>{{ v.nombre }}</code>{% endif %}
+<p>Estos valores los pidió ver, o los mandó en una propuesta, y pudo apuntarlos. Quitarle no los cambia: <strong>rótalos</strong>.</p>
+<ul class="filas">{% for v in vistos %}<li><span class="fila"><span class="crece">{% if v.que == "secreto" and v.nombre in hay %}<a href="{{ url_for('ver_secreto', nombre=v.nombre) }}"><strong>{{ v.nombre }}</strong></a>{% else %}<code>{{ v.nombre }}</code>{% endif %}
   <small>{{ v.cuando|fecha_texto }}</small></span></span></li>{% endfor %}</ul>
-{% else %}<p class="suave">La actividad de la bóveda no dice que haya pedido ver ningún valor.</p>{% endif %}
+{% else %}<p class="suave">La actividad de la bóveda no dice que haya pedido ver ningún valor ni que lo haya mandado en una propuesta.</p>{% endif %}
+{% if ficha.rol != "proponer" %}<p class="suave">No salen los que escribió al guardar un secreto o cambiar su valor a mano: míralos en Actividad.</p>{% endif %}
 <form method="post" action="{{ url_for('miembros_web.quitar_post', usuario=ficha.nombre) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="frase">Tu frase</label><input id="frase" type="password" name="frase" autocomplete="off" required>

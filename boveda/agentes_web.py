@@ -20,6 +20,7 @@ from . import canal_lan as CLAN
 from . import mapa_texto as MT
 from . import redes as R
 from . import seguridad as S
+from . import valor_enviado as VE
 
 bp = Blueprint("agentes_web", __name__)
 ETIQUETAS = {"programa": "Programa", "asignacion": "Asignación", "destino": "Destino", "rotacion": "Rotación",
@@ -36,6 +37,56 @@ def _pide_valor(p: dict) -> bool:
     """¿El valor lo pone el dueño en la página? Una asignación con secreto nuevo, o un alta sin origen."""
     d = p["datos"] or {}
     return bool(d.get("nuevo")) or (p["tipo"] == "alta" and "origen" not in d)
+
+
+# ── El valor que manda quien propone (0.14.0, boveda/valor_enviado.py) ───────
+def _del_secreto(p: dict) -> str:
+    """El nombre del secreto de una propuesta que lleva valor."""
+    d = p["datos"]
+    return str(d.get("nombre") or d.get("secreto") or (d.get("nuevo") or {}).get("nombre") or "")
+
+
+def abrir_valor(p: dict) -> bytearray:
+    """El valor que venía en la propuesta, con la identidad de la sesión de quien la revisa."""
+    if not p.get("sobre"):
+        raise A.Conflicto("Esta propuesta ya no lleva ningún valor. Vuelve a abrirla.")
+    valor = VE.abrir(p["sobre"], g.sesion.clave())
+    if valor is None:
+        raise A.Conflicto("El valor que mandó no se puede abrir: la clave de la bóveda cambió después. Pídele que lo mande otra vez, o pon tú "
+                          "el valor.")
+    g.sesion.recordar(valor)
+    return valor
+
+
+def nota_del_valor(p: dict, valor) -> str:
+    """Lo que necesita saber quien aprueba, sin el valor. Que ya esté guardado solo se le dice a él: a quien lo mandó le serviría para adivinar."""
+    ya = sorted(str(n).lower() for n in A.coincidencias_con_vault(bytes(valor).decode(errors="replace")))
+    return f"El valor es el que mandó «{p['testigo']['nombre']}»: {VE.describir(valor)}." + (
+        f" Ojo: ese valor ya está guardado en {', '.join(ya)}." if ya else "")
+
+
+def para_rotar(nombre: str, pid: str) -> dict | None:
+    """La propuesta aprobada de cambiar ese secreto que trae el valor nuevo, o None."""
+    p = _almacen().propuesta(pid) if pid else None
+    if p is None or p["tipo"] != "rotacion" or p["estado"] != "aprobada" or p.get("retenida") or not p.get("sobre") \
+            or p["datos"].get("secreto") != nombre:
+        return None
+    return p
+
+
+def valor_para_rotar(nombre: str, pid: str) -> tuple:
+    """-> (propuesta, valor) para la rotación. Mira otra vez que siga aprobada y que quien la mandó siga estando."""
+    p = para_rotar(nombre, pid)
+    if p is None:
+        raise A.Conflicto("Esa propuesta ya no está aprobada para este secreto. Vuelve a abrirla.")
+    _exigir_testigo_vigente(p)
+    return p, abrir_valor(p)
+
+
+def rotada(pid: str) -> None:
+    """El valor que traía ya es el del secreto: la propuesta está hecha (y su sobre se borra)."""
+    _almacen().actualizar_propuesta(pid, estado="aplicada", aplicada={
+        "por": g.quien, "cuando": _almacen().ahora_iso(), "via": "rotación con el valor que traía"})
 
 
 @bp.errorhandler(AG.Prohibido)
@@ -253,7 +304,9 @@ def _legible(p: dict) -> list:
             filas.append(("variables", ", ".join(v) or "—"))
         else:
             filas.append((k, v))
-    if p["tipo"] == "alta" and "origen" not in d:
+    if p.get("sobre"):
+        filas.append(("de dónde sale el valor", f"lo manda «{p['testigo']['nombre']}», cifrado"))
+    elif p["tipo"] == "alta" and "origen" not in d:
         filas.append(("de dónde sale el valor", "lo pones tú al aceptarla"))
     return filas
 
@@ -261,7 +314,7 @@ def _legible(p: dict) -> list:
 @bp.get("/propuestas")
 @A.requiere_desbloqueo
 def propuestas_lista():
-    orden = {"pendiente": 0, "aprobada": 1, "aplicada": 2, "rechazada": 3}
+    orden = {"pendiente": 0, "aprobada": 1, "aplicada": 2, "rechazada": 3, "retirada": 4}
     ps = sorted(_almacen().propuestas(), key=lambda p: (orden.get(p["estado"], 9), p["creada"]))
     return render_template("propuestas.html", propuestas=ps, etiquetas=ETIQUETAS)
 
@@ -273,7 +326,38 @@ def propuesta_ver(pid):
     return render_template("propuesta.html", p=p, etiqueta=ETIQUETAS.get(p["tipo"], p["tipo"]),
                            filas=_legible(p), alfabetos=sorted(S.ALFABETOS), modos=S.MODOS,
                            campos=AG.campos_retenidos(p["datos"], p["motivo"]), motivo=_nota(p["motivo"]),
-                           nuevo=_pide_valor(p))
+                           nuevo=_pide_valor(p), enviado=p["testigo"]["nombre"] if p.get("sobre") else "")
+
+
+@bp.get("/propuestas/<pid>/valor")
+@A.requiere_desbloqueo
+def propuesta_valor(pid):
+    """0.14.0: ver el valor que manda quien propone, antes de decidir. Como en la ficha de un secreto: la frase otra vez, y queda apuntado."""
+    p = _propuesta(pid)
+    if not p.get("sobre"):
+        abort(404)
+    return render_template("revelar.html", s={"nombre": _del_secreto(p)}, volver="", accion=url_for("agentes_web.propuesta_valor_post", pid=pid))
+
+
+@bp.post("/propuestas/<pid>/valor")
+@A.requiere_desbloqueo
+def propuesta_valor_post(pid):
+    p = _propuesta(pid)
+    nombre = _del_secreto(p)
+    ident, resp = A.comprobar_frase()
+    if resp:
+        return resp
+    if ident is None:
+        A.auditar("revelar-fallido", secreto=nombre, propuesta=pid)
+        return A.error("Frase incorrecta.", 403)
+    S.borrar(ident)
+    valor = abrir_valor(p)
+    A.auditar("revelar", secreto=nombre, propuesta=pid)
+    try:
+        return render_template("revelado.html", s={"nombre": nombre}, valor=bytes(valor).decode(errors="replace"), volver="",
+                               otra_vez=url_for("agentes_web.propuesta_valor", pid=pid), sigue=url_for("agentes_web.propuesta_ver", pid=pid))
+    finally:
+        S.borrar(valor)
 
 
 @bp.post("/propuestas/<pid>/aprobar")
@@ -301,7 +385,7 @@ def propuesta_aprobar(pid):
 @A.requiere_desbloqueo
 def propuesta_rechazar(pid):
     p = _propuesta(pid)
-    if p["estado"] not in ("pendiente", "aprobada"):
+    if p["estado"] not in AG.ABIERTAS:
         raise A.Conflicto("Esa propuesta ya no admite cambios.")
     _almacen().actualizar_propuesta(pid, estado="rechazada")
     A.auditar("propuesta-rechazar", propuesta=pid, tipo=p["tipo"])
@@ -380,7 +464,7 @@ def _plan_de(p: dict, mapa: dict):
                 raise A.Conflicto(f"Ya existe un secreto llamado «{n['nombre']}».")
             entrada = {"rotacion": n["modo"], "creado": _hoy(), "destinos": [destino]}
             despues = MT.anadir_entrada(antes, "services", n["nombre"], entrada)
-            cambios = [f"Se crea el secreto «{n['nombre']}» (modo {n['modo']}) con el valor que pones aquí.",
+            cambios = [f"Se crea el secreto «{n['nombre']}» (modo {n['modo']}).",
                        f"Se asigna a {var} de «{svc}» (CT {ct}); la plantilla pasa a leer ${{SECRET:{n['nombre']}}}."]
             plan = {"tipo": tipo, "svc": svc, "ct": ct, "var": var, "nuevo": dict(n), "destino": destino,
                     "secreto": n["nombre"]}
@@ -445,8 +529,6 @@ def _plan_alta(p: dict, mapa: dict, antes: str, desp: dict):
         if repetidos:
             cambios.append(f"Ojo: ese mismo valor ya está guardado en {', '.join(repetidos)}.")
         cambios.append("En la máquina no se escribe nada.")
-    else:
-        cambios.append("El valor es el que pones en esta página.")
     entrada["destinos"] = []
     despues = MT.anadir_entrada(antes, "services", nombre, entrada)
     plan = {"tipo": "alta", "svc": None, "secreto": nombre, "entrada": entrada, "ct": o["ct"] if o else None,
@@ -465,9 +547,16 @@ def propuesta_ensayo(pid):
     _exigir_aprobacion_vigente(p)
     mapa = _motor().mapa()
     plan, cambios, diff, info = _plan_de(p, mapa)
-    valor = A.leer_valor(seccion="services") if plan.get("nuevo") or plan.get("pide_valor") else None
-    if valor is not None:
-        g.sesion.recordar(valor)
+    valor = None
+    if plan.get("nuevo") or plan.get("pide_valor"):
+        if request.form.get("origen") == "enviado":
+            valor = abrir_valor(p)
+            plan["lo_mando"] = p["testigo"]["nombre"]
+            cambios.append(nota_del_valor(p, valor))
+        else:
+            valor = A.leer_valor(seccion="services")
+            g.sesion.recordar(valor)
+            cambios.append("El valor es el que has puesto tú.")
     if info is not None and not info.get("ok"):
         S.borrar(valor)
         pagina = render_template("programa_confirmar.html", svc=plan["svc"], titulo=f"Propuesta {pid}",
@@ -583,7 +672,9 @@ def propuesta_aplicar(pid):
             A.ext("diario").cerrar(op, "completada")
         _almacen().actualizar_propuesta(pid, estado="aplicada", aplicada={
             "por": g.quien, "cuando": _almacen().ahora_iso(), "via": "ensayo y confirmación"})
-        A.auditar("propuesta-aplicar", propuesta=pid, tipo=p["tipo"])
+        # 0.14.0: quien mandó el valor lo conoce. Queda escrito para cuando deje el equipo (miembros_web.lo_que_vio).
+        A.auditar("propuesta-aplicar", propuesta=pid, tipo=p["tipo"],
+                  **({"secreto": plan["secreto"], "lo_mando": plan["lo_mando"]} if plan.get("lo_mando") else {}))
     finally:
         S.borrar(pend.valor)
     alta = p["tipo"] == "alta"

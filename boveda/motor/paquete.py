@@ -1025,6 +1025,13 @@ class MotorPaquete(Motor):
             raise ErrorMotor(f"no se pudo descifrar {k} (¿está en el vault?)")
         return bytearray(r.stdout)
 
+    def destinatarios(self) -> list:
+        from ..nuevo import destinatarios_de
+        try:
+            return sorted(destinatarios_de(self.raiz / SERVICIOS))
+        except (OSError, UnicodeDecodeError):
+            return []
+
     def entornos(self) -> dict | None:
         """0.8.4: las rutas guardadas y a quién está cifrado, sin descifrar: en un YAML de SOPS las claves van en claro
         y solo los valores cifrados. None si el repo de datos no tiene el fichero."""

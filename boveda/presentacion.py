@@ -49,7 +49,7 @@ NOMBRE_ACCION = {
     "papel-insuficiente": "Intentó algo que su papel no permite",
     "propuesta-de-persona": "Propuso un cambio", "propuesta-de-persona-rechazada": "Mandó una propuesta con el valor de un secreto",
     "propuesta-aprobar": "Aprobó una propuesta", "propuesta-rechazar": "Rechazó una propuesta",
-    "propuesta-cerrar": "Cerró una propuesta", "propuesta-aplicar": "Aplicó una propuesta",
+    "propuesta-retirar": "Retiró su propuesta", "propuesta-cerrar": "Cerró una propuesta", "propuesta-aplicar": "Aplicó una propuesta",
     "propuesta-ensayo": "Ensayó una propuesta", "propuesta-recaida": "Propuesta retenida",
     "versiones-actualizar": "Buscó versiones nuevas", "arranque": "Creó la bóveda",
     "arranque-ancla": "Ancló la bóveda recién creada", "arranque-rechazado": "Creación rechazada",

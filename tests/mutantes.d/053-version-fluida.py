@@ -17,7 +17,7 @@ MUTANTES = [
      "            self._escribir_ancla(head_motor, self._git(\"rev-parse\", \"HEAD\").stdout.strip())",
      f"{F}test_aceptar_la_version_no_acepta_los_datos"),
     ("053: desbloquear acepta sin la casilla", "boveda/app.py",
-     "        if request.form.get(\"aceptar\") == \"1\":",
+     "        if request.form.get(\"aceptar\") == \"1\" and puede(RO.ADMINISTRAR):",
      "        if True:",
      f"{F}test_desbloquear_sin_la_casilla_no_acepta"),
     ("053: Versiones no apunta la versión elegida", "boveda/versiones_web.py",

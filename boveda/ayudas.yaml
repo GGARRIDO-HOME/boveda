@@ -568,8 +568,8 @@ agentes.alcance:
   cuidado: "Si intenta enviar valores secretos, queda en cuarentena y sus propuestas se retienen."
 
 propuestas.que_es:
-  titulo: "Propuestas de agentes"
-  que: "Un agente puede sugerir un cambio, pero nunca lo aplica. Tú revisas cada propuesta y decides si la apruebas."
+  titulo: "Propuestas"
+  que: "Un agente o una persona que solo propone puede pedir un cambio, pero nunca lo aplica. Tú revisas cada propuesta y decides si la apruebas."
   dudas: "También puede proponer guardar un secreto que ya está en una máquina: él dice dónde está y la bóveda lee el valor cuando tú lo confirmas. El agente no lo ve."
 
 adoptar.que_es:

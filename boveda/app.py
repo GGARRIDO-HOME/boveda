@@ -3124,7 +3124,9 @@ def _registrar(app: Flask) -> None:
             # 0.8.14 (A5): las copias se buscan solas al abrir Rotar (solo lectura). Una búsqueda vigente no se repite.
             salida_copias = _buscar_copias(nombre).texto
             autoriza, motivo_copias = copias_vigentes(nombre)
-        return render_template("rotar.html", s=f, filas=filas, flujo=flujo, motivo=motivo, autoriza=autoriza,
+        from . import agentes_web as AGW
+        enviado = AGW.para_rotar(nombre, request.args.get("propuesta", "")) if flujo == "externa" else None
+        return render_template("rotar.html", s=f, filas=filas, flujo=flujo, motivo=motivo, autoriza=autoriza, enviado=enviado,
                                motivo_copias=motivo_copias, copias=ext("copias").get(nombre), salida_copias=salida_copias,
                                destinos=plan_de_destinos(f), bd=copias_de_bd(nombre),
                                pendientes_bd=copias_pendientes(nombre))
@@ -3178,17 +3180,23 @@ def _registrar(app: Flask) -> None:
         if flujo == "externa":
             if f["seccion"] != "services":
                 raise S.EntradaInvalida("En la v1 solo se rotan desde la web los secretos de services.")
-            valor = leer_valor(seccion=f["seccion"])
-            g.sesion.recordar(valor)
+            de, nota = {}, ""
+            if request.form.get("origen") == "enviado":          # 0.14.0: el que mandó quien lo propuso
+                from . import agentes_web as AGW
+                pro, valor = AGW.valor_para_rotar(nombre, request.form.get("propuesta", ""))
+                de, nota = {"propuesta": pro["id"], "lo_mando": pro["testigo"]["nombre"]}, AGW.nota_del_valor(pro, valor)
+            else:
+                valor = leer_valor(seccion=f["seccion"])
+                g.sesion.recordar(valor)
             cts = cts_desplegables(f)
             bloques = []
             for ct in cts:
                 bloques += ensayar(ct)[1]
-            p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": "externa", "seccion": f["seccion"], "cts": cts},
+            p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": "externa", "seccion": f["seccion"], "cts": cts, **de},
                                 valor)
             auditar("rotar-ensayo", secreto=nombre, modo="externa")
             return render_template("rotar_confirmar.html", s=f, flujo=flujo, plan=plan_de_destinos(f), reinicios="",
-                                   pendiente=p.id, bloques=bloques, texto="", ruta=None, bd=[])
+                                   pendiente=p.id, bloques=bloques, texto="", ruta=None, bd=[], nota=nota)
         if flujo in ("postgres", "mysql"):
             r = motor().rotar_clave_bd(nombre, _rol_de(f), False, clave)
             if not r.ok:
@@ -3255,6 +3263,12 @@ def _registrar(app: Flask) -> None:
             raise Conflicto("El ensayo confirmado es de otro secreto.")
         if modo == "derivada" and (not p.datos.get("ruta") or p.datos.get("op") not in ext("diario").abiertas()):
             raise Conflicto("La contraseña no está entregada o caducó: genérala otra vez.")
+        propuesta = p.datos.get("propuesta")
+        if propuesta:
+            from . import agentes_web as AGW
+            if AGW.para_rotar(nombre, propuesta) is None:        # la retiraron o la rechazaron con la página abierta
+                S.borrar(p.valor)
+                raise Conflicto("Esa propuesta ya no está aprobada: no se ha cambiado nada.")
         clave = g.sesion.clave()
         avisos, resultados, filas, ok, rotado = [], [], [], False, False
         try:
@@ -3291,7 +3305,9 @@ def _registrar(app: Flask) -> None:
             avisos += sin
         pendientes = copias_pendientes(nombre) if rotado else []
         auditar("rotar", secreto=nombre, modo=modo, resultado="ok" if ok else "fallo",
-                copias_pendientes=len(pendientes))
+                copias_pendientes=len(pendientes), **({"lo_mando": p.datos["lo_mando"]} if propuesta and rotado else {}))
+        if propuesta and rotado:
+            AGW.rotada(propuesta)
         if pendientes and rotado:
             texto = (f"Rotado. La operación sigue ABIERTA: falta marcar {len(pendientes)} copia(s) en bases de "
                      "datos. Márcalas aquí, con la huella del valor nuevo.")

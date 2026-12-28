@@ -16,7 +16,7 @@ de la frase se ata a la de acceso: cuando sales, nadie la hereda.
 
 | Papel | Qué puede |
 |---|---|
-| **Proponer** | Ver los nombres de los secretos y los servicios y mandar propuestas. No puede desbloquear: la identidad nunca llega a su sesión |
+| **Proponer** | Ver los nombres de los secretos y los servicios y mandar propuestas, también con el valor de una clave que ya tiene. No puede desbloquear: la identidad nunca llega a su sesión |
 | **Aprobar** | Abrir la bóveda con **su propia frase**: guardar, ver, cambiar y entregar secretos, y revisar las propuestas |
 | **Administrar** | Lo anterior y las personas, los agentes, las máquinas, el repositorio, las versiones, los avisos y la firma |
 
@@ -40,11 +40,26 @@ a nadie. Cuando invitas, la identidad viaja cifrada con una clave que solo está
 - **Quien se lleve el enlace antes que la persona invitada se lleva la llave.** Dalo por un sitio de confianza. Si dudas de quién lo ha usado, quita a esa
   persona.
 - **Quitar a alguien** borra su contraseña, sus passkeys, sus sesiones y su frase. No hay que cambiar la de los demás, porque la identidad no salió del
-  servidor. Lo que sí pudo apuntar son los valores que miró: la página de quitar los enseña, según la actividad, para que los rotes.
+  servidor. Lo que sí pudo apuntar son los valores que miró o que mandó en una propuesta: la página de quitar los enseña, según la actividad, para que los
+  rotes. No salen los que escribió al guardar un secreto a mano.
 - **La frase de siempre**, la que se puso al crear la bóveda, sigue abriéndola para quien administra y no tiene otra, y es la de rescate. En «Mi acceso»
   puedes poner una solo tuya.
 - **Si alguien olvida su frase**, quien administra le da otro enlace. Si la olvida la única persona que administra: `boveda acceso olvidar-frase NOMBRE` en
   la consola, y vuelve a valer la de siempre.
+
+### Mandar el valor en una propuesta (0.14.0)
+
+Quien propone y ya tiene la clave (se la acaba de dar un proveedor) la escribe en su campo, y no hay que pasarla por un chat. Vale para un secreto nuevo y para
+cambiar uno de modo «externa».
+
+- **Se cifra al llegar**, antes de guardar nada, con las mismas claves públicas que el vault de servicios. La abre la identidad de la bóveda, que solo tiene la
+  sesión de quien aprueba. Quien lo mandó tampoco puede volver a verlo.
+- **Quien aprueba** ve cuántos caracteres tiene, si parece mal pegado y si ya está guardado. Puede verlo entero con su frase (queda en la actividad), quedarse con él o
+  poner otro.
+- **Se borra al cerrar la propuesta**: aplicada, rechazada o retirada.
+- Si el valor ya está en la bóveda no se le dice a quien lo manda: serviría para adivinar valores.
+- **Quien lo mandó lo conoce.** Al quitar a esa persona, la página lo enseña para que lo rotes.
+- Una clave de varias líneas no cabe: di en qué máquina está y la bóveda la lee.
 
 **Lo que los papeles no protegen:** quien tiene root en la máquina de la bóveda no pasa por la web. Y quien aprueba puede ver los valores: no des ese papel
 a quien solo tiene que pedir cosas.

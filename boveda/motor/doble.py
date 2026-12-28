@@ -85,6 +85,7 @@ class MotorDoble(Motor):
         self.entregas = {}          # ruta de entrega -> valor (derivada en pasos)
         self.ficheros_enteros = None  # 0.8.4: {ruta: contenido} de entornos-locales; None: el repo no lo tiene
         self.destinatarios_enteros = ["age1destinatariodeprueba"]
+        self.destinatarios_servicios = []   # 0.14.0: quien quiera cifrar de verdad pone aquí una clave pública
         self.avisos = []            # 0.9.0: las cargas que se mandaron (JSON ya leído), en orden
         self.aviso_falla = ""       # 0.9.0: si no está vacío, el canal contesta este fallo
         # 0.9.0 (A10): lo que contesta la comprobación nocturna; None: todo contesta y nada cambió
@@ -488,6 +489,9 @@ class MotorDoble(Motor):
         self.vault[seccion].pop(k, None)
         self._tocar("vault/sops/services.sops.env", nombre)
         return Resultado(0, "")
+
+    def destinatarios(self):
+        return list(self.destinatarios_servicios)
 
     def entornos(self):
         if self.ficheros_enteros is None:

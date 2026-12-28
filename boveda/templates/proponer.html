@@ -2,14 +2,17 @@
 {% block titulo %}Tus propuestas{% endblock %}
 {% block contenido %}
 <h1>Proponer un cambio</h1>
-<p class="suave">Tú dices qué hace falta y otra persona lo revisa y lo aplica. Nunca escribas el valor de un secreto: basta con su nombre.</p>
+<p class="suave">Tú dices qué hace falta y otra persona lo revisa y lo aplica. Si tienes el valor de un secreto, ponlo solo en su campo: se cifra y lo
+  abre quien aprueba.</p>
 <section class="caja"><ul class="filas">{% for t, (titulo, que) in tipos.items() %}
   <li><a href="{{ url_for('proponer_web.nueva', tipo=t) }}"><span class="crece"><strong>{{ titulo }}</strong><small>{{ que }}</small></span></a></li>{% endfor %}</ul></section>
 <h2>Tus propuestas</h2>
 {% if propuestas %}
 <div class="tabla"><table><caption class="solo-lector">Tus propuestas</caption>
-<thead><tr><th scope="col">Qué</th><th scope="col">Por qué</th><th scope="col">Cuándo</th><th scope="col">Estado</th></tr></thead>
-<tbody>{% for p in propuestas %}<tr><td>{{ p.resumen }}</td><td>{{ p.motivo }}</td><td>{{ p.creada|fecha }}</td>
-  <td><span class="etiqueta {{ 'mal' if p.estado == 'rechazada' else ('ojo' if p.estado == 'pendiente' else 'ok') }}">{{ p.estado }}</span></td></tr>{% endfor %}</tbody></table></div>
+<thead><tr><th scope="col">Qué</th><th scope="col">Por qué</th><th scope="col">Cuándo</th><th scope="col">Estado</th><th scope="col"><span class="solo-lector">Retirar</span></th></tr></thead>
+<tbody>{% for p in propuestas %}<tr><td>{{ p.resumen }}{% if p.sobre %} <small class="suave">con el valor, cifrado</small>{% endif %}</td><td>{{ p.motivo }}</td><td>{{ p.creada|fecha }}</td>
+  <td><span class="etiqueta {{ {'rechazada': 'mal', 'pendiente': 'ojo', 'retirada': ''}.get(p.estado, 'ok') }}">{{ p.estado }}</span></td>
+  <td>{% if p.estado in ('pendiente', 'aprobada') %}<form method="post" action="{{ url_for('proponer_web.retirar', pid=p.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Retirar</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p class="vacio">Todavía no has propuesto nada.</p>{% endif %}
 {% endblock %}

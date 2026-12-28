@@ -47,7 +47,8 @@ RUTA_ORIGEN = re.compile(r"^/[A-Za-z0-9_./@+-]{1,254}$")
 CLAVES_ORIGEN = {"env_key": re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$"),
                  "entrecomillado": re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")}
 NOTA_MAX = 500
-ESTADOS = ("pendiente", "aprobada", "rechazada", "aplicada")
+ESTADOS = ("pendiente", "aprobada", "rechazada", "aplicada", "retirada")
+ABIERTAS = ("pendiente", "aprobada")           # las que aún se pueden aplicar
 MAX_TESTIGOS = 20
 MAX_CODIGOS = 10
 VIDA_CODIGO_S = 15 * 60
@@ -114,12 +115,13 @@ def _sha(texto: str) -> str:
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 
 
-def huella_propuesta(pid: str, tipo: str, datos: dict, motivo: str, clave: bytes) -> str:
+def huella_propuesta(pid: str, tipo: str, datos: dict, motivo: str, clave: bytes, sobre: str = "") -> str:
     """HMAC-SHA256 (con la clave de los identificadores) de la propuesta: lo que el dueño aprueba. Lleva el
     identificador aleatorio de la propuesta: dos propuestas con el mismo contenido (o con un marcador en el
-    lugar de un valor) no dan el mismo hash, y el agente no puede calcularlo ni compararlo."""
-    canon = json.dumps({"id": pid, "tipo": tipo, "datos": datos, "motivo": motivo}, sort_keys=True,
-                       separators=(",", ":"), ensure_ascii=False)
+    lugar de un valor) no dan el mismo hash, y el agente no puede calcularlo ni compararlo. 0.14.0: si lleva un
+    valor, también entra su sobre: lo que se aprueba es ese."""
+    canon = json.dumps({"id": pid, "tipo": tipo, "datos": datos, "motivo": motivo, **({"sobre": sobre} if sobre else {})},
+                       sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hmac.new(clave, f"propuesta:{canon}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -252,6 +254,9 @@ class Almacen:
         return d
 
     def _guardar(self, d: dict) -> None:
+        for p in d.get("propuestas", []):
+            if p.get("estado") not in ABIERTAS:
+                p.pop("sobre", None)                 # 0.14.0: cerrada, el valor que traía ya no pinta nada aquí
         self.estado.mkdir(parents=True, exist_ok=True)
         tmp = self.fichero.with_name(self.fichero.name + ".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -430,6 +435,17 @@ class Almacen:
             self._guardar(d)
             return t["valores"]
 
+    def retirar(self, pid: str, quien: str) -> dict:
+        """0.14.0: quien la mandó se arrepiente. Solo la suya y mientras no se haya aplicado."""
+        with self._lock:
+            d = self._leer()
+            p = next((x for x in d["propuestas"] if x["id"] == pid and x["testigo"]["id"] == quien and x["estado"] in ABIERTAS), None)
+            if p is None:
+                raise NoEncontrado()
+            p["estado"] = "retirada"
+            self._guardar(d)
+            return dict(p)
+
     def rechazar_lo_de(self, quien: str) -> int:
         """Lo que dejó sin aplicar una persona que ya no está: rechazado, como al revocar un testigo."""
         with self._lock:
@@ -486,7 +502,7 @@ class Almacen:
             return None
 
     def crear_propuesta(self, testigo: dict, tipo: str, datos: dict, motivo: str, *, valor: bool,
-                        maximo: int, techo: int | None = None) -> dict:
+                        maximo: int, techo: int | None = None, sobre: str = "") -> dict:
         """Guarda una propuesta y cuenta el intento en el testigo, en UNA sola escritura, lleve o no un valor. Un
         valor cuenta como acierto; al llegar a `maximo` aciertos el testigo entra en CUARENTENA (sin revocar y sin
         cambiar ninguna respuesta): a partir de ahí, todas sus propuestas quedan retenidas. Tope de pendientes por
@@ -494,7 +510,9 @@ class Almacen:
 
         `techo` (propuestas del día, UTC): la comprobación está AQUÍ, dentro del cerrojo y junto con el conteo, no
         antes. Dos peticiones a la vez no pueden pasar las dos por un techo de una sola. Lo que se rechaza por techo
-        no cuenta como intento."""
+        no cuenta como intento.
+
+        `sobre` (0.14.0): el valor que manda una persona, ya cifrado (boveda/valor_enviado.py)."""
         with self._lock:
             d = self._leer()
             if testigo["id"].startswith(DE_PERSONA):      # 0.13.0: una persona cuenta aparte; no es un testigo ni lo parece
@@ -524,8 +542,8 @@ class Almacen:
             p = {"id": pid, "tipo": tipo, "datos": datos, "motivo": motivo,
                  "testigo": {"id": testigo["id"], "nombre": testigo["nombre"]},
                  "creada": _ahora_iso(self._reloj()),
-                 "hash": huella_propuesta(pid, tipo, datos, motivo, self._clave_ids()),
-                 "estado": "pendiente", "retenida": 1 if retenida else 0, "aprobada": None}
+                 "hash": huella_propuesta(pid, tipo, datos, motivo, self._clave_ids(), sobre),
+                 "estado": "pendiente", "retenida": 1 if retenida else 0, "aprobada": None, **({"sobre": sobre} if sobre else {})}
             d["propuestas"].append(p)
             self._guardar(d)
             return dict(p)
