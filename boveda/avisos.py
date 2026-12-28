@@ -75,13 +75,19 @@ DE_LA_AUDITORIA = {
     "acceso-directo": ("infraestructura", "{quien} dio acceso directo al CT {ct} de {nodo} como {destino}: "
                                           "{resultado}."),
     "testigo-crear": ("agentes", "{quien} creó el token de agente «{nombre}» ({alcance})."),
+    "miembro-invitar": ("miembros", "{quien} invitó a «{usuario}» ({papel})."),
+    "miembro-papel": ("miembros", "{quien} cambió lo que puede hacer «{usuario}»: de {antes} a {papel}."),
+    "miembro-quitar": ("miembros", "{quien} quitó a «{usuario}»."),
+    "frase-propia": ("miembros", "{quien} puso o cambió su frase para abrir la bóveda."),
+    "propuesta-de-persona": ("agentes", "{quien} propone un cambio en la bóveda ({tipo}). Míralo en el Resumen."),
+    "propuesta-de-persona-rechazada": ("agentes", "{quien} mandó una propuesta con el valor de un secreto dentro. No se guardó. Van {veces} hoy."),
     "canal-lan-abrir": ("agentes", "{quien} abrió el canal de agentes en la red local, en {escucha}."),
     "agente-conectado": ("agentes", "El agente «{nombre}» ({alcance}) se conectó por primera vez, desde {maquina}."),
     "avisos-canal-comprobado": ("avisos", "Canal de aviso nuevo: «{nombre}» ({tipo}), dado de alta por {quien}."),
     "avisos-hora": ("avisos", "{quien} cambió la hora de la comprobación nocturna a {hora}."),
 }
 EVENTOS = {"sesion": "Sesiones", "passkey": "Passkeys", "clave-entrada": "Clave de entrada", "version": "Versiones",
-           "repositorio": "Copia remota", "infraestructura": "Nodos y destinos", "agentes": "Agentes",
+           "repositorio": "Copia remota", "infraestructura": "Nodos y destinos", "agentes": "Agentes y propuestas", "miembros": "Personas",
            "a-medias": "Operaciones a medias", "nocturna": "Comprobación nocturna", "avisos": "Avisos",
            "prueba": "Prueba", "codigo": "Código de alta", "nivel": "Niveles", "root": "Root"}
 

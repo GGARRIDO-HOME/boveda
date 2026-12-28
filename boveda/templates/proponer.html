@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titulo %}Tus propuestas{% endblock %}
+{% block contenido %}
+<h1>Proponer un cambio</h1>
+<p class="suave">Tú dices qué hace falta y otra persona lo revisa y lo aplica. Nunca escribas el valor de un secreto: basta con su nombre.</p>
+<section class="caja"><ul class="filas">{% for t, (titulo, que) in tipos.items() %}
+  <li><a href="{{ url_for('proponer_web.nueva', tipo=t) }}"><span class="crece"><strong>{{ titulo }}</strong><small>{{ que }}</small></span></a></li>{% endfor %}</ul></section>
+<h2>Tus propuestas</h2>
+{% if propuestas %}
+<div class="tabla"><table><caption class="solo-lector">Tus propuestas</caption>
+<thead><tr><th scope="col">Qué</th><th scope="col">Por qué</th><th scope="col">Cuándo</th><th scope="col">Estado</th></tr></thead>
+<tbody>{% for p in propuestas %}<tr><td>{{ p.resumen }}</td><td>{{ p.motivo }}</td><td>{{ p.creada|fecha }}</td>
+  <td><span class="etiqueta {{ 'mal' if p.estado == 'rechazada' else ('ojo' if p.estado == 'pendiente' else 'ok') }}">{{ p.estado }}</span></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="vacio">Todavía no has propuesto nada.</p>{% endif %}
+{% endblock %}

@@ -251,7 +251,7 @@ def test_lo_que_no_es_una_peticion_buena(casa):
 
 @pytest.mark.parametrize("nombre,args,motivo", [
     ("secretos", {"ref": "s_../../x"}, "referencia"), ("secretos", {"otra": 1}, "no es un argumento"), ("donde_se_usa", {}, "falta «ref»"),
-    ("proponer_rotacion", {"secreto": "s_0123456789abcdef"}, "falta «motivo»"), ("proponer_programa", {"servicio": "a", "ct": True, "ruta": "/x", "motivo": "m"}, "entero"),
+    ("proponer_rotacion", {"secreto": "s_0000000000000000"}, "falta «motivo»"), ("proponer_programa", {"servicio": "a", "ct": True, "ruta": "/x", "motivo": "m"}, "entero"),
     ("proponer_programa", {"servicio": "a", "ct": 1, "ruta": "/x", "motivo": "m", "mundo": "otro"}, "uno de"),
     ("proponer_programa", {"servicio": "a", "ct": 1, "ruta": "/x", "motivo": "m", "variables": ["A"] * 65}, "lista de 64"),
     ("proponer_alta", {"nombre": "a", "motivo": "m", "valor": "s3creto"}, "no es un argumento"), ("salud", [], "objeto"), ("salud", {"motivo": "x"}, "no es un argumento")])

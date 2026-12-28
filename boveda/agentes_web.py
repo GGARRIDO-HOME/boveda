@@ -54,8 +54,11 @@ def _sin_topologia(_e):
                    "y la lista de agentes tiene nodos", 503)
 
 
-def _prohibido_aqui(ct: int, desp: dict) -> bool:
-    """La lista fija y la topología vienen de la configuración de la bóveda, la que tiene el proceso ahora mismo."""
+def _prohibido_aqui(ct: int, desp: dict, p: dict) -> bool:
+    """La lista fija y la topología vienen de la configuración de la bóveda, la que tiene el proceso ahora mismo. Para lo que propone
+    una persona no hay máquinas vetadas (AG.PERSONA)."""
+    if AG.es_persona(p):
+        return False
     fijos = A.cfg().agentes_prohibidos
     if fijos is None:
         raise AG.SinConfiguracion()
@@ -63,7 +66,11 @@ def _prohibido_aqui(ct: int, desp: dict) -> bool:
 
 
 def _exigir_testigo_vigente(p: dict) -> None:
-    """Un testigo revocado no tiene propuestas que aprobar ni ensayar (al revocarlo, quedan rechazadas)."""
+    """Un testigo revocado no tiene propuestas que aprobar ni ensayar (al revocarlo, quedan rechazadas). Una persona, mientras esté."""
+    if AG.es_persona(p):
+        if A.cfg().acceso != "clave" or A.ext("acceso").ficha(p["testigo"]["id"][len(AG.DE_PERSONA):]) is None:
+            raise A.Conflicto("La persona que la propuso ya no está en la bóveda: recházala.")
+        return
     if not _almacen().testigo_activo(p["testigo"]["id"]):
         raise A.Conflicto("El testigo que la propuso está revocado o en cuarentena: la propuesta no se aprueba ni se ensaya.")
 
@@ -324,11 +331,11 @@ def _exigir_aprobacion_vigente(p: dict) -> None:
         raise A.Conflicto("Cambió el estado de la bóveda desde la aprobación: vuelve a leer la propuesta y a aprobarla.")
 
 
-def _exigir_ct_vigente(ct_guardado, ct_actual, desp: dict) -> None:
+def _exigir_ct_vigente(ct_guardado, ct_actual, desp: dict, p: dict) -> None:
     """El CT que se guardó al proponer tiene que ser el del programa AHORA, y no estar prohibido."""
     if str(ct_guardado) != str(ct_actual):
         raise A.Conflicto("El CT del programa ha cambiado desde la propuesta: hay que volver a proponerla.")
-    if _prohibido_aqui(ct_actual, desp):
+    if _prohibido_aqui(ct_actual, desp, p):
         raise AG.Prohibido()
 
 
@@ -341,7 +348,7 @@ def _plan_de(p: dict, mapa: dict):
         svc, ct = d["servicio"], d["ct"]
         if svc in desp:
             raise A.Conflicto("Ya existe un programa con ese nombre.")
-        if _prohibido_aqui(ct, desp):
+        if _prohibido_aqui(ct, desp, p):
             raise AG.Prohibido()
         if m.plantilla(svc) is not None:
             raise A.Conflicto(f"Ya hay una plantilla services/{svc}/.env.template.")
@@ -356,7 +363,7 @@ def _plan_de(p: dict, mapa: dict):
     if tipo == "asignacion":
         svc, var = d["programa"], d["variable"]
         ct = desp[svc]["ct"]
-        if _prohibido_aqui(ct, desp):
+        if _prohibido_aqui(ct, desp, p):
             raise AG.Prohibido()
         destino = {"ct": ct, "servicio": svc, "var": var}
         if "secreto" in d:
@@ -381,7 +388,7 @@ def _plan_de(p: dict, mapa: dict):
     if tipo == "destino":
         svc, nombre, destino = d["programa"], d["secreto"], d["destino"]
         ct = desp[svc]["ct"]
-        _exigir_ct_vigente(destino["ct"], ct, desp)
+        _exigir_ct_vigente(destino["ct"], ct, desp, p)
         if MT.seccion_de(mapa, nombre) is None:
             raise A.Conflicto(f"«{nombre}» ya no está en el registro.")
         despues = MT.anadir_destino(antes, nombre, destino)
@@ -391,7 +398,7 @@ def _plan_de(p: dict, mapa: dict):
         plan = {"tipo": tipo, "svc": svc, "ct": ct, "secreto": nombre, "destino": destino}
         return plan, cambios, A._diff(antes, despues), info
     if tipo == "alta":
-        return _plan_alta(d, mapa, antes, desp)
+        return _plan_alta(p, mapa, antes, desp)
     raise S.EntradaInvalida("Esta propuesta no tiene ensayo.")
 
 
@@ -407,9 +414,10 @@ def _con_ese_valor(huella: str) -> list:
     return sorted(nombres | ({str(entero).lower()} if entero else set()))
 
 
-def _plan_alta(d: dict, mapa: dict, antes: str, desp: dict):
+def _plan_alta(p: dict, mapa: dict, antes: str, desp: dict):
     """El alta de un secreto. Con `origen`, la bóveda lee el valor ahora (solo su huella) y al aplicar guarda ESE: si
     cambia entre medias, la captura no cuadra y no se guarda nada."""
+    d = p["datos"]
     nombre, o = d["nombre"], d.get("origen")
     if MT.seccion_de(mapa, nombre):
         raise A.Conflicto(f"Ya existe un secreto llamado «{nombre}».")
@@ -418,7 +426,7 @@ def _plan_alta(d: dict, mapa: dict, antes: str, desp: dict):
     entrada = {"rotacion": d["modo"], "creado": _hoy(), **extra}
     cambios = [f"Se crea el secreto «{nombre}». {AY.NOMBRE_MODO_CORTO.get(d['modo'], d['modo'])}."]
     if o:
-        if _prohibido_aqui(o["ct"], desp):
+        if _prohibido_aqui(o["ct"], desp, p):
             raise AG.Prohibido()
         _, info = _motor().huella_captura(o["ct"], o["fichero"], o.get("clave", ""), "services", o["tipo"])
         if not info["ok"]:
@@ -555,14 +563,14 @@ def propuesta_aplicar(pid):
         # registro vigente, no contra el que se guardó al proponer.
         desp_ahora = A.despliegues()
         if plan["tipo"] in ("programa", "alta"):
-            if plan["ct"] is not None and _prohibido_aqui(plan["ct"], desp_ahora):
+            if plan["ct"] is not None and _prohibido_aqui(plan["ct"], desp_ahora, p):
                 raise AG.Prohibido()
         else:
             if plan["svc"] not in desp_ahora:
                 raise A.Conflicto("El programa ya no existe: hay que volver a proponer.")
-            _exigir_ct_vigente(plan["ct"], desp_ahora[plan["svc"]]["ct"], desp_ahora)
+            _exigir_ct_vigente(plan["ct"], desp_ahora[plan["svc"]]["ct"], desp_ahora, p)
             if plan.get("destino"):
-                _exigir_ct_vigente(plan["destino"]["ct"], desp_ahora[plan["svc"]]["ct"], desp_ahora)
+                _exigir_ct_vigente(plan["destino"]["ct"], desp_ahora[plan["svc"]]["ct"], desp_ahora, p)
         with _motor().escritor(f"agente propuesta {pid} ({A.por()})"):
             A.exigir_mismo_estado(pend)
             op = A.ext("diario").abrir(f"propuesta-{plan['tipo']}", plan.get("secreto") or plan["svc"], [],

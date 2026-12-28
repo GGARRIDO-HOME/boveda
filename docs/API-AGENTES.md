@@ -1,7 +1,8 @@
 # API de agentes (`/api/agente/v1/`)
 
 La API que usa el servidor MCP de la bóveda ([`MCP.md`](MCP.md)) o cualquier otro cliente. El agente **lee** y **propone**; el dueño
-**aprueba**, **ensaya** y **confirma**. Un agente nunca aplica nada.
+**aprueba**, **ensaya** y **confirma**. Un agente nunca aplica nada. Desde la 0.13.0, una persona con el papel de proponer manda las mismas
+propuestas desde la web ([`ACCESO.md`](ACCESO.md)); para ella no hay máquinas vetadas.
 
 ## Autenticación
 

@@ -5,10 +5,10 @@
 {% if p.retenida %}<div class="aviso grave"><strong>Sospechosa.</strong> Esta propuesta lleva un valor del vault
 en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se puede aprobar. Recházala.</div>{% endif %}
 <p><span class="etiqueta {{ 'mal' if p.retenida or p.estado == 'rechazada' else ('ojo' if p.estado == 'pendiente' else 'ok') }}">{{ 'retenida' if p.retenida else p.estado }}</span>
- propuesta por <code>{{ p.testigo.nombre }}</code> el {{ p.creada|fecha }}</p>
+ propuesta por {{ "la persona" if p.testigo.id.startswith("u:") else "el agente" }} <code>{{ p.testigo.nombre }}</code> el {{ p.creada|fecha }}</p>
 <h2>Lo que propone</h2>
 <dl>{% for etq, valor in filas %}<dt>{{ etq }}</dt><dd><code>{{ valor }}</code></dd>{% endfor %}</dl>
-<h2>Motivo del agente</h2>
+<h2>Por qué lo propone</h2>
 <div class="caja">{{ motivo or "(sin motivo)" }}</div>
 <h2>Huella de lo que apruebas</h2>
 <p><code>{{ p.hash }}</code></p>
@@ -18,7 +18,7 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
 <form method="post" action="{{ url_for('agentes_web.propuesta_aprobar', pid=p.id) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="hash" value="{{ p.hash }}">
   {% if p.tipo != 'rotacion' %}<input type="hidden" name="seguir" value="1">{% endif %}
-  {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no el agente.</p>{% include "_valor.html" %}{% endif %}
+  {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no quien lo propone.</p>{% include "_valor.html" %}{% endif %}
   <button type="submit">{{ 'Aprobar lo que veo' if p.tipo == 'rotacion' else 'Aprobar y ver qué cambia' }}</button>
   {% if p.tipo != 'rotacion' %}<p class="suave">Todavía no guarda nada: enseña el cambio exacto y te pide confirmarlo.</p>{% endif %}
 </form>
@@ -27,7 +27,7 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
 {% if p.estado == 'aprobada' and p.tipo != 'rotacion' %}
 <form method="post" action="{{ url_for('agentes_web.propuesta_ensayo', pid=p.id) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
-  {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no el agente.</p>{% include "_valor.html" %}{% endif %}
+  {% if nuevo %}<p>El secreto es nuevo: el valor lo pones tú aquí, no quien lo propone.</p>{% include "_valor.html" %}{% endif %}
   <button type="submit">Simular cambios</button>
 </form>
 {% endif %}
@@ -46,5 +46,5 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
   <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Rechazar</button>
 </form>
 {% endif %}
-<p><a href="{{ url_for('agentes_web.propuestas_lista') }}">Todas las propuestas</a> · <a href="{{ url_for('agentes_web.agentes_lista') }}">Testigos</a></p>
+<p><a href="{{ url_for('agentes_web.propuestas_lista') }}">Todas las propuestas</a> {% if puede("administrar") %}· <a href="{{ url_for('agentes_web.agentes_lista') }}">Tokens de agente</a>{% endif %}</p>
 {% endblock %}

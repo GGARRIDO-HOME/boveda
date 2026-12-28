@@ -36,7 +36,10 @@
   "actividad": ["actividad"],
   "vistas_web.miembros": ["vistas_web.miembros", "acceso.cuenta", "agentes_web.agentes_lista", "agentes_web.conectar",
       "agentes_web.codigo_crear", "agentes_web.testigo_crear",
-      "agentes_web.propuestas_lista"],
+      "agentes_web.propuestas_lista", "miembros_web.invitar", "miembros_web.enlace", "miembros_web.papel", "miembros_web.quitar"],
+  "proponer_web.inicio": ["proponer_web.inicio", "proponer_web.nueva", "proponer_web.nueva_post"],
+  "proponer_web.que_hay": ["proponer_web.que_hay"],
+  "ayuda": ["ayuda"],
   "vistas_web.configuracion": ["vistas_web.configuracion", "repositorio_web.pagina", "versiones_web.pagina", "guardar",
       "ayuda", "salud"],
 } %}
@@ -44,6 +47,13 @@
 <aside class="lateral" id="lateral" aria-label="Menú">
   <a class="marca" href="{{ url_for('inicio') }}"><span class="logo">{{ icono("boveda") }}</span>Bóveda<span class="version">{{ version_boveda }}</span></a>
   <nav aria-label="Principal" class="menu">
+    {% if rol == "proponer" %}
+    {# 0.13.0: quien solo propone tiene su propia parte (boveda/proponer_web.py); lo demás no lo puede abrir. #}
+    {{ enlace("proponer_web.inicio", "Tus propuestas", "inicio") }}
+    {{ enlace("proponer_web.que_hay", "Qué hay", "llave") }}
+    <span class="hueco"></span>
+    {{ enlace("ayuda", "Ayuda", "ajustes") }}
+    {% else %}
     {# 0.8.14 (I2): el Resumen absorbe Operaciones, y lleva la cuenta de lo pendiente; Dependencias va a cada secreto. #}
     {{ enlace("inicio", "Resumen", "inicio", n_avisos) }}
     <p class="grupo" aria-hidden="true">Gestión</p>
@@ -56,6 +66,7 @@
     <span class="hueco"></span>
     {{ enlace("vistas_web.miembros", "Miembros", "personas") }}
     {{ enlace("vistas_web.configuracion", "Configuración", "ajustes") }}
+    {% endif %}
   </nav>
   {% if con_acceso %}
   <div class="cuenta">
@@ -73,11 +84,11 @@
 <header class="cabecera">
   {% if con_menu %}
   <button type="button" class="ico solo-movil" id="abrir-menu" aria-controls="lateral" aria-expanded="false" hidden>{{ icono("menu") }}<span class="solo-lector">Menú</span></button>
-  <form class="buscador" role="search" method="get" action="{{ url_for('vistas_web.buscar') }}">
+  {% if rol != "proponer" %}<form class="buscador" role="search" method="get" action="{{ url_for('vistas_web.buscar') }}">
     <label for="buscar-global" class="solo-lector">Buscar servicio, equipo o secreto</label>
     {{ icono("buscar") }}<input id="buscar-global" type="search" name="q" placeholder="Buscar servicio, equipo o secreto…" maxlength="100" value="{{ request.args.get('q', '')[:100] if ep == 'vistas_web.buscar' else '' }}">
     <kbd aria-hidden="true">Ctrl K</kbd>
-  </form>
+  </form>{% endif %}
   {% else %}
   <a class="marca" href="{{ url_for('inicio') }}">Bóveda</a>
   {% endif %}
@@ -104,9 +115,9 @@
   {% if con_menu %}
   {% if cerrojo %}<details class="cerrojo"><summary class="ico" title="Operación en curso">{{ icono("candado") }}<span class="solo-lector">Operación en curso</span><i aria-hidden="true"></i></summary>
     <div class="caja" role="status"><strong>Operación en curso</strong><p>{{ cerrojo }}</p><p class="suave">Hasta que termine no se puede aplicar nada.</p></div></details>{% endif %}
-  <a class="ico avisos" href="{{ url_for('inicio') }}#pendiente">{{ icono("campana") }}<span class="solo-lector">Avisos: {{ n_avisos }} por revisar</span>{% if n_avisos %}<i aria-hidden="true"></i>{% endif %}</a>
+  {% if rol != "proponer" %}<a class="ico avisos" href="{{ url_for('inicio') }}#pendiente">{{ icono("campana") }}<span class="solo-lector">Avisos: {{ n_avisos }} por revisar</span>{% if n_avisos %}<i aria-hidden="true"></i>{% endif %}</a>{% endif %}
   {% endif %}
-  {% if not acceso_clave or con_acceso %}
+  {% if (not acceso_clave or con_acceso) and rol != "proponer" %}
   <div class="sesion">
     {% if desbloqueada %}
       <span title="Se bloquea tras {{ sesion_min }} min sin usarla; antes te avisa" class="etiqueta ok">abierta</span>
@@ -125,8 +136,8 @@
 {% endif %}
 {% if arranque_pendiente %}
 <div class="aviso grave">Todavía no hay bóveda. <a href="{{ url_for('arranque') }}">Créala en Arranque</a>: una frase de al menos 16 caracteres y una clave de rescate que guardas tú.</div>
-{% elif solo_lectura %}
-<div class="aviso grave">Solo lectura: {{ solo_lectura }}. <a href="{{ url_for('aceptar') }}">Revisar la versión y los datos</a></div>
+{% elif solo_lectura and rol != "proponer" %}
+<div class="aviso grave">Solo lectura: {{ solo_lectura }}. {% if puede("administrar") %}<a href="{{ url_for('aceptar') }}">Revisar la versión y los datos</a>{% else %}Lo revisa quien administra la bóveda.{% endif %}</div>
 {% endif %}
 {% if avisos_rotos %}
 <div class="aviso grave">Los avisos de la bóveda no funcionan: no se puede leer {{ avisos_rotos }}. Hasta que se arregle no sale ninguno, y la bóveda no escribe encima. Si no se puede recuperar, aparta ese fichero en la consola y vuelve a dar de alta los canales.</div>

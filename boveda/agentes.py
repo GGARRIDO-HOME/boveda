@@ -88,6 +88,19 @@ class SinTopologia(Exception):
     """La lista fija tiene nombres de nodo y no se sabe en qué nodo vive el guest: falla cerrado (503)."""
 
 
+class _Persona(frozenset):
+    """La lista de máquinas vetadas cuando propone una persona: ninguna. La lista protege a la bóveda de un agente que proponga guardar o
+    escribir en la máquina que él controla; lo que propone una persona lo revisa otra, y la máquina la ve escrita."""
+
+
+PERSONA = _Persona()
+DE_PERSONA = "u:"                                # el id de quien propone, si es una persona: «u:ana»
+
+
+def es_persona(p: dict) -> bool:
+    return str((p.get("testigo") or {}).get("id", "")).startswith(DE_PERSONA)
+
+
 MENSAJE_SIN_CONFIGURACION = ("falta BOVEDA_AGENTES_PROHIBIDOS en la configuración de la bóveda: sin ella no se "
                              "admiten propuestas de programa, asignación, destino ni altas leídas de una máquina. Pon los "
                              "guests que los agentes no pueden usar (por ejemplo 111,141), o déjala vacía si no hay ninguno fijo.")
@@ -174,6 +187,8 @@ def ct_prohibido(ct: int, despliegues: dict, fijos, topo: dict | None = None) ->
     esa lista (la relación guest -> nodo está en `topologia` de boveda.yaml, no en el registro) o si es
     el CT de un programa con `mundo: desarrollo`. Si la lista tiene nombres de nodo y no se sabe en qué
     nodo vive el guest (sin topología legible incluida), falla cerrado con SinTopologia."""
+    if fijos is PERSONA:
+        return False
     if not str(ct).isdigit():
         return True               # 0.4: una máquina con nombre (fuera de Proxmox) no es destino para agentes
     fijos = fijos or frozenset()
@@ -399,6 +414,33 @@ class Almacen:
             return any(t["id"] == tid and t.get("revocado") is None and not t.get("cuarentena")
                        for t in self._leer()["testigos"])
 
+    def valores_hoy(self, quien: str) -> int:
+        """Cuántas veces ha mandado hoy esa persona el valor de un secreto (proponer_web.py)."""
+        with self._lock:
+            t = (self._leer().get("personas") or {}).get(quien) or {}
+            return int(t.get("valores") or 0) if t.get("dia_valores") == self.hoy() else 0
+
+    def contar_valor(self, quien: str) -> int:
+        with self._lock:
+            d = self._leer()
+            t = d.setdefault("personas", {}).setdefault(quien, {})
+            if t.get("dia_valores") != self.hoy():
+                t["dia_valores"], t["valores"] = self.hoy(), 0
+            t["valores"] += 1
+            self._guardar(d)
+            return t["valores"]
+
+    def rechazar_lo_de(self, quien: str) -> int:
+        """Lo que dejó sin aplicar una persona que ya no está: rechazado, como al revocar un testigo."""
+        with self._lock:
+            d = self._leer()
+            suyas = [p for p in d["propuestas"] if p["testigo"]["id"] == quien and p["estado"] in ("pendiente", "aprobada")]
+            for p in suyas:
+                p["estado"] = "rechazada"
+            if suyas:
+                self._guardar(d)
+            return len(suyas)
+
     def hoy(self) -> str:
         return _ahora_iso(self._reloj())[:10]
 
@@ -455,7 +497,10 @@ class Almacen:
         no cuenta como intento."""
         with self._lock:
             d = self._leer()
-            t = next(x for x in d["testigos"] if x["id"] == testigo["id"])
+            if testigo["id"].startswith(DE_PERSONA):      # 0.13.0: una persona cuenta aparte; no es un testigo ni lo parece
+                t = d.setdefault("personas", {}).setdefault(testigo["id"], {})
+            else:
+                t = next(x for x in d["testigos"] if x["id"] == testigo["id"])
             for k in ("intentos", "aciertos", "cuarentena", "del_dia"):
                 t.setdefault(k, 0)
             hoy = self.hoy()

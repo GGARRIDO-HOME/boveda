@@ -29,6 +29,7 @@ from . import despliegues as DESP
 from . import mapa_texto as MT
 from . import passkeys as PK
 from . import presentacion as PRE
+from . import roles as RO
 from . import seguridad as S
 from .config import Config
 from .motor import CONTRATO, CambiadoPorOtro, ErrorMotor, Motor, MotorDesanclado, Ocupado
@@ -111,6 +112,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
     from . import agentes_web, avisos_web, destinos_web, nodos_web, repositorio_web, versiones_web, vistas_web
     from . import firma_web
+    from . import miembros_web, proponer_web
     from . import root_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
@@ -129,6 +131,8 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(versiones_web.bp)     # fase D: solo en modo normal (la de instalación se ha vuelto antes)
     app.register_blueprint(avisos_web.bp)        # 0.9.0: Configuración › Avisos
     app.register_blueprint(firma_web.bp)         # 0.9.2: Configuración › Firma y la página que firma un lote
+    app.register_blueprint(miembros_web.bp)      # 0.13.0: invitar, cambiar el papel y quitar a una persona
+    app.register_blueprint(proponer_web.bp)      # 0.13.0: la bóveda de quien solo propone
     app.register_blueprint(root_web.bp)          # 0.9.3: «Root (firmado)» en máquinas y nodos
     return app
 
@@ -308,6 +312,21 @@ def origen_peticion() -> str:
     return request.remote_addr or "?"
 
 
+def puede(papel: str) -> bool:
+    """0.13.0: ¿tiene quien pide este papel (boveda/roles.py) o uno mayor?"""
+    return RO.puede(g.get("rol"), papel)
+
+
+def _su_sobre():
+    """Con qué fichero se comprueba la frase de quien pide: el suyo, si lo tiene. El de siempre (BOVEDA_IDENTIDAD) solo vale para quien
+    administra: una persona que aprueba no puede probar frases contra él. None: todavía no tiene ninguno."""
+    from . import llaves as LL
+    propio = LL.sobre(cfg().estado, g.acceso["usuario"]) if g.get("acceso") else None
+    if propio is not None:
+        return propio
+    return (cfg().identidad or "") if puede(RO.ADMINISTRAR) else None
+
+
 def comprobar_frase():
     """-> (identidad | None, respuesta de error | None). El intento se RESERVA antes de descifrar (cuenta para
     el límite aunque la frase sea buena o el proceso se caiga a mitad); una contraseña mala se queda contada."""
@@ -316,7 +335,10 @@ def comprobar_frase():
     if espera:
         auditar("desbloqueo-limitado", origen=origen)
         return None, error(f"Demasiados intentos. Vuelve a probar en {espera // 60 + 1} min.", 429)
-    ruta = cfg().identidad
+    ruta = _su_sobre()
+    if ruta is None:
+        ext("limitador").anular(origen)
+        return None, error("Todavía no tienes tu frase para abrir la bóveda. Pide a quien la administra un enlace nuevo, en Miembros.", 403)
     if not ruta or not ruta.exists():
         ext("limitador").anular(origen)
         return None, error("No hay fichero de identidad configurado (BOVEDA_IDENTIDAD).", 500)
@@ -1508,6 +1530,7 @@ def _registrar(app: Flask) -> None:
             # de un solo uso (boveda/destinos_web.py) y no lleva ningún secreto.
             g.quien = "alta"
             return None
+        g.rol = RO.ADMINISTRAR                        # sin usuarios propios no hay papeles: quien entra, administra
         if cfg().acceso == "clave":
             # 0.4: usuario y contraseña (o passkey). La sesión de la frase se ata a la de acceso (g.login_sesion).
             from .acceso_web import puerta
@@ -1545,6 +1568,15 @@ def _registrar(app: Flask) -> None:
             s = None
         g.cookie_nueva = s is None
         g.sesion = s or ses.nueva(login)
+        # 0.13.0: el papel, antes de llegar a ninguna vista. Sin sesión de acceso (g.rol None) solo se llega aquí a las pantallas de
+        # entrar, que la puerta ya ha dejado pasar.
+        if g.rol is not None and request.endpoint and not puede(RO.de_la_vista(request.endpoint)):
+            if request.endpoint == "inicio":
+                return redirect(url_for("proponer_web.inicio"))
+            hace_falta = RO.de_la_vista(request.endpoint)
+            auditar("papel-insuficiente", ruta=request.path[:200], papel=str(g.rol))
+            return error(f"Esto lo hace quien puede «{RO.NOMBRE[hace_falta].lower()}» en la bóveda, y tu papel es "
+                         f"«{RO.NOMBRE.get(g.rol, '?').lower()}». Lo cambia quien la administra, en Miembros.", 403)
         if request.method == "POST":
             if g.cookie_nueva or not S.csrf_valido(g.sesion, request.form.get("_csrf")):
                 abort(403)
@@ -1636,6 +1668,7 @@ def _registrar(app: Flask) -> None:
         restante = int((s.expira - ahora()) // 60) if abierta else 0
         return {"csrf": s.csrf if s else "", "desbloqueada": desbloqueada(), "quien": g.get("quien", ""),
                 "acceso_clave": cfg().acceso == "clave", "con_acceso": bool(g.get("acceso")),
+                "rol": g.get("rol") or "", "puede": puede,                    # 0.13.0: boveda/roles.py
                 "minutos": restante,
                 # 0.7.5: lo que necesita el aviso de inactividad (base.html y static/sesion.js).
                 "sesion_quedan": int(s.expira - ahora()) if abierta else 0,
@@ -2475,7 +2508,8 @@ def _registrar(app: Flask) -> None:
     def _pagina_desbloqueo(codigo=200, **extra):
         from . import versiones_web as VW
         return render_template("desbloquear.html", siguiente=extra.pop("siguiente", ""),
-                               revision=_revision_pendiente(), nueva=VW.version_nueva(), **extra), codigo
+                               revision=_revision_pendiente() if puede(RO.ADMINISTRAR) else None,
+                               nueva=VW.version_nueva() if puede(RO.ADMINISTRAR) else None, **extra), codigo
 
     @app.get("/desbloquear")
     def desbloquear():
@@ -2497,7 +2531,7 @@ def _registrar(app: Flask) -> None:
         ext("sesiones").rotar(g.sesion)
         g.cookie_rotada = True
         auditar("desbloqueo")
-        if request.form.get("aceptar") == "1":
+        if request.form.get("aceptar") == "1" and puede(RO.ADMINISTRAR):
             # 0.5.3: con la misma frase, se acepta lo que se enseñó (versión y datos). Se ancla lo que se vio: si
             # cambió entre la página y el clic, no se acepta y Salud lo dice.
             try:

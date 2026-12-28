@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block titulo %}Poner contraseña{% endblock %}
 {% block contenido %}
-<h1>Poner contraseña</h1>
+<h1>{{ "Tu frase" if solo_frase else "Entrar por primera vez" if pide_frase else "Poner contraseña" }}</h1>
 {% if caducado %}
-<div class="aviso">Este enlace no vale: caducó, ya se usó o no existe. Pide otro con <code>boveda acceso enlace TU_USUARIO</code>.</div>
+<div class="aviso">Este enlace no vale: caducó, ya se usó o no existe. Pide otro a quien administra la bóveda (Miembros), o en su consola: <code>boveda acceso enlace TU_USUARIO</code>.</div>
 {% else %}
 {% if fallo %}<div class="aviso" role="alert">{{ fallo }}</div>{% endif %}
 <form method="post" action="{{ url_for('acceso.enlace_post') }}" class="caja">
@@ -11,12 +11,22 @@
   <input type="hidden" name="t" value="{{ t }}">
   <input type="text" name="usuario" value="{{ usuario }}" autocomplete="username" hidden readonly>
   <p>Usuario: <strong>{{ usuario }}</strong></p>
+  {% if not solo_frase %}
   <label for="contrasena">Contraseña nueva (al menos {{ minimo }} caracteres)</label>
   <input id="contrasena" type="password" name="contrasena" autocomplete="new-password" minlength="{{ minimo }}" required autofocus>
   <label for="repetida">Repítela</label>
   <input id="repetida" type="password" name="repetida" autocomplete="new-password" minlength="{{ minimo }}" required>
-  <button type="submit">Guardar y entrar</button>
-  <p class="suave">Las sesiones anteriores de este usuario se cerrarán.</p>
+  {% endif %}
+  {% if pide_frase %}
+  <p>Además, tu <strong>frase</strong>: la contraseña te deja entrar en la web, y la frase abre los secretos. Es solo tuya. Nadie más la sabe, ni
+    quien te ha invitado, y no se puede recuperar: si la olvidas, te tienen que dar otro enlace.</p>
+  <label for="frase">Tu frase (al menos {{ minimo_frase }} caracteres; mejor, varias palabras)</label>
+  <input id="frase" type="password" name="frase" autocomplete="off" minlength="{{ minimo_frase }}" required>
+  <label for="frase2">Repítela</label>
+  <input id="frase2" type="password" name="frase2" autocomplete="off" minlength="{{ minimo_frase }}" required>
+  {% endif %}
+  <button type="submit">{{ "Guardar" if solo_frase else "Guardar y entrar" }}</button>
+  {% if not solo_frase %}<p class="suave">Las sesiones anteriores de este usuario se cerrarán.</p>{% endif %}
 </form>
 {% endif %}
 {% endblock %}

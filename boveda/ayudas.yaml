@@ -537,6 +537,16 @@ agentes.testigos:
   titulo: "Permisos para agentes"
   que: "Un testigo es la clave con la que entra un agente. Con él, el agente puede leer o proponer cambios, pero nunca aplicarlos ni abrir la bóveda."
 
+miembros.papeles:
+  titulo: "Qué puede hacer cada persona"
+  que: "«Proponer» ve nombres y manda propuestas, y no puede abrir la bóveda. «Aprobar» la abre con su propia frase y trabaja con los secretos y los servicios. «Administrar» además gestiona personas, agentes, máquinas, versiones y la copia remota."
+  dudas: "Si dudas, empieza por «Proponer». Se puede cambiar después."
+
+miembros.frase:
+  titulo: "Tu frase"
+  que: "La contraseña te deja entrar en la web. La frase abre los secretos. Cada persona tiene la suya y nadie más la sabe, así que quitar a alguien no obliga a cambiar la de los demás."
+  cuidado: "No se puede recuperar. Si la olvidas, quien administra te da otro enlace."
+
 agentes.conectar:
   titulo: "Conectar un agente"
   que: "Le das a la máquina del agente un código que vale una vez y caduca en 15 minutos. Con él recibe su token sin que pase por tu pantalla."

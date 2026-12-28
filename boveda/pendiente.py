@@ -200,7 +200,7 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
                   "Van todavía por el SSH del sistema, que se retira: dalas de alta como destino con el mismo nombre.",
                   [_enlace(url_for("destinos_web.pagina") + "#por-migrar", "Darlas de alta")], clave="migrar")
 
-    # 8. Propuestas de agentes.
+    # 8. Propuestas de agentes y de personas.
     if abierta:
         from . import agentes_web as AW
         try:

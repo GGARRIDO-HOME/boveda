@@ -628,15 +628,55 @@
 
 - pestana: miembros
   titulo: Miembros
-  que_es: "Quién puede entrar en la web y los agentes que pueden leer y proponer cambios. La bóveda no tiene roles: quien entra y además desbloquea con la frase puede hacerlo todo."
+  que_es: "Quién puede entrar en la web, qué puede hacer cada persona y los agentes que leen y proponen cambios."
   vistas:
     - nombre: "Personas"
-      que: "Cada persona que puede entrar, con su contraseña, sus passkeys y sus sesiones abiertas. Para añadir a alguien, la página enseña la orden que imprime un enlace de un solo uso en la consola de la bóveda."
+      que: "Cada persona que puede entrar, con su papel (Proponer, Aprobar o Administrar), si tiene frase propia y sus sesiones abiertas. Quien administra puede invitar, cambiar el papel y quitar a alguien."
     - nombre: "Agentes"
       que: "Cuántos tokens de agente están activos, con los botones «Conectar un agente», «Tokens de agente» e «Historial de propuestas»."
     - nombre: "Mi acceso"
-      que: "Tus passkeys de entrada, tu contraseña y tus sesiones."
+      que: "Tu papel, tus passkeys de entrada, tu contraseña, tu frase y tus sesiones."
   acciones:
+    - id: invitar-persona
+      titulo: "Invitar a una persona"
+      cuando: "Para que alguien de tu equipo proponga cambios, los apruebe o administre la bóveda contigo."
+      pasos:
+        - "Desbloquea la bóveda y abre «Invitar a una persona»."
+        - "Escribe su nombre de usuario y elige qué podrá hacer."
+        - "Pon tu frase y pulsa «Crear su enlace»."
+        - "Dale el enlace por un sitio de confianza. Vale una vez: 24 horas para quien solo propone, 4 para los demás."
+      resultado: "Al abrirlo pone su contraseña y, si puede abrir la bóveda, una frase solo suya. Nadie tiene que decirle la tuya."
+    - id: cambiar-papel
+      titulo: "Cambiar lo que puede hacer una persona"
+      cuando: "Si cambia de trabajo, o empezó proponiendo y ahora tiene que aprobar."
+      pasos:
+        - "Con la bóveda desbloqueada, abre «Gestionar a…» debajo de su nombre."
+        - "Elige el papel, pon tu frase y pulsa «Cambiar el papel»."
+      resultado: "Vale desde ese momento. Si baja, se le cierran las sesiones. Si sube y no tenía frase, sale un enlace para que ponga la suya."
+    - id: quitar-persona
+      titulo: "Quitar a una persona"
+      cuando: "Cuando alguien deja el equipo."
+      pasos:
+        - "Abre «Gestionar a…» debajo de su nombre y pulsa «Quitar a…»."
+        - "Mira «Lo que ha visto»: son los valores que pidió ver. Apúntalos para rotarlos."
+        - "Pon tu frase y confirma."
+      resultado: "Deja de entrar en el acto. La frase de los demás no cambia."
+    - id: cambiar-frase
+      titulo: "Poner o cambiar tu frase"
+      cuando: "Si abres la bóveda con la frase de siempre y quieres una solo tuya, o quieres cambiarla."
+      pasos:
+        - "En «Mi acceso», ve a «Tu frase»."
+        - "Escribe la de ahora, la nueva y repítela."
+        - "Pulsa «Cambiar mi frase»."
+      resultado: "La frase de siempre sigue guardada como rescate, pero ya no abre la bóveda con tu usuario."
+    - id: proponer-persona
+      titulo: "Proponer un cambio"
+      cuando: "Si tu papel es «Proponer»: necesitas un secreto nuevo, dárselo a un servicio o cambiar uno."
+      pasos:
+        - "Entra: se abre «Proponer un cambio»."
+        - "Elige qué necesitas y rellena el formulario. Nunca escribas el valor de un secreto."
+        - "Di por qué hace falta y pulsa «Enviar la propuesta»."
+      resultado: "Le sale a quien aprueba, en su Resumen. En «Tus propuestas» ves cómo va."
     - id: anadir-passkey-entrada
       titulo: "Añadir una passkey para entrar"
       cuando: "Para entrar en la web con una llave o con el móvil en vez de con la contraseña."
@@ -694,11 +734,11 @@
         - "Pulsa «Revocar» en su fila y confirma."
       resultado: "Deja de poder entrar."
     - id: revisar-propuesta
-      titulo: "Revisar una propuesta de un agente"
-      cuando: "Cuando el Resumen enseña una propuesta de un agente."
+      titulo: "Revisar una propuesta"
+      cuando: "Cuando el Resumen enseña que un agente o una persona propone algo."
       pasos:
         - "Pulsa «Revisarla» en el Resumen, o ábrela desde «Historial de propuestas»."
-        - "Lee «Lo que propone» y el «Motivo del agente»."
+        - "Lee «Lo que propone» y «Por qué lo propone»."
         - "Si estás de acuerdo, pulsa «Aprobar y ver qué cambia». Si no, pulsa «Rechazar»."
         - "Si el secreto es nuevo y el valor no está en ninguna máquina, lo pones tú en esa misma página. Si está en una máquina, lo lee la bóveda."
         - "Lee «Qué cambia» y pulsa «Aplicar»."

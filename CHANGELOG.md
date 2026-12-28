@@ -1,5 +1,21 @@
 # Cambios
 
+## 0.13.0
+Seguridad: no
+
+La bóveda, para un equipo: cada persona tiene un papel y su propia frase. No cambia el receptor: no hay que volver a pegar nada en los
+nodos. La versión mínima sigue en v0.9.10. **Quien ya tiene usuario sigue pudiendo lo mismo**, y la frase de siempre no cambia.
+
+- **Tres papeles**, en Miembros: **Proponer** (ve nombres y manda propuestas), **Aprobar** (abre la bóveda y trabaja con los secretos y los servicios) y
+  **Administrar** (además, personas, agentes, máquinas, repositorio, versiones, avisos y firma). Hasta ahora, quien entraba y sabía la frase lo podía
+  todo. En [`docs/ACCESO.md`](docs/ACCESO.md).
+- **Cada persona abre la bóveda con su frase.** Se invita con un enlace de un solo uso y nadie tiene que decirle la suya a nadie.
+- **Quitar a alguien no obliga a cambiar la frase de los demás.** La página enseña los valores que pidió ver, para rotarlos.
+- **Quien solo propone tiene su propia parte**: pide guardar un secreto, dárselo a un servicio, añadir un servicio o cambiar un valor, y ve cómo va. Si pega
+  por error el valor de un secreto, se le dice y no se guarda.
+- **Los usuarios nuevos de la consola solo proponen**, salvo el primero o con `--papel`. `boveda acceso papel` lo cambia y `olvidar-frase` quita la frase propia.
+- Avisos nuevos: al invitar, cambiar el papel o quitar a una persona, al cambiar una frase y cuando alguien propone algo.
+
 ## 0.12.0
 Seguridad: no
 

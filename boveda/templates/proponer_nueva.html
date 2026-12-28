@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% macro elegir(id, texto, lista, extra="") %}<label for="{{ id }}">{{ texto }}</label>
+<select id="{{ id }}" name="{{ id }}"{{ extra }}><option value="">Elige…</option>{% for x in lista %}<option value="{{ x.ref }}"{% if f.get(id) == x.ref %} selected{% endif %}>{{ x.nombre }}{% if x.ct %} (CT {{ x.ct }}){% endif %}</option>{% endfor %}</select>{% endmacro %}
+{% macro campo(id, texto, ejemplo="", obliga=False, tipo="text") %}<label for="{{ id }}">{{ texto }}</label>
+<input id="{{ id }}" type="{{ tipo }}" name="{{ id }}" value="{{ f.get(id, '') }}" placeholder="{{ ejemplo }}"{% if obliga %} required{% endif %} maxlength="500">{% endmacro %}
+{% macro modo() %}<label for="modo">Cómo se cambia</label>
+<select id="modo" name="modo"><option value="externa">La da un proveedor (una API, un panel)</option><option value="interna"{% if f.get("modo") == "interna" %} selected{% endif %}>La inventa la bóveda</option><option value="no_rotar"{% if f.get("modo") == "no_rotar" %} selected{% endif %}>No se cambia: rompería algo</option></select>{% endmacro %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<h1>{{ titulo }}</h1>
+<p class="suave">{{ que }}</p>
+{% if fallo %}<div class="aviso" role="alert">{{ fallo }}</div>{% endif %}
+<form method="post" action="{{ url_for('proponer_web.nueva_post', tipo=tipo) }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% if tipo == "rotacion" %}
+    {{ elegir("secreto", "Qué secreto", secretos, " required") }}
+  {% elif tipo == "programa" %}
+    {{ campo("servicio", "Nombre del servicio (minúsculas, cifras y guion)", "tienda", True) }}
+    {{ campo("ct", "Número del CT o la VM donde corre", "210", True) }}
+    {{ campo("ruta", "Ruta de su .env en esa máquina", "/opt/tienda/.env", True) }}
+    {{ campo("unidad", "Unidad de systemd que hay que reiniciar, si la hay", "tienda.service") }}
+    {{ campo("variables", "Nombres de sus variables, separados por espacios (sin valores)", "DB_PASSWORD API_TOKEN") }}
+  {% elif tipo == "asignacion" %}
+    {{ elegir("programa", "Qué servicio", servicios, " required") }}
+    {{ campo("variable", "Qué variable (MAYÚSCULAS, cifras y _)", "API_TOKEN", True) }}
+    <fieldset class="segmentos"><legend>Con qué secreto</legend>
+      <label><input type="radio" name="cual" value="uno"{% if f.get("cual") != "nuevo" %} checked{% endif %}> Uno que ya está</label>
+      <label><input type="radio" name="cual" value="nuevo"{% if f.get("cual") == "nuevo" %} checked{% endif %}> Uno nuevo</label></fieldset>
+    {{ elegir("secreto", "Si ya está, cuál", secretos) }}
+    {{ campo("nombre", "Si es nuevo, cómo se llamará (minúsculas, cifras y _)", "tienda_api_token") }}
+    {{ modo() }}
+  {% else %}
+    {{ campo("nombre", "Cómo se llamará (minúsculas, cifras y _)", "tienda_api_token", True) }}
+    {{ modo() }}
+    {{ campo("nota", "Para qué es, en una línea", "Cifra las copias de la tienda") }}
+    {{ campo("panel", "Dónde se cambia, si es de un proveedor", "https://panel.ejemplo.org/claves") }}
+    <label for="forma">Dónde está ahora el valor</label>
+    <select id="forma" name="forma">{% for v, texto in formas %}<option value="{{ v }}"{% if f.get("forma") == v %} selected{% endif %}>{{ texto }}</option>{% endfor %}</select>
+    <p class="suave">Si está en una máquina, la bóveda lo lee allí cuando se apruebe. Si no, díselo a quien apruebe por un sitio seguro: aquí no.</p>
+    {{ campo("ct", "Si está en una máquina, su número (CT o VM)", "210") }}
+    {{ campo("fichero", "En qué fichero (la ruta entera)", "/opt/tienda/.env") }}
+    {{ campo("clave", "Con qué nombre, si es una variable o va entre comillas", "API_TOKEN") }}
+  {% endif %}
+  <label for="motivo">Por qué hace falta</label>
+  <input id="motivo" type="text" name="motivo" value="{{ f.get('motivo', '') }}" required maxlength="{{ maximo }}" placeholder="La tienda estrena pasarela de pago">
+  <button type="submit">Enviar la propuesta</button>
+  <a class="boton secundario" href="{{ url_for('proponer_web.inicio') }}">Cancelar</a>
+</form>
+{% endblock %}

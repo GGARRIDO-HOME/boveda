@@ -2,6 +2,7 @@
 {% block titulo %}Mi acceso{% endblock %}
 {% block contenido %}
 <h1>Mi acceso · {{ ficha.nombre }}</h1>
+<p class="suave"><strong>{{ RO.NOMBRE[ficha.rol] }}.</strong> {{ RO.QUE[ficha.rol] }}</p>
 {% if aviso %}<div class="aviso" role="status">{{ aviso }}</div>{% endif %}
 
 <h2>Passkeys</h2>
@@ -55,6 +56,22 @@
   <input id="repetida" type="password" name="repetida" autocomplete="new-password" minlength="{{ minimo }}" required>
   <button type="submit">Cambiar</button>
 </form>
+
+{% if puede("aprobar") %}
+<h2>Tu frase{{ ayuda("miembros.frase") }}</h2>
+<form method="post" action="{{ url_for('acceso.frase') }}" class="caja" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p>{% if frase_propia %}Abres la bóveda con una frase tuya.{% else %}Abres la bóveda con la frase de siempre, la que se puso al crearla. Aquí puedes
+    poner una solo tuya; la de siempre queda guardada como rescate.{% endif %}</p>
+  <label for="frase-ahora">La de ahora</label>
+  <input id="frase-ahora" type="password" name="frase" autocomplete="off" required>
+  <label for="frase-nueva">Nueva (al menos {{ minimo_frase }} caracteres)</label>
+  <input id="frase-nueva" type="password" name="nueva" autocomplete="off" minlength="{{ minimo_frase }}" required>
+  <label for="frase-repetida">Repítela</label>
+  <input id="frase-repetida" type="password" name="repetida" autocomplete="off" minlength="{{ minimo_frase }}" required>
+  <button type="submit">Cambiar mi frase</button>
+</form>
+{% endif %}
 
 <h2>Sesiones</h2>
 <form method="post" action="{{ url_for('acceso.cerrar_otras') }}" class="caja">

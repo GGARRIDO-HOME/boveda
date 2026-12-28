@@ -5,7 +5,7 @@ Es la PRIMERA puerta: decide quién ve la web. La segunda sigue siendo la frase 
 
 Todo vive en `BOVEDA_ESTADO/acceso.json` (0600), que leen la web y la consola (`boveda acceso …`):
 
-    usuarios   nombre → hash bcrypt de la contraseña y sus passkeys (clave pública COSE, contador)
+    usuarios   nombre → hash bcrypt de la contraseña, su papel (boveda/roles.py) y sus passkeys (clave pública COSE, contador)
     sesiones   sha256 del testigo de la cookie → usuario, cómo entró y cuándo la usó por última vez
     enlaces    sha256 del testigo de un enlace de un solo uso → usuario y caducidad
 
@@ -26,6 +26,8 @@ import threading
 import time
 
 import bcrypt
+
+from . import roles as RO
 
 FICHERO = "acceso.json"
 NOMBRE = re.compile(r"^[a-z0-9][a-z0-9._@-]{0,63}$")
@@ -67,6 +69,16 @@ def _preparar(contrasena: str) -> bytes:
 
 def huella(testigo: str) -> str:
     return hashlib.sha256(testigo.encode("utf-8")).hexdigest()
+
+
+def papel_de(u: dict) -> str:
+    """El papel de un usuario. Los de antes de la 0.13.0 no lo llevan: podían todo y siguen igual. Uno que no se entiende es el menor."""
+    rol = u.get("rol", RO.ADMINISTRAR)
+    return rol if rol in RO.ROLES else RO.PROPONER
+
+
+def _entra(u: dict) -> bool:
+    return bool(u.get("hash") or u.get("passkeys"))
 
 
 def _vacio() -> dict:
@@ -141,19 +153,47 @@ class Almacen:
             u = d["usuarios"].get(usuario)
             if u is None:
                 return None
-            return {"nombre": usuario, "tiene_contrasena": bool(u.get("hash")),
+            return {"nombre": usuario, "tiene_contrasena": bool(u.get("hash")), "rol": papel_de(u),
                     "passkeys": [dict(p) for p in u.get("passkeys", [])],
                     "sesiones": sum(1 for s in d["sesiones"].values() if s.get("usuario") == usuario)}
 
-    def crear_usuario(self, nombre: str, contrasena: str | None = None) -> str:
+    def _alta(self, d: dict, nombre: str, hash_: str | None, rol: str | None) -> None:
+        """El primero administra (es quien monta la bóveda). Los siguientes, si no se dice otra cosa, solo proponen."""
+        if rol is not None and rol not in RO.ROLES:
+            raise ErrorAcceso(f"El papel es {', '.join(RO.ROLES)}.")
+        rol = rol or (RO.PROPONER if d["usuarios"] else RO.ADMINISTRAR)
+        d["usuarios"][nombre] = {"hash": hash_, "creado": self._iso(), "passkeys": [], "rol": rol}
+
+    def crear_usuario(self, nombre: str, contrasena: str | None = None, rol: str | None = None) -> str:
         """Crea un usuario. Sin contraseña queda pendiente: solo entra con un enlace de un solo uso."""
         nombre = validar_usuario(nombre)
         hash_ = None if contrasena is None else self._hash(contrasena)
         with self._abierto(True) as d:
             if nombre in d["usuarios"]:
                 raise ErrorAcceso(f"El usuario «{nombre}» ya existe.")
-            d["usuarios"][nombre] = {"hash": hash_, "creado": self._iso(), "passkeys": []}
+            self._alta(d, nombre, hash_, rol)
         return nombre
+
+    @staticmethod
+    def _otro_administra(d: dict, usuario: str) -> bool:
+        return any(u != usuario and papel_de(v) == RO.ADMINISTRAR and _entra(v) for u, v in d["usuarios"].items())
+
+    def poner_papel(self, usuario: str, rol: str) -> str:
+        """Cambia el papel y cierra las sesiones de esa persona si baja. -> el papel que tenía. Siempre queda alguien que administre
+        y pueda entrar: si no, nadie podría arreglarlo desde la web."""
+        if rol not in RO.ROLES:
+            raise ErrorAcceso(f"El papel es {', '.join(RO.ROLES)}.")
+        with self._abierto(True) as d:
+            u = d["usuarios"].get(usuario)
+            if u is None:
+                raise ErrorAcceso(f"No existe el usuario «{usuario}».")
+            antes = papel_de(u)
+            if antes == RO.ADMINISTRAR != rol and not self._otro_administra(d, usuario):
+                raise ErrorAcceso("Es la única persona que administra: da antes ese papel a otra que ya pueda entrar.")
+            u["rol"] = rol
+            if RO.ROLES.index(rol) < RO.ROLES.index(antes):
+                self._cerrar(d, usuario)
+            return antes
 
     def poner_contrasena(self, usuario: str, contrasena: str, salvo_sesion: str | None = None) -> None:
         """Cambia la contraseña y cierra las demás sesiones del usuario (la actual, si se dice, se queda)."""
@@ -165,10 +205,14 @@ class Almacen:
             u["hash"] = hash_
             self._cerrar(d, usuario, salvo=salvo_sesion)
 
-    def borrar_usuario(self, usuario: str) -> None:
+    def borrar_usuario(self, usuario: str, *, aunque_sea_el_ultimo: bool = True) -> None:
         with self._abierto(True) as d:
-            if d["usuarios"].pop(usuario, None) is None:
+            u = d["usuarios"].get(usuario)
+            if u is None:
                 raise ErrorAcceso(f"No existe el usuario «{usuario}».")
+            if not aunque_sea_el_ultimo and papel_de(u) == RO.ADMINISTRAR and not self._otro_administra(d, usuario):
+                raise ErrorAcceso("Es la única persona que administra: da antes ese papel a otra que ya pueda entrar.")
+            del d["usuarios"][usuario]
             self._cerrar(d, usuario)
             d["enlaces"] = {k: v for k, v in d["enlaces"].items() if v.get("usuario") != usuario}
 
@@ -216,13 +260,14 @@ class Almacen:
             vigente = (s is not None and t - s.get("usada", 0) <= self.vida
                        and t - s.get("creada", 0) <= DIAS_MAXIMOS * 86400
                        and s.get("usuario") in d["usuarios"])
+            rol = papel_de(d["usuarios"][s["usuario"]]) if vigente else ""        # en cada petición: un cambio vale ya
         if not vigente:
             return None
         if t - s.get("usada", 0) > TOQUE_S:
             with self._abierto(True) as d:
                 if clave in d["sesiones"]:
                     d["sesiones"][clave]["usada"] = t
-        return {"usuario": s["usuario"], "via": s.get("via"), "passkey": s.get("passkey"), "id": clave[:12]}
+        return {"usuario": s["usuario"], "via": s.get("via"), "passkey": s.get("passkey"), "id": clave[:12], "rol": rol}
 
     def ids_sesiones(self, usuario: str) -> set:
         """Los ids cortos (los que lleva la sesión de la frase) de las sesiones de acceso vivas del usuario."""
@@ -257,17 +302,29 @@ class Almacen:
         d["enlaces"] = {k: e for k, e in d["enlaces"].items() if e.get("caduca", 0) > t}
 
     # ── Enlaces de un solo uso (primer acceso y recuperación) ───────────────
-    def crear_enlace(self, usuario: str, minutos: int = MIN_ENLACE) -> str:
-        """Un testigo para poner contraseña desde el navegador. Crea el usuario si no existe."""
+    def crear_enlace(self, usuario: str, minutos: int = MIN_ENLACE, rol: str | None = None, solo_frase: bool = False) -> str:
+        """Un testigo para poner contraseña desde el navegador. Crea el usuario si no existe, con ese papel (a uno que ya existe no
+        se lo cambia). `solo_frase`: la persona ya tiene contraseña y solo le falta su frase (boveda/llaves.py)."""
         usuario = validar_usuario(usuario)
         testigo = secrets.token_urlsafe(32)
         t = self.reloj()
         with self._abierto(True) as d:
             self._purgar(d, t)
-            d["usuarios"].setdefault(usuario, {"hash": None, "creado": self._iso(), "passkeys": []})
+            if usuario not in d["usuarios"]:
+                self._alta(d, usuario, None, rol)
             d["enlaces"] = {k: e for k, e in d["enlaces"].items() if e.get("usuario") != usuario}
-            d["enlaces"][huella(testigo)] = {"usuario": usuario, "caduca": t + minutos * 60}
+            d["enlaces"][huella(testigo)] = {"usuario": usuario, "caduca": t + minutos * 60,
+                                             **({"solo_frase": True} if solo_frase else {})}
         return testigo
+
+    def con_enlace(self) -> set:
+        """Las personas con un enlace que todavía vale."""
+        with self._abierto(False) as d:
+            return {e.get("usuario") for e in d["enlaces"].values() if e.get("caduca", 0) > self.reloj()}
+
+    def es_solo_frase(self, testigo: str) -> bool:
+        with self._abierto(False) as d:
+            return bool(d["enlaces"].get(huella(testigo), {}).get("solo_frase"))
 
     def ver_enlace(self, testigo: str | None) -> str | None:
         """El usuario del enlace, SIN gastarlo (para enseñar el formulario)."""
@@ -279,18 +336,22 @@ class Almacen:
                 return None
             return e["usuario"]
 
-    def usar_enlace(self, testigo: str | None, contrasena: str) -> str | None:
+    def usar_enlace(self, testigo: str | None, contrasena: str | None) -> str | None:
         """Gasta el enlace y pone la contraseña en una sola escritura. Cierra las sesiones viejas del usuario
-        (si alguien perdió el acceso, las que hubiera ya no valen). -> usuario, o None si no vale."""
+        (si alguien perdió el acceso, las que hubiera ya no valen). Uno de `solo_frase` no toca la contraseña ni las sesiones.
+        -> usuario, o None si no vale."""
         if not testigo or len(testigo) > 128:
             return None
-        hash_ = self._hash(contrasena)              # antes del cerrojo: una contraseña corta no gasta el enlace
+        hash_ = None if contrasena is None else self._hash(contrasena)       # antes del cerrojo: una corta no gasta el enlace
         with self._abierto(True) as d:
             e = d["enlaces"].pop(huella(testigo), None)
             if e is None or e.get("caduca", 0) <= self.reloj() or e.get("usuario") not in d["usuarios"]:
                 return None
-            d["usuarios"][e["usuario"]]["hash"] = hash_
-            self._cerrar(d, e["usuario"])
+            if bool(e.get("solo_frase")) != (contrasena is None):
+                return None
+            if hash_ is not None:
+                d["usuarios"][e["usuario"]]["hash"] = hash_
+                self._cerrar(d, e["usuario"])
             return e["usuario"]
 
     # ── Passkeys ─────────────────────────────────────────────────────────────

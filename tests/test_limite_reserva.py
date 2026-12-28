@@ -27,7 +27,7 @@ def test_hilos_a_la_vez_no_pasan_del_maximo(app, monkeypatch):
         barrera.wait()
         with app.test_request_context("/desbloquear", method="POST", data={"frase": f"intento-{i}"}):
             from flask import g
-            g.quien = "prueba"
+            g.quien, g.rol = "prueba", "administrar"      # lo que pone antes(): sin papel, comprobar_frase se niega
             _, resp = comprobar_frase()
             resultados.append(resp[1] if resp is not None else 200)
     hilos = [threading.Thread(target=intento, args=(i,)) for i in range(8)]
@@ -43,7 +43,7 @@ def test_una_contrasena_buena_resetea_y_un_error_del_fichero_no_cuenta(app, monk
     lim = app.extensions["boveda"]["limitador"]
     with app.test_request_context("/desbloquear", method="POST", data={"frase": "x"}):
         from flask import g
-        g.quien = "prueba"
+        g.quien, g.rol = "prueba", "administrar"      # lo que pone antes(): sin papel, comprobar_frase se niega
         monkeypatch.setattr(S, "abrir_identidad", lambda c, f: "identidad-de-prueba")
         ident, resp = comprobar_frase()
         assert ident == "identidad-de-prueba" and resp is None
@@ -51,7 +51,7 @@ def test_una_contrasena_buena_resetea_y_un_error_del_fichero_no_cuenta(app, monk
     monkeypatch.setattr(S, "abrir_identidad", lambda c, f: (_ for _ in ()).throw(OSError("disco")))
     with app.test_request_context("/desbloquear", method="POST", data={"frase": "x"}):
         from flask import g
-        g.quien = "prueba"
+        g.quien, g.rol = "prueba", "administrar"      # lo que pone antes(): sin papel, comprobar_frase se niega
         with pytest.raises(OSError):
             comprobar_frase()
     assert not any(lim._fallos.values())                 # la reserva se anula

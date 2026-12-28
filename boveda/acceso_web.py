@@ -11,7 +11,10 @@ from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect
                    url_for)
 
 from . import acceso as AC
+from . import llaves as LL
 from . import passkeys as PK
+from . import roles as RO
+from . import seguridad as S
 
 bp = Blueprint("acceso", __name__)
 COOKIE = "boveda_acceso"
@@ -43,7 +46,7 @@ def rp() -> tuple | None:
 def puerta() -> Response | None:
     """Pone g.quien, g.acceso (la sesión de acceso o None) y g.login_sesion (a qué se ata la sesión de la frase).
     Devuelve una respuesta si la petición no pasa."""
-    g.acceso = None
+    g.acceso = g.rol = None
     permitidos = _cfg().logins
     if permitidos:                                  # Tailscale opcional: si hay lista, se suma a la contraseña
         login_ts = request.headers.get("Tailscale-User-Login", "").strip()
@@ -59,7 +62,7 @@ def puerta() -> Response | None:
     s = _ext("acceso").sesion(request.cookies.get(COOKIE))
     if s is not None:
         g.acceso = s
-        g.quien = s["usuario"]
+        g.quien, g.rol = s["usuario"], s["rol"]
         g.login_sesion = f"{s['usuario']}#{s['id']}"
         return None
     g.quien = ""
@@ -190,35 +193,65 @@ def salir():
 
 
 # ── Enlace de un solo uso (primer acceso y recuperación) ─────────────────────
+def _pagina_enlace(usuario: str, t: str, fallo: str = "", codigo: int = 200):
+    return render_template("acceso_enlace.html", caducado=False, usuario=usuario, t=t, fallo=fallo, minimo=AC.MIN_CONTRASENA,
+                           solo_frase=_ext("acceso").es_solo_frase(t), pide_frase=LL.hay_traspaso(_cfg().estado, usuario),
+                           minimo_frase=LL.FRASE_MIN), codigo
+
+
+def _enlace_caducado():
+    return render_template("acceso_enlace.html", caducado=True), 404
+
+
 @bp.get("/acceso/enlace")
 def enlace():
     t = request.args.get("t", "")
     usuario = _ext("acceso").ver_enlace(t)
-    if usuario is None:
-        return render_template("acceso_enlace.html", caducado=True), 404
-    return render_template("acceso_enlace.html", caducado=False, usuario=usuario, t=t,
-                           minimo=AC.MIN_CONTRASENA)
+    return _enlace_caducado() if usuario is None else _pagina_enlace(usuario, t)
 
 
 @bp.post("/acceso/enlace")
 def enlace_post():
+    """La contraseña y, si la invitación trae la llave de la bóveda, la frase de esta persona. El enlace se gasta al final: hasta
+    entonces, un dato que no vale se corrige con el mismo."""
     t = request.form.get("t", "")
-    usuario = _ext("acceso").ver_enlace(t)
+    almacen, estado = _ext("acceso"), _cfg().estado
+    usuario = almacen.ver_enlace(t)
     if usuario is None:
-        return render_template("acceso_enlace.html", caducado=True), 404
-    c1, c2 = request.form.get("contrasena", ""), request.form.get("repetida", "")
-    fallo = "Las dos contraseñas no coinciden." if c1 != c2 else ""
-    if not fallo:
+        return _enlace_caducado()
+    solo_frase = almacen.es_solo_frase(t)
+    c1 = None if solo_frase else request.form.get("contrasena", "")
+    fallo = ""
+    if not solo_frase:
         try:
             AC.validar_contrasena(c1)
         except AC.ErrorAcceso as e:
             fallo = str(e)
+        if c1 != request.form.get("repetida", ""):
+            fallo = "Las dos contraseñas no coinciden."
+    cifrado = None
+    if not fallo and LL.hay_traspaso(estado, usuario):
+        frase = request.form.get("frase", "")
+        fallo = LL.validar_frase(frase, request.form.get("frase2", ""), c1 or "")
+        if not fallo:
+            claves = LL.abrir_traspaso(estado, usuario, t)
+            if claves is None:
+                return _enlace_caducado()
+            try:
+                cifrado = LL.cerrar_sobre(claves, frase)
+            finally:
+                S.borrar(claves)
     if fallo:
-        return render_template("acceso_enlace.html", caducado=False, usuario=usuario, t=t, fallo=fallo,
-                               minimo=AC.MIN_CONTRASENA), 400
-    usuario = _ext("acceso").usar_enlace(t, c1)
+        return _pagina_enlace(usuario, t, fallo, 400)
+    usuario = almacen.usar_enlace(t, c1)
     if usuario is None:
-        return render_template("acceso_enlace.html", caducado=True), 404
+        return _enlace_caducado()
+    if cifrado is not None:
+        LL.guardar_sobre(estado, usuario, cifrado)
+        g.quien = usuario
+        _auditar("frase-propia")
+    if solo_frase:
+        return redirect(url_for("acceso.cuenta" if g.get("acceso") and g.acceso["usuario"] == usuario else "acceso.entrar"))
     testigo = _entrar_como(usuario, "enlace")
     # Instalando (producción sin la marca), lo siguiente es el asistente: se va directo (0.4.3, primera instalación
     # real: el usuario no sabía a dónde ir después de poner la contraseña).
@@ -277,7 +310,8 @@ def cuenta():
     usuario = _usuario()
     return render_template("acceso_cuenta.html", ficha=_ext("acceso").ficha(usuario), passkeys_ok=rp() is not None,
                            url_configurada=bool(_cfg().url), aviso=AVISOS.get(request.args.get("aviso", ""), ""),
-                           minimo=AC.MIN_CONTRASENA, sesion_actual=g.acceso)
+                           minimo=AC.MIN_CONTRASENA, sesion_actual=g.acceso, RO=RO, minimo_frase=LL.FRASE_MIN,
+                           frase_propia=LL.sobre(_cfg().estado, usuario) is not None)
 
 
 AVISOS = {
@@ -287,6 +321,9 @@ AVISOS = {
     "no-vale": f"La contraseña nueva no vale: al menos {AC.MIN_CONTRASENA} caracteres y como mucho {AC.MAX_CONTRASENA}.",
     "cambiada": "Contraseña cambiada. Las demás sesiones se han cerrado.",
     "cerradas": "Las demás sesiones se han cerrado.",
+    "frase-mal": "Esa no es tu frase actual.",
+    "frase-no-vale": f"La frase nueva no vale: al menos {LL.FRASE_MIN} caracteres, las dos iguales.",
+    "frase-cambiada": "Ya tienes frase nueva. La anterior no abre la bóveda con tu usuario.",
     "passkey-alta": "Passkey añadida.",
     "passkey-baja": "Passkey borrada; las sesiones que abrió se han cerrado.",
     "passkey-no-existe": "Esa passkey no existe.",
@@ -379,3 +416,27 @@ def passkey_borrar():
     soltar_frases_huerfanas(usuario)
     _auditar("acceso-passkey-baja")
     return _volver("passkey-baja")
+
+
+# ── La frase propia (0.13.0) ─────────────────────────────────────────────────
+@bp.post("/acceso/frase")
+def frase():
+    """Cambia la frase con la que ESTA persona abre la bóveda. Pide la de ahora: con ella se abre la identidad y se cierra con la nueva."""
+    from .app import comprobar_frase
+    usuario = _usuario()
+    nueva = request.form.get("nueva", "")
+    if LL.validar_frase(nueva, request.form.get("repetida", "")):
+        return _volver("frase-no-vale")
+    claves, resp = comprobar_frase()
+    if resp:
+        return resp
+    if claves is None:
+        _auditar("frase-propia-fallo")
+        return _volver("frase-mal")
+    try:
+        cifrado = LL.cerrar_sobre(claves, nueva)
+    finally:
+        S.borrar(claves)
+    LL.guardar_sobre(_cfg().estado, usuario, cifrado)
+    _auditar("frase-propia")
+    return _volver("frase-cambiada")

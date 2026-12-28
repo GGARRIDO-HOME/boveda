@@ -12,10 +12,12 @@
    cada máquina; los ficheros enteros, en la máquina de la que salieron; tokens y propuestas, en Miembros y el Resumen;
    el diagnóstico se repartió (el informe técnico, en Ayuda). #}
 <section class="caja"><ul class="filas">
+  {% if puede("administrar") %}
   {{ fila("repositorio_web.pagina", "Repositorio", "Dónde se sube la copia cifrada y qué datos están aceptados", "nube", true) }}
   {{ fila("versiones_web.pagina", "Versiones", "Actualizar la bóveda o volver a una anterior, con su firma", "capas", true) }}
   {{ fila("avisos_web.pagina", "Avisos", "Correo, Telegram o webhook cuando algo se mueve, y la comprobación nocturna", "campana", true) }}
   {{ fila("firma_web.pagina", "Firma", "Las passkeys que firman lo que cada máquina reserva a tu firma", "llave", true) }}
+  {% else %}<li><span class="fila apagada">{{ icono("candado") }}<span class="crece"><strong>El repositorio, las versiones, los avisos y la firma</strong><small>Los lleva quien administra la bóveda</small></span></span></li>{% endif %}
   {{ fila("ayuda", "Ayuda", "Qué es cada cosa, en palabras normales, y el informe técnico para pedir ayuda", "alerta") }}
 </ul></section>
 {% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titulo %}Enlace para {{ usuario }}{% endblock %}
+{% block contenido %}
+<h1>Enlace para «{{ usuario }}»</h1>
+<p>Dáselo por un sitio en el que confíes. Vale <strong>una vez</strong> y caduca en {{ horas }} horas.</p>
+<div class="revelado" id="valor-revelado" data-quitar="{{ 900 }}" tabindex="0" aria-label="Enlace de un solo uso">{{ direccion }}</div>
+<div class="copiar-caja" id="copiar-caja" hidden><button type="button" id="copiar-valor" class="secundario">Copiar</button></div>
+<p id="copiar-estado" role="status"></p>
+<p id="ya-no" tabindex="-1" hidden>Ya no se enseña aquí. Si no lo copiaste, dale otro desde <a href="{{ url_for('vistas_web.miembros') }}">Miembros</a>.</p>
+<p id="portapapeles" role="status"></p>
+<p>Al abrirlo {{ "pondrá su frase" if solo_frase else "pondrá su contraseña" }}{% if rol != "proponer" and not solo_frase %} y su frase{% endif %}. <strong>{{ RO.NOMBRE[rol] }}:</strong> {{ RO.QUE[rol] }}</p>
+{% if rol != "proponer" %}<div class="aviso ojo">Este enlace lleva dentro la llave de la bóveda: quien lo abra antes que «{{ usuario }}» se queda con ella. Si no estás
+  seguro de quién lo ha usado, quita a «{{ usuario }}» en Miembros.</div>{% endif %}
+<p><a class="boton secundario" href="{{ url_for('vistas_web.miembros') }}">Volver a Miembros</a></p>
+{% endblock %}

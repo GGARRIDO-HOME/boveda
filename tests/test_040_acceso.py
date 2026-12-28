@@ -441,7 +441,7 @@ def test_cli_enlace_y_lista(tmp_path, monkeypatch, capsys):
     t = re.search(rf"{re.escape(URL)}/acceso/enlace\?t=(\S+)", salida).group(1)
     assert AC.Almacen(tmp_path).ver_enlace(t) == "ana"
     assert cli_acceso(["lista"]) == 0
-    assert "ana: PENDIENTE" in capsys.readouterr().out
+    assert "ana: administrar; PENDIENTE" in capsys.readouterr().out
 
 
 def test_cli_usuario_pide_la_contrasena_dos_veces(tmp_path, monkeypatch, capsys):

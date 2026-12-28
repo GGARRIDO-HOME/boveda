@@ -306,7 +306,7 @@ def test_sin_desbloquear_el_resumen_no_mira_propuestas_ni_ofrece_botones(nav, ap
 # ── Miembros y Configuración ──────────────────────────────────────────────────
 def test_miembros_con_tailscale(abierto):
     html = abierto.get("/miembros").get_data(as_text=True)
-    assert "La bóveda no tiene roles" in html and "Tailscale" in html and "0 token(s) de agente" in html
+    assert "Entra quien Tailscale deja pasar" in html and "Invitar a una persona" not in html and "0 token(s) de agente" in html
 
 
 def test_miembros_con_usuario_y_contrasena(estado, doble, reloj, desbloqueo_simulado):
@@ -318,7 +318,7 @@ def test_miembros_con_usuario_y_contrasena(estado, doble, reloj, desbloqueo_simu
     assert c.entrar().status_code == 302
     html = c.get("/miembros").get_data(as_text=True)
     assert "<strong>ana</strong> <span class=\"suave\">(tú)</span>" in html and "<strong>bea</strong>" in html
-    assert "sin contraseña (pendiente del enlace)" in html and "1 sesión abierta" in html
+    assert "sin contraseña (dale un enlace)" in html and "1 sesión abierta" in html
     lateral = html.split('class="lateral"', 1)[1].split("</aside>", 1)[0]
     assert 'href="/acceso"' in lateral and 'action="/salir"' in lateral
 

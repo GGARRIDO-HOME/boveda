@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block titulo %}Qué hay en la bóveda{% endblock %}
+{% block contenido %}
+<h1>Qué hay en la bóveda</h1>
+<p class="suave">Solo nombres. Los valores los ve quien tiene permiso para abrirla.</p>
+<h2>Servicios</h2>
+<div class="tabla"><table><caption class="solo-lector">Servicios</caption><thead><tr><th scope="col">Servicio</th><th scope="col">Máquina</th></tr></thead>
+<tbody>{% for s in servicios %}<tr><td>{{ s.nombre }}</td><td>{{ s.ct }}</td></tr>{% else %}<tr><td colspan="2" class="suave">Ninguno todavía.</td></tr>{% endfor %}</tbody></table></div>
+<h2>Secretos</h2>
+<div class="tabla"><table><caption class="solo-lector">Secretos</caption><thead><tr><th scope="col">Nombre</th><th scope="col">Lo usan</th><th scope="col">Último cambio</th></tr></thead>
+<tbody>{% for s in secretos %}<tr><td><code>{{ s.nombre }}</code></td><td>{{ s.servicios|join(", ") or "—" }}</td><td>{{ s.rotado or "—" }}</td></tr>{% else %}<tr><td colspan="3" class="suave">Ninguno todavía.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

@@ -12,6 +12,43 @@ la bóveda. Desde la 0.4 hay dos modos:
 es la única que **descifra**. Con una sesión de acceso robada se leen nombres y destinos, pero ningún valor. La sesión
 de la frase se ata a la de acceso: cuando sales, nadie la hereda.
 
+## Qué puede hacer cada persona (0.13.0)
+
+| Papel | Qué puede |
+|---|---|
+| **Proponer** | Ver los nombres de los secretos y los servicios y mandar propuestas. No puede desbloquear: la identidad nunca llega a su sesión |
+| **Aprobar** | Abrir la bóveda con **su propia frase**: guardar, ver, cambiar y entregar secretos, y revisar las propuestas |
+| **Administrar** | Lo anterior y las personas, los agentes, las máquinas, el repositorio, las versiones, los avisos y la firma |
+
+- El papel se mira en cada petición, antes de llegar a la página ([`boveda/roles.py`](../boveda/roles.py)). Un cambio vale en el acto. Una página que no
+  esté en la lista es de quien administra.
+- **Los usuarios de antes de la 0.13.0 administran**, que es lo que ya podían hacer. El primero que se crea, también; los siguientes solo proponen si no
+  se dice otra cosa.
+- Siempre queda alguien que administra y puede entrar, y nadie se cambia ni se quita a sí mismo.
+- Solo con `BOVEDA_ACCESO=clave`. Con `tailscale` no hay usuarios propios: quien está en la lista, administra.
+
+### Invitar
+
+En **Miembros**, con la bóveda abierta y poniendo otra vez tu frase. Sale un enlace de un solo uso (24 horas para quien propone; 4 para los demás). Al
+abrirlo, la persona pone su contraseña y, si puede abrir la bóveda, su frase.
+
+### Una frase para cada persona
+
+La bóveda tiene una sola identidad age, y cada persona la tiene cifrada con su frase (`BOVEDA_ESTADO/llaves/<persona>.age`). Nadie tiene que decir la suya
+a nadie. Cuando invitas, la identidad viaja cifrada con una clave que solo está en el enlace; en la bóveda queda el sha256 del enlace, que no la da.
+
+- **Quien se lleve el enlace antes que la persona invitada se lleva la llave.** Dalo por un sitio de confianza. Si dudas de quién lo ha usado, quita a esa
+  persona.
+- **Quitar a alguien** borra su contraseña, sus passkeys, sus sesiones y su frase. No hay que cambiar la de los demás, porque la identidad no salió del
+  servidor. Lo que sí pudo apuntar son los valores que miró: la página de quitar los enseña, según la actividad, para que los rotes.
+- **La frase de siempre**, la que se puso al crear la bóveda, sigue abriéndola para quien administra y no tiene otra, y es la de rescate. En «Mi acceso»
+  puedes poner una solo tuya.
+- **Si alguien olvida su frase**, quien administra le da otro enlace. Si la olvida la única persona que administra: `boveda acceso olvidar-frase NOMBRE` en
+  la consola, y vuelve a valer la de siempre.
+
+**Lo que los papeles no protegen:** quien tiene root en la máquina de la bóveda no pasa por la web. Y quien aprueba puede ver los valores: no des ese papel
+a quien solo tiene que pedir cosas.
+
 ## Primer acceso
 
 En la máquina de la bóveda, como el usuario que la ejecuta (el dueño de `BOVEDA_ESTADO`):
@@ -41,7 +78,9 @@ Lo que recupera el acceso es la consola. Si olvidas la contraseña o pierdes tod
 
 | Orden | Qué hace |
 |---|---|
-| `boveda acceso lista` | Usuarios, passkeys y sesiones abiertas |
+| `boveda acceso lista` | Usuarios, su papel, passkeys y sesiones abiertas |
+| `boveda acceso papel ana aprobar` | Cambia su papel: `proponer`, `aprobar` o `administrar` |
+| `boveda acceso olvidar-frase ana` | Quita su frase propia; quien administra vuelve a la de siempre |
 | `boveda acceso cerrar-sesiones [ana]` | Cierra las sesiones de todos o de un usuario |
 | `boveda acceso borrar ana` | Borra el usuario, sus passkeys y sus sesiones |
 
@@ -50,6 +89,7 @@ Lo que recupera el acceso es la consola. Si olvidas la contraseña o pierdes tod
 En `BOVEDA_ESTADO/acceso.json` (0600, escrito de forma atómica y con un cerrojo `fcntl` compartido entre la web y la
 consola) se guardan:
 
+- el papel de cada usuario;
 - el hash bcrypt de cada contraseña. Antes se pasa por sha256, porque bcrypt ignora lo que va después de 72 bytes;
 - de cada passkey, la clave pública COSE, el contador, el nombre y las fechas;
 - de cada sesión y de cada enlace, solo el **sha256** de su testigo. Nunca el testigo en claro.

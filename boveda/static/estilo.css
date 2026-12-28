@@ -460,6 +460,7 @@ ul.filas { list-style: none; margin: 0 -1.3rem; padding: 0; }
 ul.filas > li > a, ul.filas > li > .fila { display: flex; align-items: center; gap: .9rem; padding: .85rem 1.3rem;
                                           color: var(--texto); text-decoration: none; min-height: 44px; flex-wrap: wrap; }
 ul.filas > li + li { border-top: 1px solid var(--linea); }
+ul.filas > li > details { padding: 0 1.3rem 1rem; }
 ul.filas > li > a:hover { background: var(--claro); }
 ul.filas > li > a > svg:first-child, ul.filas > li > .fila > svg:first-child { color: var(--suave); }
 .fila.apagada { color: var(--suave); }

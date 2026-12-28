@@ -393,19 +393,23 @@ def operaciones():
 
 @bp.get("/miembros")
 def miembros():
-    """Quién puede entrar. La bóveda no tiene roles: quien entra y desbloquea con la frase puede todo."""
+    """Quién puede entrar y qué puede hacer (boveda/roles.py). Lo que cambia algo está en miembros_web.py."""
+    from . import llaves as LL
+    from . import roles as RO
     cfg = A.cfg()
     usuarios = []
     if cfg.acceso == "clave":
         alm = A.ext("acceso")
+        pendientes = alm.con_enlace()
         for u in alm.usuarios():
             f = alm.ficha(u) or {}
             usuarios.append({"nombre": u, "passkeys": len(f.get("passkeys") or []),
                              "contrasena": bool(f.get("tiene_contrasena")), "sesiones": f.get("sesiones", 0),
-                             "yo": u == g.get("quien")})
+                             "yo": u == g.get("quien"), "rol": f.get("rol", RO.PROPONER), "enlace": u in pendientes,
+                             "frase": LL.sobre(cfg.estado, u) is not None})
     testigos = [t for t in A.ext("agentes").testigos() if not t.get("revocado")]
     return render_template("miembros.html", usuarios=usuarios, logins=list(cfg.logins), modo=cfg.acceso,
-                           tokens=len(testigos))
+                           tokens=len(testigos), RO=RO, gestiona=cfg.acceso == "clave" and A.puede(RO.ADMINISTRAR))
 
 
 @bp.get("/configuracion")

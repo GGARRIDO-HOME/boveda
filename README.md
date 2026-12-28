@@ -12,7 +12,7 @@ VM o máquina) con un ayudante de root. Para instalarla, en cualquiera de los do
 | Documento | Qué cuenta |
 |---|---|
 | [`docs/INSTALAR.md`](docs/INSTALAR.md) | **Instalarla, paso a paso**: en tu ordenador, en un servidor Linux o en Proxmox |
-| [`docs/ACCESO.md`](docs/ACCESO.md) | Acceso a la web: usuario, contraseña y passkeys |
+| [`docs/ACCESO.md`](docs/ACCESO.md) | Acceso a la web: usuario, contraseña, passkeys y qué puede hacer cada persona (proponer, aprobar o administrar) |
 | [`docs/PERSONAL.md`](docs/PERSONAL.md) | Modo personal: la bóveda en tu máquina, sin root |
 | [`docs/MAQUINAS.md`](docs/MAQUINAS.md) | Secretos en cualquier máquina, por ssh o en local |
 | [`docs/ESQUEMA.md`](docs/ESQUEMA.md) | Formato del registro (esquema 1): qué secretos hay y dónde se escriben |
