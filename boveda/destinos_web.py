@@ -84,10 +84,16 @@ def _campos() -> dict:
     host = DS.validar_host(request.form.get("host", ""))
     puerto = DS.validar_puerto(request.form.get("puerto", "22"))
     usuario = DS.validar_usuario(request.form.get("usuario", "root"), modo)
-    raices = DS.validar_raices(request.form.get("raices", "")) if modo == "restringido" else []
+    espacios = DS.validar_espacios(request.form.get("espacios", "")) if modo == "restringido" else []
+    kubeconfig = DS.validar_kubeconfig(request.form.get("kubeconfig", "")) if espacios else ""
+    raices = DS.validar_raices(request.form.get("raices", ""), opcional=bool(espacios)) if modo == "restringido" else []
     ssh_usuarios = DS.validar_ssh_usuarios(request.form.get("ssh_usuarios", "")) if modo == "restringido" else []
     return {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario, "modo": modo, "raices": raices,
-            "ssh_usuarios": ssh_usuarios}
+            "ssh_usuarios": ssh_usuarios, "espacios": espacios, "kubeconfig": kubeconfig}
+
+
+def _espacios(c: dict) -> str:
+    return c["espacios"] if c["espacios"] == "todos" else ",".join(c["espacios"])
 
 
 def _claves(modo: str = "restringido") -> tuple:
@@ -113,7 +119,8 @@ def _programa(c: dict, ip: str) -> bytes:
     pub, firma = _claves(c["modo"])
     try:
         return DA.programa(nombre=c["nombre"], modo=c["modo"], ip=ip, raices=c["raices"], clave_pub=pub,
-                           firmante_pub=firma, ssh_usuarios=c.get("ssh_usuarios") or [])
+                           firmante_pub=firma, ssh_usuarios=c.get("ssh_usuarios") or [],
+                           kubernetes=c.get("espacios") or [], kubeconfig=c.get("kubeconfig") or "")
     except DA.ErrorAlta as e:
         raise DS.ErrorDestinos(str(e)) from None
 
@@ -179,7 +186,7 @@ def preparar():
     A.auditar("destino-alta-preparada", destino=c["nombre"], host=c["host"], modo=c["modo"], huella=sha[:16])
     return render_template("destino_alta.html", c=c, ip=ip, linea=linea, sha=sha, anterior=anterior,
                            linea_descargado=DA.linea_descargado(sha), raices=",".join(c["raices"]),
-                           ssh_usuarios=",".join(c["ssh_usuarios"]))
+                           ssh_usuarios=",".join(c["ssh_usuarios"]), espacios=_espacios(c))
 
 
 @bp.post("/destinos/descargar")
@@ -205,7 +212,8 @@ def alta_programa(codigo):
                         status=404, mimetype="text/plain")
     try:
         contenido = _programa({**{k: a[k] for k in ("nombre", "modo", "raices")},
-                               "ssh_usuarios": a.get("ssh_usuarios") or []}, a["ip"])
+                               "ssh_usuarios": a.get("ssh_usuarios") or [], "espacios": a.get("espacios") or [],
+                               "kubeconfig": a.get("kubeconfig") or ""}, a["ip"])
     except (DS.ErrorDestinos, KeyError):
         contenido = b""
     if not contenido or DA.huella(contenido) != a.get("sha"):
@@ -232,7 +240,7 @@ def escanear():
     except DS.ErrorDestinos:
         anterior = None
     return render_template("destino_confirmar.html", c=c, clave=claves[0], anterior=anterior,
-                           raices=",".join(c["raices"]), ssh_usuarios=",".join(c["ssh_usuarios"]))
+                           raices=",".join(c["raices"]), ssh_usuarios=",".join(c["ssh_usuarios"]), espacios=_espacios(c))
 
 
 def _comprobar_y_configurar(nombre: str, modo: str):

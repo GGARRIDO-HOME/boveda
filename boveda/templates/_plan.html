@@ -22,6 +22,7 @@
 {% for b in bloques %}<div class="caja veredicto v-{{ (b.veredicto or '')|lower }}">{{ etiqueta }} {{ ("CT " ~ b.ct) if (b.ct|string).isdigit() else b.ct }} · {{ b.servicio }}: <strong>{{ b.veredicto }}</strong>
   <span class="suave">· {{ QUE_VEREDICTO.get(b.veredicto, "") }}</span>
   {% if b.solo_ct %}<span class="ojo"> · solo en el destino: {{ b.solo_ct|join(", ") }}</span>{% endif %}
+  {% for n in b.notas or [] %}<br><span class="suave">{{ n }}</span>{% endfor %}
   {% if b.error %}<span class="mal"> · {{ b.error }}</span>{% endif %}</div>{% endfor %}
 {% endmacro %}
 

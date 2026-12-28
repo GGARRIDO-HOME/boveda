@@ -92,9 +92,28 @@ def validar_ssh_usuarios(texto: str) -> list:
     return usuarios
 
 
-def validar_raices(texto: str) -> list:
+def validar_espacios(texto: str):
+    """0.15.0: los espacios de nombres de Kubernetes cuyos Secret podrá tocar la bóveda: «todos», una lista o ninguno."""
+    espacios = sorted({e.strip() for e in re.split(r"[,\s]+", texto or "") if e.strip()})
+    if espacios == ["todos"]:
+        return "todos"
+    malos = [e for e in espacios if not of.ESPACIO_KUBERNETES.fullmatch(e) or of.espacio_vetado(e) or e == "todos"]
+    if malos:
+        raise ErrorDestinos(f"esos espacios de nombres no valen ({', '.join(malos)}): nombres separados por comas, o «todos» "
+                            "solo. Los del sistema (kube-…) no se pueden dar")
+    return espacios
+
+
+def validar_kubeconfig(texto: str) -> str:
+    ruta = (texto or "").strip()
+    if ruta and not of.ruta_ok(ruta):
+        raise ErrorDestinos("el kubeconfig: una ruta absoluta de esa máquina (vacío: el de k3s)")
+    return ruta
+
+
+def validar_raices(texto: str, opcional: bool = False) -> list:
     raices = sorted({r.strip().rstrip("/") for r in re.split(r"[,\s]+", texto or "") if r.strip()})
-    if not raices:
+    if not raices and not opcional:
         raise ErrorDestinos("hace falta al menos una carpeta donde estén los ficheros de los servicios (p. ej. /srv)")
     malas = [r for r in raices if not of.raiz_valida_maquina(r)]
     if malas:
@@ -236,7 +255,7 @@ def _guardar_altas(estado: pathlib.Path, altas: dict) -> None:
 
 
 def preparar_alta(estado: pathlib.Path, ahora: float, *, nombre: str, host: str, puerto: int, usuario: str, modo: str,
-                  raices: list, ip: str, sha: str, ssh_usuarios: list = ()) -> str:
+                  raices: list, ip: str, sha: str, ssh_usuarios: list = (), espacios=(), kubeconfig: str = "") -> str:
     """Apunta un alta y devuelve su código (de un solo uso, caduca en VIDA_ALTA). Se guarda la huella del código, no el
     código. Una nueva para el mismo destino sustituye a la anterior."""
     if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
@@ -247,7 +266,8 @@ def preparar_alta(estado: pathlib.Path, ahora: float, *, nombre: str, host: str,
     codigo = secrets.token_urlsafe(24)
     altas[_huella_codigo(codigo)] = {"nombre": nombre, "host": host, "puerto": puerto, "usuario": usuario,
                                      "modo": modo, "raices": list(raices), "ip": ip, "sha": sha,
-                                     "ssh_usuarios": list(ssh_usuarios),
+                                     "ssh_usuarios": list(ssh_usuarios), "kubeconfig": kubeconfig,
+                                     "espacios": espacios if espacios == "todos" else list(espacios),
                                      "caduca": ahora + VIDA_ALTA}
     _guardar_altas(estado, altas)
     return codigo

@@ -10,6 +10,8 @@
   <h2>1. El servicio</h2>
   <label for="servicio">Nombre del servicio{{ ayuda("importar.servicio") }}</label>
   <input id="servicio" type="text" name="servicio" value="{{ svc }}" required pattern="[a-z0-9][a-z0-9\-]*" maxlength="64">
+  {% if en_kubernetes %}<input type="hidden" name="reinicio" value="kubernetes">
+  <p class="suave">Al cambiar un valor, la bóveda reinicia los servicios de Kubernetes que usan este Secret.</p>{% else %}
   <label for="reinicio">Qué reiniciar después de escribir el .env{{ ayuda("nuevo_programa.reinicio") }}</label>
   <select id="reinicio" name="reinicio" required>
     <option value="" selected disabled>— elige una opción —</option>
@@ -18,11 +20,11 @@
     <option value="ninguno">Nada (lo reinicio yo)</option>
   </select>
   <label for="unidad">Nombre del servicio de systemd o de compose (vacío: el del programa){{ ayuda("nuevo_programa.unidad") }}</label>
-  <input id="unidad" type="text" name="unidad">
+  <input id="unidad" type="text" name="unidad">{% endif %}
 
   <h2>2. Sus variables</h2>
   {% if not variables %}<p class="suave">El fichero no tiene ninguna variable <code>NOMBRE=valor</code>.</p>{% else %}
-  <p class="suave">Las que parecen secretos vienen marcadas: revísalo. Una contraseña marcada como configuración quedaría
+  <p class="suave">{% if en_kubernetes %}Todas vienen marcadas como secreto.{% else %}Las que parecen secretos vienen marcadas: revísalo.{% endif %} Una contraseña marcada como configuración quedaría
     en claro en la plantilla.</p>
   <div class="tabla"><table><caption class="solo-lector">Variables de {{ ruta }}</caption>
   <thead><tr><th scope="col">Variable</th><th scope="col">Qué es</th><th scope="col">Nombre del secreto</th><th scope="col">Rotación{{ ayuda("importar.rotacion") }}</th></tr></thead>

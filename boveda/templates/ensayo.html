@@ -19,6 +19,7 @@
   {% if b.solo_tpl %}<p>Nuevas (solo en la plantilla): {{ b.solo_tpl|join(", ") }}</p>{% endif %}
   {% if b.solo_ct %}<p class="ojo">Solo en la máquina (se perderán al aplicar): {{ b.solo_ct|join(", ") }} ·
     <a href="{{ url_for('adoptar', ct=ct) }}">importarlas</a></p>{% endif %}
+  {% for n in b.notas or [] %}<p class="suave">{{ n }}</p>{% endfor %}
 </div>
 {% endfor %}
 {% for f in formateados or [] %}

@@ -296,6 +296,22 @@ class Operaciones:
             raise ComprobacionFallida("falta la sección de reinicios")
         return Contenedores(True, tuple(estados), reinicios)
 
+    def kubernetes_estado(self, lugar: Lugar, ruta: str) -> dict:
+        """0.15.0: qué hay en un Secret (nombres), quién lo usa y si ya corre con lo último. Nunca un valor."""
+        return kubernetes_valido(self._correr(lugar, "kubernetes_estado", [_validar("ruta_kubernetes", ruta)], None,
+                                              of.TOPE_SALIDA))
+
+    def kubernetes_reiniciar(self, lugar: Lugar, ruta: str) -> list:
+        """0.15.0: reinicia lo que usa ese Secret. -> ["deployment/api", …]"""
+        salida = self._correr(lugar, "kubernetes_reiniciar", [_validar("ruta_kubernetes", ruta)], None, of.TOPE_SALIDA_TEXTO)
+        try:
+            cargas = json.loads(salida.decode("utf-8"))["reiniciadas"]
+        except (ValueError, KeyError, TypeError):
+            cargas = None
+        if not isinstance(cargas, list) or not all(isinstance(c, str) and CARGA.fullmatch(c) for c in cargas):
+            raise ComprobacionFallida("la respuesta de Kubernetes no tiene la forma esperada")
+        return cargas
+
     def prueba_http(self, lugar: Lugar, url: str, segundos: int) -> str:
         """El código HTTP que devuelve la prueba funcional, desde dentro del CT. «» si no respondió."""
         _validar("url", url)
@@ -511,6 +527,12 @@ def _traducir(op: str, rc: int, salida: bytes, entrada) -> bytes:
         raise clase(f"{op}: {e}") from None
 
 
+def _exigir_receptor(op: str, args: list) -> None:
+    """0.15.0: lo de Kubernetes lo hace el receptor, no un guion. Sin esto, un Secret acabaría siendo un fichero en el disco."""
+    if op.startswith("kubernetes_") or any(of.de_kubernetes(a) for a in args):
+        raise NoCubierto("Kubernetes necesita la máquina en «Destinos», en modo restringido y con sus espacios de nombres")
+
+
 class Guiones(Operaciones):
     """Transporte que ejecuta el MISMO guion de la orden forzada con `sh -c`, en el guest o en el nodo.
 
@@ -531,6 +553,7 @@ class Guiones(Operaciones):
         return bool(self.ssh)
 
     def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        _exigir_receptor(op, args)
         guion, gargs, _tope, contenedor = of.ejecucion(op, [lugar.objetivo, *args])
         rc, salida, _error, excedida = of.correr_con_tope(self._argv(lugar, guion, gargs, contenedor),
                                                           entrada, tope, env=self._entorno(lugar))
@@ -767,6 +790,30 @@ class Orden(Operaciones):
         return texto
 
 
+CARGA = re.compile(r"[a-z]{1,63}/[a-z0-9][a-z0-9.-]{0,252}")
+TEXTO_KUBERNETES = re.compile(r"[^\x00-\x1f\x7f<>]{0,300}")
+
+
+def kubernetes_valido(salida: bytes) -> dict:
+    """La respuesta de `kubernetes_estado`, campo a campo: viene de otra máquina y acaba en la web."""
+    mal = ComprobacionFallida("la respuesta de Kubernetes no tiene la forma esperada")
+    try:
+        d = json.loads(salida.decode("utf-8"))
+        numero = lambda x: x is None or (isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 10 ** 12)  # noqa: E731
+        texto = lambda x: isinstance(x, str) and TEXTO_KUBERNETES.fullmatch(x) is not None                       # noqa: E731
+        claves = lambda xs: isinstance(xs, list) and all(isinstance(x, str) and of.CLAVE_DE_SECRET.fullmatch(x) for x in xs)  # noqa: E731
+        if not (isinstance(d["existe"], bool) and texto(d["impide"]) and texto(d["repone"]) and numero(d["cambiado"])
+                and claves(d["claves"]) and claves(d["fuera"]) and isinstance(d["usan"], list) and len(d["usan"]) <= 1000):
+            raise mal
+        usan = [{k: c[k] for k in ("carga", "reinicia", "listos", "quiere", "lista", "motivo", "desde", "exige")} for c in d["usan"]]
+        if not all(CARGA.fullmatch(c["carga"]) and isinstance(c["reinicia"], bool) and isinstance(c["lista"], bool)
+                   and numero(c["listos"]) and numero(c["quiere"]) and texto(c["motivo"]) and numero(c["desde"]) and claves(c["exige"]) for c in usan):
+            raise mal
+    except (ValueError, KeyError, TypeError):
+        raise mal from None
+    return {**{k: d[k] for k in ("existe", "impide", "repone", "cambiado", "claves", "fuera")}, "usan": usan}
+
+
 def servicios_validos(salida: bytes) -> dict:
     try:
         d = json.loads(salida.decode("utf-8"))
@@ -918,6 +965,7 @@ class SshLibre(Guiones):
         return [c.ssh, *_opciones_ssh(c), shlex.join([*prefijo, "sh", "-c", guion, "_", *gargs])]
 
     def _correr(self, lugar: Lugar, op: str, args: list, entrada, tope: int) -> bytes:
+        _exigir_receptor(op, args)
         if op in ("buscar", "servicios", "leer_adoptar", "huellas_copias"):
             return self._explorar(lugar, op, args, tope, entrada)
         if op == "claves_listar":
@@ -1141,6 +1189,15 @@ def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
             continue        # 0.4.15: una máquina con nombre (`ct: web1`) no es un guest de ningún nodo
         elif ctx.topo.nodo_de(ct) != nodo:
             continue
+        if of.de_kubernetes(e["env"]):
+            # 0.15.0: un Secret. No tiene carpeta ni unidad: la receptora reinicia lo que lo usa.
+            if not maquina:
+                ctx.falta(nombre, "un Secret de Kubernetes va en una máquina de «Destinos», no en un CT")
+                continue
+            entrada = ctx.ct(ct)
+            _fijar(entrada["ficheros"], e["env"], "0600", ctx, nombre)
+            entrada.setdefault("kubernetes", {})[e["env"]] = nombre
+            continue
         unidad = e["unidad"] or nombre
         if not of.ruta_ok(e["env"]):
             ctx.falta(nombre, f"ruta del .env no permitida por la orden: {e['env']!r}")
@@ -1173,6 +1230,8 @@ def construir(datos, nodo: str, *, maquina: bool = False) -> Construccion:
                              for r, t in sorted(rels.items())}
                          for b, rels in sorted(e["postgres"].items())},
         }
+        if e.get("kubernetes"):
+            donde[clave]["kubernetes"] = dict(sorted(e["kubernetes"].items()))
         if e.get("roles"):
             # 0.7.2: solo si hay alguno; así la configuración de quien no rota bases no cambia.
             donde[clave]["roles"] = {k: dict(sorted(v.items())) for k, v in sorted(e["roles"].items()) if v}

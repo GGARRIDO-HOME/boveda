@@ -60,8 +60,12 @@ dalas de alta aquí con el <strong>mismo nombre</strong>: el mapa no cambia.</di
     <label><input type="radio" name="modo" value="libre"> <strong class="peligro-texto">Libre</strong>: solo la clave,
       sin receptor. Quien la tenga tiene una shell de ese usuario. Para máquinas sin <code>python3</code>.</label>
   </fieldset>
-  <label for="raices">Carpetas donde están los ficheros de los servicios (modo restringido; separadas por comas)</label>
+  <label for="raices">Carpetas donde están los ficheros de los servicios (modo restringido; separadas por comas; vacío si solo hay Kubernetes)</label>
   <input id="raices" type="text" name="raices" placeholder="/srv, /opt/app">
+  <label for="espacios">Kubernetes: espacios de nombres cuyos Secret gestiona la bóveda (opcional; modo restringido){{ ayuda("destinos.kubernetes") }}</label>
+  <input id="espacios" type="text" name="espacios" placeholder="tienda, web — o «todos»" spellcheck="false">
+  <label for="kubeconfig">Kubeconfig en esa máquina (vacío: el de k3s)</label>
+  <input id="kubeconfig" type="text" name="kubeconfig" placeholder="/etc/rancher/k3s/k3s.yaml" spellcheck="false">
   <label for="ssh_usuarios">Usuarios en cuyo authorized_keys la bóveda puede poner claves SSH (opcional; modo restringido){{ ayuda("destinos.ssh_usuarios") }}</label>
   <input id="ssh_usuarios" type="text" name="ssh_usuarios" placeholder="git, deploy" spellcheck="false">
   <label for="usuario">Usuario (modo libre; en restringido siempre root)</label>

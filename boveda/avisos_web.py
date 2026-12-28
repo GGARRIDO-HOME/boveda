@@ -174,7 +174,7 @@ def comprobacion_nocturna() -> list:
     except Exception as e:                              # noqa: BLE001
         hallazgos.append(f"No se pudo hacer la comprobación: {str(e)[:200] or type(e).__name__}.")
         datos = {}
-    propia = _version(of.VERSION_RECEPTOR)
+    propia = _version(of.RECEPTOR_AL_DIA)
     for clase, nombre_clase in (("nodos", "El nodo"), ("destinos", "El destino")):
         for n, x in sorted((datos.get(clase) or {}).items()):
             mirado[clase] += 1

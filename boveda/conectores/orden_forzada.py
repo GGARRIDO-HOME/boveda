@@ -14,6 +14,9 @@ Linux cualquiera. Lo marca `"modo": "maquina"` en los límites: las operaciones 
 con la forma de un CT, la lista negra es `LISTA_NEGRA_MAQUINA` (y ningún `.ssh` ni `.gnupg` en la ruta) y el
 cerrojo es `CERROJO_MAQUINA`.
 
+KUBERNETES (0.15.0, docs/KUBERNETES.md): en una máquina que tiene `kubectl`, un `Secret` se lee y se escribe como si fuera
+el `.env` `/kubernetes/ESPACIO/SECRET`. Solo si los límites dan ese espacio de nombres, y solo los que dice la configuración.
+
 Se ejecuta copiado como fichero suelto, en el nodo: solo biblioteca estándar, sin el paquete. La
 misma tabla y los mismos guiones los importa el lado cliente (`boveda/conectores/operaciones.py`) y
 los ejecutan también los conectores «tal cual» (`proxmox`, `local`): hay UNA sola definición de cada
@@ -68,6 +71,7 @@ dice `registro` de la configuración, o en syslog si no lo dice. NUNCA contenido
 """
 import base64
 import binascii
+import calendar
 import fcntl
 import fnmatch
 import hashlib
@@ -124,7 +128,10 @@ CERROJO = "/run/lock/homelab-secrets.lock"
 # las operaciones del nodo (cerrojo, configurar, inventario) siguen yendo a `nodo`, y la configuración firmada lleva
 # una sola entrada `maquina` con la forma de la de un CT. A diferencia de un CT, aquí el receptor VE el sistema de
 # ficheros: las rutas se comprueban también resueltas, componente a componente, como las del nodo.
-VERSION_RECEPTOR = "0.9.10"
+VERSION_RECEPTOR = "0.15.0"
+# La más antigua que no hace falta poner al día: la 0.15.0 solo añade Kubernetes, y quien no lo usa no gana nada pegando
+# otra vez la línea en cada máquina. Súbela cuando un cambio del receptor les haga falta a todas.
+RECEPTOR_AL_DIA = "0.9.10"
 MODO_MAQUINA = "maquina"
 OBJETIVO_LOCAL = "local"
 CERROJO_MAQUINA = "/run/lock/boveda.lock"
@@ -352,6 +359,11 @@ def _entero_o_nodo(valor) -> bool:
     return valor in ("nodo", OBJETIVO_LOCAL) or re.fullmatch(r"[0-9]{1,9}", valor or "") is not None
 
 
+# 0.15.0: un Secret de Kubernetes, como la ruta de un .env: /kubernetes/ESPACIO/SECRET. No existe en el disco.
+KUBERNETES = "/kubernetes/"
+ESPACIO_KUBERNETES = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+RUTA_KUBERNETES = re.compile(r"/kubernetes/(" + ESPACIO_KUBERNETES.pattern + r")/([a-z0-9](?:[a-z0-9.-]{0,180}[a-z0-9])?)")
+
 HUELLA_HEX = re.compile(r"[0-9a-f]{64}")
 HOST_MYSQL = re.compile(r"[A-Za-z0-9%][A-Za-z0-9%._-]{0,59}")
 # 0.7.2: una contraseña de base de datos que se escribe por las operaciones. Va por stdin, nunca por argv, y dentro de
@@ -395,6 +407,7 @@ VALIDOS = {
     "accion_servicio": ACCION_SERVICIO.fullmatch,
     "accion_usuario": ACCION_USUARIO.fullmatch,
     "accion_root_aut": ACCION_ROOT_AUT.fullmatch,
+    "ruta_kubernetes": lambda v: ruta_ok(v) and RUTA_KUBERNETES.fullmatch(v) is not None,
 }
 
 # operación -> (tipos de argumento, ¿lleva contenido por stdin?)
@@ -450,6 +463,9 @@ OPERACIONES = {
     "root_fichero_escribir": (("objetivo", "ruta", "modo", "previo", "dueno", "sello", "huella"), True),
     "root_servicio": (("objetivo", "unidad", "accion_servicio"), False),
     "root_usuario": (("objetivo", "usuario", "accion_usuario"), False),
+    # 0.15.0, Kubernetes: qué hay en un Secret (nombres), quién lo usa y cómo está; y reiniciar lo que lo usa.
+    "kubernetes_estado": (("objetivo", "ruta_kubernetes"), False),
+    "kubernetes_reiniciar": (("objetivo", "ruta_kubernetes"), False),
     "cerrojo_tomar": (("objetivo", "quien"), False),
     "cerrojo_leer": (("objetivo",), False),
     "cerrojo_soltar": (("objetivo", "quien"), False),
@@ -466,7 +482,7 @@ NIVEL_DEFECTO = "secretos"
 # Lo que basta con `lectura`: mirar, sin escribir nada.
 OPERACIONES_DE_NIVEL_LECTURA = {"inventario", "buscar", "leer_adoptar", "huellas_copias", "servicios", "claves_listar",
                                 "vivo", "leer", "leer_dentro", "estado", "en_fallo", "contenedores", "prueba_http",
-                                "postgres_estado", "autorizadas"}
+                                "postgres_estado", "autorizadas", "kubernetes_estado"}
 # Lo que no depende del nivel: el cerrojo, recibir la configuración y la propia clave de entrada (que no amplía nada).
 OPERACIONES_SIN_NIVEL = {"cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar", "configurar", "entrada", "firmada"}
 # 0.9.3: las del catálogo de root: nivel `root` y siempre con la firma de una passkey (`necesita_firma`).
@@ -476,7 +492,7 @@ OPERACIONES_DE_CT = {"buscar", "leer_adoptar", "servicios", "vivo",
                      "reiniciar", "estado", "en_fallo", "contenedores", "prueba_http", "recrear",
                      "leer_dentro", "escribir_dentro", "postgres_fila", "postgres_estado",
                      "postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar",
-                     "autorizar", "autorizadas"}
+                     "autorizar", "autorizadas", "kubernetes_estado", "kubernetes_reiniciar"}
 OPERACIONES_DE_CLAVE_BD = {"postgres_rol", "postgres_probar", "mysql_usuario", "mysql_probar"}
 OPERACIONES_DE_NODO = {"inventario", "postfix_recargar", "cerrojo_tomar", "cerrojo_leer", "cerrojo_soltar",
                        OPERACION_CONFIGURAR}
@@ -999,8 +1015,19 @@ def validar_configuracion(c):
         # 0.7.1: lo que la bóveda puede tocar en una máquina: la misma forma que un CT.
         if not isinstance(c["maquina"], dict):
             raise ConfiguracionNoValida("maquina tiene que ser un diccionario")
-        _validar_ct("de la máquina", c["maquina"])
+        _validar_ct("de la máquina", {k: v for k, v in c["maquina"].items() if k != "kubernetes"})
+        if "kubernetes" in c["maquina"]:
+            _validar_kubernetes(c["maquina"])
     return c
+
+
+def _validar_kubernetes(e) -> None:
+    """0.15.0: {ruta del Secret: programa} de la entrada `maquina`. Cada uno está también en `ficheros`."""
+    k = e["kubernetes"]
+    if not isinstance(k, dict) or not k or not all(
+            isinstance(r, str) and RUTA_KUBERNETES.fullmatch(r) and r in e.get("ficheros", {})
+            and isinstance(u, str) and UNIDAD.fullmatch(u) for r, u in k.items()) or len(set(k.values())) != len(k):
+        raise ConfiguracionNoValida("kubernetes es /kubernetes/ESPACIO/SECRET -> programa, y cada uno va también en ficheros")
 
 
 def _validar_ficheros(f, donde):
@@ -1163,16 +1190,18 @@ def _validar_ssh_usuarios(l):
 def _validar_limites_maquina(l):
     """Los límites de una máquina: versión, modo, su nombre y sus raíces (de su propio disco). Nada más."""
     if not {"version", "modo", "nodo", "raices"} <= set(l) <= {"version", "modo", "nodo", "raices", "ssh_usuarios",
-                                                                "niveles", "passkeys"} \
+                                                                "niveles", "passkeys", "kubernetes"} \
             or l.get("version") != 1:
         raise ConfiguracionNoValida("los límites de la máquina: forma no válida (version 1, modo, nodo, raices)")
     if not isinstance(l["nodo"], str) or not NODO.fullmatch(l["nodo"]):
         raise ConfiguracionNoValida("los límites: nodo tiene que ser el nombre de la máquina")
     raices = l["raices"]
-    if not isinstance(raices, list) or not raices or not all(raiz_valida_maquina(r) for r in raices):
+    if not isinstance(raices, list) or not (raices or l.get("kubernetes")) or not all(raiz_valida_maquina(r) for r in raices):
         raise ConfiguracionNoValida("los límites de la máquina: raices tiene que ser una lista de rutas absolutas que "
                                     "no sean del sistema")
     _validar_ssh_usuarios(l)
+    if "kubernetes" in l:
+        validar_limites_kubernetes(l["kubernetes"])
     if "niveles" in l:
         _validar_niveles(l["niveles"], True, "los límites")
     if "passkeys" in l:
@@ -1852,6 +1881,10 @@ def _comprobar_limites_maquina(c, l):
         return ruta.startswith(base + "/") or (igual and ruta == base)
 
     def dentro(ruta: str, donde: str, *, igual: bool = False, resuelta: bool = True) -> None:
+        if donde == "fichero" and de_kubernetes(ruta):          # 0.15.0: no está en el disco: manda su espacio de nombres
+            if not RUTA_KUBERNETES.fullmatch(ruta) or not espacio_permitido(l, ruta):
+                raise ConfiguracionNoValida(f"los límites de la máquina no dan ese espacio de nombres de Kubernetes ({ruta!r})")
+            return
         if not ruta_ok(ruta) or not any(colgada(ruta, r, igual) for r in raices):
             raise ConfiguracionNoValida(f"fuera de los límites de la máquina: {donde} ({ruta!r})")
         if resuelta and not any(colgada(os.path.realpath(ruta), os.path.realpath(r), igual) for r in raices):
@@ -2614,6 +2647,9 @@ def permisos(cfg, op, args):
             raise Parada(RECHAZO, "unidad no permitida")
     elif op in ("en_fallo", "contenedores", "prueba_http", "vivo"):
         _ct(cfg, objetivo)
+    elif op in ("kubernetes_estado", "kubernetes_reiniciar"):
+        if args[1] not in _ct(cfg, objetivo).get("kubernetes", {}):
+            raise Parada(RECHAZO, "Secret no permitido")
     elif op in ("postgres_fila", "postgres_estado"):
         _permiso_postgres(cfg, objetivo, args[1:5])
     elif op in ("postgres_rol", "postgres_probar"):
@@ -2743,7 +2779,7 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO, firmada=None):
     if op in OPERACIONES_DE_ROOT:
         return ejecutar_root(cfg, limites, op, args, entrada)
     if op in OPERACIONES_DE_LECTURA_LIBRE:
-        return lectura_libre(op, args, cfg, entrada, limites)
+        return lectura_libre(op, args, cfg, entrada, limites, ruta_config)
     permisos(cfg, op, args)
     # 0.5: el guest tiene que ser de este nodo y caber en los límites AHORA (no solo al configurar); el nodo decide
     # si es CT o VM.
@@ -2753,11 +2789,13 @@ def ejecutar(op, args, cfg, entrada, ruta_config=CONFIG_DEFECTO, firmada=None):
         comprobar_fichero_nodo(args[1], _raices_nodo(ruta_config))
         if op == "escribir" and _modo_que_queda(args[1], args[2]) & 0o111:
             raise Parada(RECHAZO, "en el nodo no se escribe un fichero ejecutable")
+    if op in ("kubernetes_estado", "kubernetes_reiniciar") or (op in ("leer", "escribir") and de_kubernetes(args[1])):
+        return hacer_kubernetes(Kubectl(cfg, limites, ruta_config), op, args, entrada)
     if args[0] == OBJETIVO_LOCAL and op in ("leer", "escribir"):
         # 0.7.1: lo mismo en una máquina, con sus raíces y su lista negra.
         comprobar_fichero_nodo(args[1], limites["raices"], maquina=True)
     if op == "vivo":
-        return hacer_vivo(cfg, args[0], entrada, tipo)
+        return hacer_vivo(cfg, args[0], entrada, tipo, limites, ruta_config)
     if op == "dar_acceso":
         if maquina:
             raise Parada(RECHAZO, "dar acceso directo es cosa de un nodo de Proxmox")
@@ -2806,7 +2844,7 @@ def objetivo_valido(limites, op, objetivo) -> None:
 
 # ── 0.5: lectura para adoptar, inventario y huellas de copias ────────────────────────────────────────
 
-def lectura_libre(op, args, cfg, entrada, limites):
+def lectura_libre(op, args, cfg, entrada, limites, ruta_config=CONFIG_DEFECTO):
     """Los verbos que no dependen de la configuración firmada (no escriben nada), sí de los límites del nodo."""
     maquina = es_maquina(limites)
     if op == "inventario":
@@ -2827,7 +2865,8 @@ def lectura_libre(op, args, cfg, entrada, limites):
                              None, TOPE_SALIDA, tipo=tipo)
         if rc != 0:
             raise Parada(FALLO, "no se pudo buscar en el guest")
-        return filtrar_busqueda(salida, limites["raices"], maquina=maquina)
+        encontrados = filtrar_busqueda(salida, limites["raices"], maquina=maquina)
+        return encontrados + (buscar_en_kubernetes(Kubectl(cfg, limites, ruta_config)) if limites.get("kubernetes") else b"")
     if op == "servicios":
         rc, salida = _correr(cfg, args[0], GUION_SERVICIOS, [], None, TOPE_SALIDA_TEXTO * 4, tipo=tipo)
         if rc != 0:
@@ -2835,6 +2874,10 @@ def lectura_libre(op, args, cfg, entrada, limites):
         return servicios_de(salida, limites["raices"], maquina=maquina)
     if op == "leer_adoptar":
         ruta = args[1]
+        if maquina and de_kubernetes(ruta):
+            if not RUTA_KUBERNETES.fullmatch(ruta) or not espacio_permitido(limites, ruta):
+                raise Parada(RECHAZO, "los límites no dan ese espacio de nombres")
+            return hacer_kubernetes(Kubectl(cfg, limites, ruta_config), "leer", args, None)
         if not any(ruta.startswith(r + "/") for r in limites["raices"]) or bloqueada(ruta, nodo=False) \
                 or (maquina and bloqueada_maquina(ruta)):
             raise Parada(RECHAZO, "ruta fuera de las carpetas permitidas")
@@ -2850,6 +2893,9 @@ def lectura_libre(op, args, cfg, entrada, limites):
                              total * 4 // 3 + (1 << 20), tipo=tipo)
         if rc != 0:
             raise Parada(FALLO, "no se pudo mirar el guest (¿falta base64?)")
+        if limites.get("kubernetes"):
+            salida += cosecha_kubernetes(Kubectl(cfg, limites, ruta_config))
+            raices.append(KUBERNETES.rstrip("/"))
         return huellas_en_cosecha(salida, pedidas, raices, maquina=maquina)
     raise Parada(RECHAZO, "operación desconocida")
 
@@ -3004,18 +3050,21 @@ def vivo_de(salida: bytes, pedidas: set, directorios=None, contenedores=None, un
     return (json.dumps({"contenedores": conts, "unidades": us, "ficheros": fs}, sort_keys=True) + "\n").encode()
 
 
-def hacer_vivo(cfg, objetivo, entrada, tipo) -> bytes:
+def hacer_vivo(cfg, objetivo, entrada, tipo, limites=None, ruta_config=CONFIG_DEFECTO) -> bytes:
     """`vivo` con lo que dice la configuración firmada de ese CT o máquina."""
     ct = _ct(cfg, objetivo)
     pedidas = variables_pedidas(entrada)
-    unidades = [u for u in ct.get("unidades", []) if isinstance(u, str)][:MAX_SERVICIOS]
-    ficheros = [f for f in (ct.get("ficheros") or {}) if isinstance(f, str)][:MAX_SERVICIOS]
+    kube = ct.get("kubernetes") or {}
+    unidades = [u for u in ct.get("unidades", []) if isinstance(u, str) and u not in kube.values()][:MAX_SERVICIOS]
+    ficheros = [f for f in (ct.get("ficheros") or {}) if isinstance(f, str) and f not in kube][:MAX_SERVICIOS]
     rc, salida = _correr(cfg, objetivo, GUION_VIVO, [str(len(unidades)), *unidades, *ficheros], None, TOPE_SALIDA,
                          None, tipo)
     if rc != 0:
         raise Parada(FALLO, "no se pudo mirar el proceso vivo")
+    if kube:
+        salida += vivo_kubernetes(Kubectl(cfg, limites, ruta_config), kube)
     return vivo_de(salida, pedidas, set(ct.get("directorios_compose", [])), set(ct.get("contenedores") or {}),
-                   unidades, ficheros)
+                   [*unidades, *kube.values()], [*ficheros, *kube])
 
 
 def _anotar_huellas(cfg, objetivo, n: int) -> None:
@@ -3232,7 +3281,460 @@ def inventario_maquina(cfg, limites) -> bytes:
                     contenedores.append({"nombre": nombre, "estado": estado})
     return (json.dumps({"nodo": limites["nodo"], "modo": MODO_MAQUINA, "receptor": VERSION_RECEPTOR, "docker": docker,
                         "passkeys": passkeys_publicas(limites), "nivel": nivel_de(limites, OBJETIVO_LOCAL, cfg),
+                        **({"kubernetes": limites["kubernetes"]["espacios"]} if limites.get("kubernetes") else {}),
                         "contenedores": contenedores[:MAX_CONTENEDORES_INVENTARIO]}, sort_keys=True) + "\n").encode()
+
+
+# ── 0.15.0: Kubernetes (docs/KUBERNETES.md) ──────────────────────────────────────────────────────────
+#
+# Un Secret es, para la bóveda, el .env de un servicio: `leer` da sus claves como líneas VARIABLE=valor y `escribir` recibe
+# el texto entero. Aquí se traduce y se llama a `kubectl` en esta máquina, con el kubeconfig que fijaron los límites.
+#   - El valor va siempre por stdin; en la orden de kubectl solo hay nombres.
+#   - Se cambia lo que cambia, con el `resourceVersion` de lo leído: si alguien tocó el Secret entre medias, la API lo rechaza.
+#   - Una clave que no cabe en un .env (un binario, un nombre raro) ni se manda ni se toca: se dice que está.
+#   - Lo que crea otro (`ownerReferences`: External Secrets, Sealed Secrets…) y lo inmutable no se escribe.
+#   - De kubectl nunca se repite el error: podría llevar un valor. Se dice de qué clase es.
+
+ESPACIOS_VETADOS = ("kube-*",)
+KUBECONFIGS = ("/etc/rancher/k3s/k3s.yaml", "/etc/rancher/rke2/rke2.yaml", "/etc/kubernetes/admin.conf")   # si no se dice otro
+CLAVE_COMO_ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*")
+CLAVE_DE_SECRET = re.compile(r"[A-Za-z0-9._-]{1,253}")
+TIPOS_AJENOS = ("kubernetes.io/service-account-token", "helm.sh/release.v1", "bootstrap.kubernetes.io/token")
+CARGAS = ("deployment", "statefulset", "daemonset")          # lo que se sabe reiniciar
+MARCA_FUERA = "# boveda: esta clave no cabe en un .env y no se toca: "
+TOPE_KUBECTL = 16 << 20
+MAX_SECRETS = 500
+COPIAS_KUBERNETES = "copias-kubernetes"      # junto a la configuración: 0700, un fichero 0600 por copia, las dos últimas
+RAZON = re.compile(r"[A-Za-z]{1,60}")
+QUIEN_GESTIONA = re.compile(r"[A-Za-z0-9._/:-]{1,200}")
+
+
+def de_kubernetes(ruta) -> bool:
+    return isinstance(ruta, str) and ruta.startswith(KUBERNETES)
+
+
+def espacio_vetado(espacio: str) -> bool:
+    return any(fnmatch.fnmatchcase(espacio, p) for p in ESPACIOS_VETADOS)
+
+
+def validar_limites_kubernetes(k) -> None:
+    """{"espacios": «todos» o una lista, "kubeconfig": ruta}. Los del sistema (kube-*) no se pueden dar, ni con «todos»."""
+    if not isinstance(k, dict) or set(k) != {"espacios", "kubeconfig"} or not ruta_ok(k["kubeconfig"]):
+        raise ConfiguracionNoValida("los límites: kubernetes lleva espacios y kubeconfig")
+    e = k["espacios"]
+    if e != "todos" and (not isinstance(e, list) or not e or len(set(map(str, e))) != len(e) or not all(
+            isinstance(x, str) and ESPACIO_KUBERNETES.fullmatch(x) and not espacio_vetado(x) for x in e)):
+        raise ConfiguracionNoValida("los límites: los espacios de nombres son «todos» o una lista, sin los del sistema (kube-*)")
+
+
+def espacio_permitido(limites, ruta: str) -> bool:
+    k, m = limites.get("kubernetes"), RUTA_KUBERNETES.match(ruta)
+    return bool(k and m) and not espacio_vetado(m.group(1)) and (k["espacios"] == "todos" or m.group(1) in k["espacios"])
+
+
+class Kubectl:
+    """`kubectl` de esta máquina, con el kubeconfig de los límites. Solo salen datos ya leídos (JSON) o una Parada."""
+
+    def __init__(self, cfg, limites, ruta_config=CONFIG_DEFECTO):
+        self.limites = limites
+        self.base = os.path.dirname(os.path.abspath(ruta_config))
+        self.env = {"PATH": cfg.get("ruta_binarios", RUTA_BINARIOS_DEFECTO), "LANG": "C", "LC_ALL": "C",
+                    "HOME": self.base, "KUBECACHEDIR": os.path.join(self.base, "cache-kubectl")}
+
+    def correr(self, *args, entrada=None, tiempo=60) -> bytes:
+        if not self.limites.get("kubernetes"):
+            raise Parada(RECHAZO, "esta máquina no se dio de alta con Kubernetes")
+        programa = [p for p in ("kubectl", "k3s") if shutil.which(p, path=self.env["PATH"])][:1]
+        if not programa:
+            raise Parada(FALLO, "no encuentro kubectl en esta máquina")
+        argv = [shutil.which(programa[0], path=self.env["PATH"]), *(["kubectl"] if programa == ["k3s"] else []),
+                "--kubeconfig", self.limites["kubernetes"]["kubeconfig"], "--request-timeout=30s", *args]
+        try:
+            rc, salida, error, excedida = correr_con_tope(argv, entrada, TOPE_KUBECTL, tiempo=tiempo, env=self.env)
+        except OSError:
+            raise Parada(FALLO, "no se pudo lanzar kubectl")
+        if excedida:
+            raise Parada(DEMASIADA, "el clúster devuelve demasiado: da menos espacios de nombres")
+        if rc != 0:
+            raise self._parada(error.decode("utf-8", "replace"))
+        return salida
+
+    @staticmethod
+    def _parada(error: str) -> Parada:
+        for marca, codigo, motivo in (
+                ("(Conflict)", CAMBIO, "el Secret cambió desde la lectura"),
+                ("(AlreadyExists)", CAMBIO, "el Secret ya existe"),
+                ("(Forbidden)", FALLO, "el clúster no da permiso para eso a este kubeconfig"),
+                ("(Unauthorized)", FALLO, "el clúster no acepta este kubeconfig"),
+                ("(NotFound)", FALLO, "no existe en el clúster (¿el espacio de nombres?)"),
+                ("(Invalid)", FALLO, "el clúster no admite ese cambio")):
+            if marca in error:
+                return Parada(codigo, motivo)
+        return Parada(FALLO, "kubectl falló (¿clúster parado, o kubeconfig que no es?)")
+
+    def json(self, *args) -> dict:
+        crudo = self.correr(*args, "-o", "json")
+        if not crudo.strip():
+            return {}                        # --ignore-not-found
+        try:
+            d = json.loads(crudo.decode("utf-8"))
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            raise Parada(FALLO, "kubectl no devolvió un JSON")
+        return d
+
+
+def _donde(ruta: str) -> tuple:
+    m = RUTA_KUBERNETES.fullmatch(ruta)
+    return m.group(1), m.group(2)
+
+
+def _como_env(v: bytes):
+    """El valor de una clave, como va detrás de «CLAVE=» en un .env, o None si no cabe. Entre comillas dobles y escapado solo
+    si hace falta (saltos, comillas en las puntas, espacios en las puntas): así, lo que se lee es exactamente lo que hay."""
+    try:
+        s = v.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if any(ord(c) < 32 and c not in "\n\t" or c in "\x7f\x85\u2028\u2029" for c in s):
+        return None
+    if "\n" in s or s[:1] in ('"', "'") or s[-1:] in ('"', "'") or s != s.strip():
+        return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+    return s
+
+
+def _de_env(s: str) -> bytes:
+    """Lo contrario de `_como_env`. Admite también las comillas simples de un .env escrito a mano (literal)."""
+    if len(s) >= 2 and s[0] == s[-1] == "'":
+        s = s[1:-1]
+    elif len(s) >= 2 and s[0] == s[-1] == '"':
+        s = re.sub(r'\\(["\\n])', lambda m: "\n" if m.group(1) == "n" else m.group(1), s[1:-1])
+    return s.encode("utf-8")
+
+
+def datos_de_secret(o: dict) -> dict:
+    """{clave: bytes} de un Secret."""
+    try:
+        return {k: base64.b64decode(v or "", validate=True) for k, v in (o.get("data") or {}).items()
+                if CLAVE_DE_SECRET.fullmatch(k)}
+    except (TypeError, ValueError, AttributeError):
+        raise Parada(FALLO, "el Secret no tiene la forma esperada")
+
+
+def env_de_datos(datos: dict) -> tuple:
+    """-> (texto del .env, ordenado; claves que no caben). Las que no caben salen como un comentario, sin su valor."""
+    lineas, fuera = [], []
+    for k in sorted(datos):
+        v = _como_env(datos[k]) if CLAVE_COMO_ENV.fullmatch(k) and len(k) <= 128 else None
+        if v is None:
+            fuera.append(k)
+        else:
+            lineas.append(f"{k}={v}")
+    lineas += [MARCA_FUERA + k for k in fuera]
+    return ("\n".join(lineas or ["# boveda: este Secret no tiene claves"]) + "\n", fuera)
+
+
+def datos_de_env(texto: str) -> dict:
+    """{clave: bytes} de un .env. Parada si algo no se entiende: una línea mal leída sería un valor mal escrito."""
+    datos = {}
+    for n, linea in enumerate(texto.split("\n"), 1):
+        linea = linea.rstrip("\r")
+        if not linea.strip() or linea.lstrip().startswith("#"):
+            continue
+        k, igual, v = linea.partition("=")
+        if not igual or not CLAVE_COMO_ENV.fullmatch(k) or len(k) > 128:
+            raise Parada(RECHAZO, f"la línea {n} no tiene la forma CLAVE=valor que admite un Secret")
+        if k in datos:
+            raise Parada(RECHAZO, f"la línea {n} repite una clave")
+        datos[k] = _de_env(v)
+    return datos
+
+
+def lo_impide(o: dict) -> str:
+    """Por qué la bóveda no escribe en ese Secret, o ""."""
+    meta = o.get("metadata") or {}
+    if o.get("type") in TIPOS_AJENOS:
+        return "es un Secret del propio clúster"
+    if o.get("immutable") is True:
+        return "es inmutable: hay que borrarlo y crearlo otra vez"
+    for d in meta.get("ownerReferences") or []:
+        quien = f"{d.get('kind')}/{d.get('name')}" if isinstance(d, dict) else ""
+        return f"lo crea {quien if QUIEN_GESTIONA.fullmatch(quien) else 'otro recurso'}, que repondría su valor: cámbialo ahí"
+    return ""
+
+
+def quien_lo_repone(o: dict) -> str:
+    """Otra herramienta que puede volver a poner el valor de antes la próxima vez que despliegue, o ""."""
+    meta = o.get("metadata") or {}
+    e, a = meta.get("labels") or {}, meta.get("annotations") or {}
+    for nombre, valor in (("Helm", a.get("meta.helm.sh/release-name")),
+                          ("Argo CD", a.get("argocd.argoproj.io/tracking-id") or e.get("argocd.argoproj.io/instance")),
+                          ("Flux", e.get("kustomize.toolkit.fluxcd.io/name") or e.get("helm.toolkit.fluxcd.io/name"))):
+        if valor:
+            return f"{nombre} ({valor})" if QUIEN_GESTIONA.fullmatch(str(valor)) else nombre
+    return "kubectl apply" if "kubectl.kubernetes.io/last-applied-configuration" in a else ""
+
+
+def _epoch(texto):
+    try:
+        return calendar.timegm(time.strptime(texto, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def cambiado_en(o: dict):
+    """Cuándo cambió por última vez lo que guarda el Secret (epoch), según lo que apunta la API."""
+    meta = o.get("metadata") or {}
+    veces = [_epoch(meta.get("creationTimestamp"))]
+    veces += [_epoch(m.get("time")) for m in meta.get("managedFields") or []
+              if isinstance(m, dict) and "f:data" in (m.get("fieldsV1") or {})]
+    return max((v for v in veces if v is not None), default=None)
+
+
+def usa_secret(spec: dict, nombre: str) -> bool:
+    """¿Esos pods leen el Secret (una variable, todas con envFrom, o montado como fichero)?"""
+    for c in [*(spec.get("containers") or []), *(spec.get("initContainers") or [])]:
+        for e in c.get("env") or []:
+            if (((e.get("valueFrom") or {}).get("secretKeyRef")) or {}).get("name") == nombre:
+                return True
+        if any((e.get("secretRef") or {}).get("name") == nombre for e in c.get("envFrom") or []):
+            return True
+    for v in spec.get("volumes") or []:
+        fuentes = [v.get("secret") or {}, *((x.get("secret") or {}) for x in (v.get("projected") or {}).get("sources") or [])]
+        if any(f.get("secretName") == nombre or f.get("name") == nombre for f in fuentes):
+            return True
+    return False
+
+
+def claves_que_exige(spec: dict, nombre: str) -> set:
+    """Las claves sin las que esos pods no arrancan (`secretKeyRef` que no es opcional)."""
+    refs = [((e.get("valueFrom") or {}).get("secretKeyRef")) or {} for c in
+            [*(spec.get("containers") or []), *(spec.get("initContainers") or [])] for e in c.get("env") or []]
+    return {r["key"] for r in refs if r.get("name") == nombre and r.get("key") and not r.get("optional")}
+
+
+def _al_dia(tipo: str, o: dict) -> tuple:
+    """-> (pods listos con la última versión, los que quiere, ¿ha terminado?)."""
+    s, st, m = o.get("spec") or {}, o.get("status") or {}, o.get("metadata") or {}
+    visto = (st.get("observedGeneration") or 0) >= (m.get("generation") or 0)
+    if tipo == "daemonset":
+        quiere, nuevos, listos = (st.get(k) or 0 for k in ("desiredNumberScheduled", "updatedNumberScheduled", "numberAvailable"))
+        return listos, quiere, visto and nuevos >= quiere and listos >= quiere
+    quiere = 1 if s.get("replicas") is None else s["replicas"]
+    if tipo == "statefulset":
+        listos = st.get("readyReplicas") or 0
+        return listos, quiere, visto and listos >= quiere and (
+            quiere == 0 or st.get("currentRevision") == st.get("updateRevision"))
+    nuevos, todos, listos = (st.get(k) or 0 for k in ("updatedReplicas", "replicas", "availableReplicas"))
+    return listos, quiere, visto and nuevos >= quiere and todos <= nuevos and listos >= quiere
+
+
+def _carga_del_pod(p: dict) -> str:
+    """«deployment/api» del que es un pod; «pod/x» si va suelto; "" si es de un trabajo (arranca otro la próxima vez)."""
+    m = p.get("metadata") or {}
+    d = next((x for x in m.get("ownerReferences") or [] if x.get("controller")), None)
+    if d is None:
+        return f"pod/{m.get('name')}"
+    tipo, nombre = str(d.get("kind")).lower(), str(d.get("name"))
+    marca = (m.get("labels") or {}).get("pod-template-hash")
+    if tipo == "replicaset" and marca and nombre.endswith("-" + marca):
+        return f"deployment/{nombre[:-len(marca) - 1]}"
+    return "" if tipo == "job" else f"{tipo}/{nombre}"
+
+
+def cargas_de(k: Kubectl, espacio: str, nombre: str) -> list:
+    """Lo que usa el Secret en su espacio: [{carga, reinicia, listos, quiere, lista, motivo, desde, exige}]. `desde` es cuándo
+    arrancó el contenedor más antiguo de sus pods (el entorno se lee al arrancar)."""
+    r = k.json("-n", espacio, "get", "deployments.apps,statefulsets.apps,daemonsets.apps,pods")
+    cargas, pods = {}, {}
+    for o in r.get("items") or []:
+        tipo, spec, meta = str(o.get("kind")).lower(), o.get("spec") or {}, o.get("metadata") or {}
+        if tipo == "pod":
+            if usa_secret(spec, nombre) and (o.get("status") or {}).get("phase") not in ("Succeeded", "Failed") \
+                    and not meta.get("deletionTimestamp"):
+                pods.setdefault(_carga_del_pod(o), []).append(o)
+        elif tipo in CARGAS:
+            plantilla = (spec.get("template") or {}).get("spec") or {}
+            if usa_secret(plantilla, nombre):
+                listos, quiere, lista = _al_dia(tipo, o)
+                cargas[f"{tipo}/{meta.get('name')}"] = {
+                    "reinicia": not spec.get("paused"), "listos": listos, "quiere": quiere, "lista": lista,
+                    "exige": sorted(claves_que_exige(plantilla, nombre))}
+    for c, ps in pods.items():
+        if c and c not in cargas:
+            cargas[c] = {"reinicia": False, "listos": len(ps), "quiere": len(ps), "lista": True, "exige": []}
+    salida = []
+    for c in sorted(cargas):
+        desde, motivos = [], set()
+        for p in pods.get(c, []):
+            st = p.get("status") or {}
+            for x in [*(st.get("containerStatuses") or []), *(st.get("initContainerStatuses") or [])]:
+                if x.get("ready"):
+                    continue
+                # Entre dos caídas no está «esperando»: ha acabado, o acaba de arrancar otra vez. El motivo es el de la última.
+                ahora_ = x.get("state") or {}
+                espera = (ahora_.get("waiting") or {}).get("reason") or (ahora_.get("terminated") or {}).get("reason") \
+                    or ((x.get("lastState") or {}).get("terminated") or {}).get("reason") or ""
+                if RAZON.fullmatch(espera) and espera not in ("ContainerCreating", "PodInitializing", "Completed"):
+                    motivos.add(espera)
+            for x in st.get("containerStatuses") or []:
+                e = _epoch(((x.get("state") or {}).get("running") or {}).get("startedAt"))
+                if e is not None:
+                    desde.append(e)
+            motivos |= {x["reason"] for x in st.get("conditions") or []
+                        if x.get("type") == "PodScheduled" and x.get("status") == "False" and RAZON.fullmatch(x.get("reason") or "")}
+        salida.append({"carga": c, **cargas[c], "motivo": ", ".join(sorted(motivos)), "desde": min(desde, default=None)})
+    return salida
+
+
+def kubernetes_estado(k: Kubectl, ruta: str) -> dict:
+    """Nombres y estado, nunca un valor."""
+    espacio, nombre = _donde(ruta)
+    o = k.json("-n", espacio, "get", "secret", nombre, "--ignore-not-found", "--show-managed-fields")
+    datos = datos_de_secret(o)
+    _, fuera = env_de_datos(datos)
+    return {"existe": bool(o), "impide": lo_impide(o), "repone": quien_lo_repone(o), "cambiado": cambiado_en(o),
+            "claves": sorted(set(datos) - set(fuera)), "fuera": fuera, "usan": cargas_de(k, espacio, nombre)}
+
+
+def kubernetes_escribir(k: Kubectl, ruta: str, previo: str, sello: str, contenido: bytes) -> None:
+    espacio, nombre = _donde(ruta)
+    try:
+        nuevos = datos_de_env(contenido.decode("utf-8"))
+    except UnicodeDecodeError:
+        raise Parada(RECHAZO, "el contenido tiene que ser texto UTF-8")
+    o = k.json("-n", espacio, "get", "secret", nombre, "--ignore-not-found", "--show-managed-fields")
+    texto, fuera = env_de_datos(datos_de_secret(o))
+    if (previo == "nuevo") is bool(o) or (o and hashlib.sha256(texto.encode()).hexdigest() != previo):
+        raise Parada(CAMBIO, "el Secret cambió desde la lectura")
+    motivo = lo_impide(o)
+    if motivo:
+        raise Parada(RECHAZO, f"en ese Secret no se escribe: {motivo}")
+    if set(fuera) & set(nuevos):
+        raise Parada(RECHAZO, "una de esas claves ya está en el Secret con un valor que no cabe en un .env")
+    antes = {c: v for c, v in datos_de_secret(o).items() if c not in fuera}
+    faltan = sorted({c for x in cargas_de(k, espacio, nombre) for c in x["exige"]} & (set(antes) - set(nuevos))) if o else []
+    if faltan:
+        raise Parada(RECHAZO, f"hay pods que no arrancan sin {', '.join(faltan)}: quítalo antes de su despliegue")
+    cambios = {c: base64.b64encode(v).decode() for c, v in nuevos.items() if antes.get(c) != v}
+    cambios.update({c: None for c in antes if c not in nuevos})
+    if not o:
+        pieza = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "data": cambios,
+                 "metadata": {"name": nombre, "namespace": espacio, "labels": {"app.kubernetes.io/managed-by": "boveda"}}}
+        k.correr("-n", espacio, "create", "-o", "name", "-f", "-", entrada=json.dumps(pieza).encode())
+    elif cambios:
+        _guardar_copia(k.base, espacio, nombre, sello, texto)
+        parche = {"metadata": {"resourceVersion": o["metadata"]["resourceVersion"]}, "data": cambios}
+        k.correr("-n", espacio, "patch", "secret", nombre, "--type=merge", "-o", "name", "--patch-file", "/dev/stdin",
+                 entrada=json.dumps(parche).encode())
+    quedo = datos_de_secret(k.json("-n", espacio, "get", "secret", nombre, "--ignore-not-found", "--show-managed-fields"))
+    if {c: v for c, v in quedo.items() if c not in fuera} != nuevos:
+        raise Parada(COMPROBACION, "el Secret no ha quedado como se pidió")
+
+
+def _carpeta_de_copias(base: str, espacio: str) -> str:
+    return os.path.join(base, COPIAS_KUBERNETES, espacio)
+
+
+def _guardar_copia(base: str, espacio: str, nombre: str, sello: str, texto: str) -> None:
+    """Lo que había antes, para volver atrás. En el disco del servidor y no en otro Secret: allí lo leería cualquiera que
+    pueda leer los Secret del espacio. Se quedan las dos últimas, como en un .env."""
+    d = _carpeta_de_copias(base, espacio)
+    try:
+        for x in (os.path.dirname(d), d):
+            os.makedirs(x, mode=0o700, exist_ok=True)
+            os.chmod(x, 0o700)
+        try:
+            fd = os.open(os.path.join(d, f"{nombre}.bak-{sello}"), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            return                           # la misma operación, otra clave: vale la de antes de empezar
+        with os.fdopen(fd, "wb") as f:
+            f.write(texto.encode())
+            f.flush()
+            os.fsync(f.fileno())
+        patron = re.compile(re.escape(nombre) + SUFIJO_COPIA.pattern)
+        for x in sorted(x for x in os.listdir(d) if patron.fullmatch(x))[:-2]:
+            os.unlink(os.path.join(d, x))
+    except OSError:
+        raise Parada(FALLO, "no se pudo guardar la copia de antes: no se ha escrito nada")
+
+
+def _leer_copia(base: str, espacio: str, copia: str) -> bytes:
+    try:
+        fd = os.open(os.path.join(_carpeta_de_copias(base, espacio), copia), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        raise Parada(NO_EXISTE, "no existe esa copia")
+    with os.fdopen(fd, "rb") as f:
+        return f.read(TOPE_SALIDA)
+
+
+def hacer_kubernetes(k: Kubectl, op: str, args, entrada) -> bytes:
+    """Las operaciones sobre un Secret, ya autorizadas por la configuración. El espacio se mira otra vez contra los límites."""
+    ruta = args[1]
+    if not espacio_permitido(k.limites, ruta):
+        raise Parada(RECHAZO, "los límites no dan ese espacio de nombres")
+    m = SUFIJO_COPIA.search(ruta)
+    if op == "leer" and m and m.end() == len(ruta):
+        espacio, copia = ruta[len(KUBERNETES):].split("/")
+        return _leer_copia(k.base, espacio, copia)
+    espacio, nombre = _donde(ruta)
+    if op == "leer":
+        o = k.json("-n", espacio, "get", "secret", nombre, "--ignore-not-found", "--show-managed-fields")
+        if not o:
+            raise Parada(NO_EXISTE, "no existe ese Secret")
+        return env_de_datos(datos_de_secret(o))[0].encode()
+    if op == "escribir":
+        if not entrada or hashlib.sha256(entrada).hexdigest() != args[6]:
+            raise Parada(RECHAZO, "el contenido no es el anunciado (cortado o alterado)")
+        kubernetes_escribir(k, ruta, args[3], args[5], entrada)
+        return f"sha256 {args[6]} {args[2].lstrip('-') or '0600'} root:root\n".encode()
+    if op == "kubernetes_estado":
+        return (json.dumps(kubernetes_estado(k, ruta), sort_keys=True) + "\n").encode()
+    cargas = [c["carga"] for c in cargas_de(k, espacio, nombre) if c["reinicia"]]
+    if cargas:
+        k.correr("-n", espacio, "rollout", "restart", *cargas)
+    return (json.dumps({"reiniciadas": cargas}) + "\n").encode()
+
+
+def vivo_kubernetes(k: Kubectl, programas: dict) -> bytes:
+    """Para `vivo`, en su formato: cuándo cambió cada Secret (F) y desde cuándo corre lo más antiguo que lo usa (U)."""
+    lineas = []
+    for ruta, programa in programas.items():
+        e = kubernetes_estado(k, ruta)
+        desde = [c["desde"] for c in e["usan"] if c["desde"] is not None]
+        lineas += [f"F\t{ruta}\t{e['cambiado'] or ''}", f"U\t{programa}\t{min(desde, default='')}"]
+    return ("".join(l + "\n" for l in lineas)).encode()
+
+
+def _secrets_de_la_maquina(k: Kubectl) -> list:
+    """[(ruta, objeto)] de los Secret de los espacios permitidos, sin los del propio clúster."""
+    filtro = "--field-selector=" + ",".join(f"type!={t}" for t in TIPOS_AJENOS)
+    espacios = k.limites["kubernetes"]["espacios"]
+    objetos = []
+    for donde in (["--all-namespaces"],) if espacios == "todos" else (["-n", e] for e in espacios):
+        objetos += k.json("get", "secrets", *donde, filtro, "--show-managed-fields").get("items") or []
+    salida = []
+    for o in objetos:
+        m = o.get("metadata") or {}
+        ruta = f"{KUBERNETES}{m.get('namespace')}/{m.get('name')}"
+        if RUTA_KUBERNETES.fullmatch(ruta) and ruta_ok(ruta) and espacio_permitido(k.limites, ruta):
+            salida.append((ruta, o))
+    return sorted(salida, key=lambda x: x[0])[:MAX_SECRETS]
+
+
+def buscar_en_kubernetes(k: Kubectl) -> bytes:
+    """Los Secret, en el formato de `buscar`: «TAMAÑO FECHA RUTA». Los que no se pueden escribir no salen."""
+    return "".join(f"{len(env_de_datos(datos_de_secret(o))[0])} {cambiado_en(o) or 0} {ruta}\n"
+                   for ruta, o in _secrets_de_la_maquina(k) if not lo_impide(o)).encode()
+
+
+def cosecha_kubernetes(k: Kubectl) -> bytes:
+    """Los Secret, en el formato de GUION_COSECHA, para buscar copias sin declarar. No sale de esta máquina."""
+    salida = []
+    for ruta, o in _secrets_de_la_maquina(k):
+        salida += [f"#F:{ruta}", base64.b64encode(env_de_datos(datos_de_secret(o))[0].encode()).decode()]
+    return ("".join(l + "\n" for l in salida)).encode()
 
 
 def _no_utf8(entrada: bytes) -> bool:

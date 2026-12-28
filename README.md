@@ -15,6 +15,7 @@ VM o máquina) con un ayudante de root. Para instalarla, en cualquiera de los do
 | [`docs/ACCESO.md`](docs/ACCESO.md) | Acceso a la web: usuario, contraseña, passkeys y qué puede hacer cada persona (proponer, aprobar o administrar) |
 | [`docs/PERSONAL.md`](docs/PERSONAL.md) | Modo personal: la bóveda en tu máquina, sin root |
 | [`docs/MAQUINAS.md`](docs/MAQUINAS.md) | Secretos en cualquier máquina, por ssh o en local |
+| [`docs/KUBERNETES.md`](docs/KUBERNETES.md) | Servicios en Kubernetes (k3s): un `Secret` es como el `.env` de un servicio |
 | [`docs/ESQUEMA.md`](docs/ESQUEMA.md) | Formato del registro (esquema 1): qué secretos hay y dónde se escriben |
 | [`docs/ROTACION.md`](docs/ROTACION.md) | Cómo se cambia cada clave y cómo se quita la anterior |
 | [`docs/INSTALADOR-WEB.md`](docs/INSTALADOR-WEB.md) | Instalar, configurar, actualizar y operar desde la web (producción) |

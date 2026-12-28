@@ -15,7 +15,9 @@ MUTANTES = [
      '        dep.secundarios = list(secundarios.get(ct, []))', '        dep.secundarios = list(secundarios.get(ct, []))[:1]',
      f"{T}test_se_comparan_escriben_y_reinician_todos {T}test_reiniciar_uno_de_los_secundarios"),
     ("087: no se comparan los secundarios antes de escribir", DS,
-     '            if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):\n                return 1\n        if not aplicar and not previa:',
+     '            if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):\n                return 1\n'
+     '            if _k8s(ruta2) and not self.mirar_kubernetes(svc2, ruta2, texto2):\n                return 1\n'
+     '        if not aplicar and not previa:',
      '            pass\n        if not aplicar and not previa:',
      f"{T}test_se_comparan_escriben_y_reinician_todos {T}test_si_falla_el_ultimo_no_se_escribe_ninguno"),
     ("087: el nuevo programa no se marca secundario", AP,

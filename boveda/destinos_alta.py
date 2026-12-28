@@ -48,6 +48,8 @@ MODO = {modo!r}
 IP_BOVEDA = {ip!r}
 RAICES = {raices!r}
 SSH_USUARIOS = {ssh_usuarios!r}
+KUBERNETES = {kubernetes!r}
+KUBECONFIG = {kubeconfig!r}
 CLAVE_BOVEDA = {clave!r}
 FIRMANTE = {firmante!r}
 FUENTES = {{
@@ -96,6 +98,8 @@ def main():
                     "--raices", ",".join(RAICES)]
             if SSH_USUARIOS:
                 args += ["--ssh-usuario", ",".join(SSH_USUARIOS)]
+            if KUBERNETES:
+                args += ["--kubernetes", KUBERNETES] + (["--kubeconfig", KUBECONFIG] if KUBECONFIG else [])
         rc = instalar_nodo.main(args)
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -121,7 +125,7 @@ def _fuente(nombre: str) -> bytes:
 
 
 def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmante_pub: str,
-             ssh_usuarios=()) -> bytes:
+             ssh_usuarios=(), kubernetes="", kubeconfig: str = "") -> bytes:
     """El fichero de alta. Valida todo lo que va dentro: el programa se ejecuta como root en el destino."""
     if not of.NODO.fullmatch(nombre or ""):
         raise ErrorAlta("el nombre del destino: minúsculas, cifras y guion, empezando por letra")
@@ -130,7 +134,14 @@ def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmant
     if not IP.match(ip or ""):
         raise ErrorAlta("la IP de la bóveda no es válida")
     raices = list(raices or [])
-    if modo == "restringido" and (not raices or not all(of.raiz_valida_maquina(r) for r in raices)):
+    if modo == "libre":
+        kubernetes = kubeconfig = ""        # en libre no hay receptor, que es quien habla con el clúster
+    espacios = "todos" if kubernetes == "todos" else ",".join(sorted(set(kubernetes or [])))
+    if espacios and espacios != "todos" and not all(
+            of.ESPACIO_KUBERNETES.fullmatch(e) and not of.espacio_vetado(e) for e in espacios.split(",")) \
+            or kubeconfig and not of.ruta_ok(kubeconfig):
+        raise ErrorAlta("Kubernetes: «todos» o una lista de espacios de nombres que no sean del sistema, y una ruta absoluta")
+    if modo == "restringido" and (not (raices or espacios) or not all(of.raiz_valida_maquina(r) for r in raices)):
         raise ErrorAlta("las carpetas: rutas absolutas que no sean del sistema (p. ej. /srv, /opt/app)")
     ssh_usuarios = sorted(set(ssh_usuarios or []))
     if not all(of.USUARIO_SSH.fullmatch(u) for u in ssh_usuarios):
@@ -147,11 +158,12 @@ def programa(*, nombre: str, modo: str, ip: str, raices, clave_pub: str, firmant
            "  - la clave de la bóveda en /root/.ssh/authorized_keys, con command=, restrict y from=."
            + ("\n  - permiso para que la bóveda ponga y quite SUS claves (líneas boveda:*) en authorized_keys de: "
               + ", ".join(ssh_usuarios) + "." if ssh_usuarios else "")
+           + (f"\n  - permiso para leer y escribir los Secret de Kubernetes de: {espacios}." if espacios else "")
            if modo == "restringido" else
            "  - solo la clave de la bóveda en ~/.ssh/authorized_keys de quien lo ejecuta, con restrict y from=\n"
            "    (modo libre: quien tenga esa clave tiene una shell de este usuario).")
     texto = PLANTILLA.format(nombre=nombre, modo=modo, ip=ip, raices=raices if modo == "restringido" else [],
-                             ssh_usuarios=ssh_usuarios, clave=clave_pub, firmante=firmante_pub, fuentes=fuentes,
+                             ssh_usuarios=ssh_usuarios, kubernetes=espacios, kubeconfig=kubeconfig, clave=clave_pub, firmante=firmante_pub, fuentes=fuentes,
                              que=que)
     return texto.encode("utf-8")
 

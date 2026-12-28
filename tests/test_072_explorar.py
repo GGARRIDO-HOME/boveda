@@ -103,7 +103,8 @@ def test_servicios_no_lleva_argumentos(maquina):
 
 
 def test_la_version_del_receptor_es_la_de_hoy():
-    assert of.VERSION_RECEPTOR == "0.9.10"     # 0.9.10: inventario con `fallos`, dar_acceso firmada; 0.9.3: catálogo de root; 0.9.2: firmada; 0.9.1: niveles y claves_listar; 0.9.0: entrada en un nodo (0.7.4: dar_acceso; 0.7.3: autorizar…)
+    # 0.15.0: Kubernetes. Las máquinas que no lo usan siguen al día con la 0.9.10 (avisos_web.py).
+    assert (of.VERSION_RECEPTOR, of.RECEPTOR_AL_DIA) == ("0.15.0", "0.9.10")     # 0.9.10: inventario con `fallos`, dar_acceso firmada; 0.9.3: catálogo de root; 0.9.2: firmada; 0.9.1: niveles y claves_listar; 0.9.0: entrada en un nodo (0.7.4: dar_acceso; 0.7.3: autorizar…)
 
 
 # ── el transporte ───────────────────────────────────────────────────────────────────────────────────

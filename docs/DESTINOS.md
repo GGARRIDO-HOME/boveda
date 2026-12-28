@@ -32,6 +32,9 @@ T=$(mktemp -d) && curl -fsS https://BOVEDA/alta/CÓDIGO -o "$T/alta" && echo "SH
 
 Pegar la línea otra vez (una nueva, de otra alta) actualiza el receptor sin perder la configuración firmada.
 
+- **¿Un servidor de k3s?** Pon sus espacios de nombres en «Kubernetes»: la bóveda llevará sus `Secret`
+  ([`KUBERNETES.md`](KUBERNETES.md)).
+
 ## Restringido o libre
 
 | | Restringido (recomendado) | Libre |

@@ -68,9 +68,13 @@ def ensayo(texto: str) -> list:
         elif re.match(r"^DIFF\s+\d+ OK", s):
             b["veredicto"] = "DIFF"
         elif s.startswith("DIFF"):
-            m2 = re.match(r"^DIFF\s+([A-Za-z_][A-Za-z0-9_]*):", s)
+            m2 = re.match(r"^DIFF\s+([A-Za-z_][A-Za-z0-9_.-]*):", s)
             if m2:
                 b["diff"].append(m2.group(1))
+        elif b["ruta"].startswith("/kubernetes/") and s.startswith("NO SE DESPLIEGA "):
+            b["error"], b["veredicto"] = s.partition(": ")[2], "ERROR"
+        elif b["ruta"].startswith("/kubernetes/") and re.match(r"^(OJO|lo usan:|no se tocan) ?", s):
+            b.setdefault("notas", []).append(re.sub(r"^OJO +", "", s))
         elif s.startswith("ERROR") or s.startswith("Error renderando") or "Faltan secretos" in s \
                 or "sin resolver" in s or "salio VACIO" in s:
             b["error"] = "error en el ensayo (render o lectura del CT)"
@@ -143,7 +147,7 @@ def verificar(texto: str) -> list:
                 continue
             if ct is None:
                 continue
-            m = re.match(r"^(OK|DISTINTO|RANCIO|n/d)\s+([A-Za-z_][A-Za-z0-9_.:=]*)", s)
+            m = re.match(r"^(OK|DISTINTO|RANCIO|n/d)\s+([A-Za-z_][A-Za-z0-9_.:=-]*)", s)
             if m:
                 filas.append({"ct": ct, "var": m.group(2), "estado": m.group(1), "tipo": "env"})
             if s.startswith("────") or s.startswith("variables de .env"):
@@ -170,7 +174,10 @@ def verificar(texto: str) -> list:
 def rotar_plan(texto: str) -> dict:
     """`boveda.py rotar <n>` (ensayo) -> {plan: [{ct, servicio, ruta, var}], reinicios, error}."""
     plan = []
-    for m in re.finditer(r"^\s+CT" + _DESTINO + r"\s+(\S+)\s+(/\S+)\s+([A-Z][A-Z0-9_]*)\s+→", texto, re.M):
+    # 0.15.0: la clave de un Secret de Kubernetes puede ir en minúsculas y con puntos o guiones.
+    for m in re.finditer(r"^\s+CT" + _DESTINO + r"\s+(\S+)\s+(/\S+)\s+([A-Za-z_][A-Za-z0-9_.-]*)\s+→", texto, re.M):
+        if not m.group(3).startswith("/kubernetes/") and not re.fullmatch(r"[A-Z][A-Z0-9_]*", m.group(4)):
+            continue
         plan.append({"ct": _destino(m.group(1)), "servicio": m.group(2), "ruta": m.group(3), "var": m.group(4)})
     m = re.search(r"Reinicios: (.*)$", texto, re.M)
     error = ""
