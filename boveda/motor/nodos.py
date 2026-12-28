@@ -95,13 +95,16 @@ def main(argv: list[str] | None = None) -> int:
 
 # ── 0.7.2: Explorar ─────────────────────────────────────────────────────────────────────────────────────────
 
-VARIABLE = re.compile(r"(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]{0,127})[ \t]*=")
+VARIABLE = re.compile(r"(?:export[ \t]+)?((?=[^= \t]{1,128}[ \t]*=)[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*)[ \t]*=")
 MAX_ENV_LEIDOS = 40          # .env de los que se sacan nombres en una exploración
 MAX_VARIABLES = 300          # nombres por fichero
 
 
 def es_env(ruta: str) -> bool:
-    """¿Tiene forma de fichero de entorno (`.env`, `x.env`, `.env.prod`)? Los demás se listan sin abrirlos."""
+    """¿Tiene forma de fichero de entorno (`.env`, `x.env`, `.env.prod`), o es un Secret de Kubernetes? Los demás se listan
+    sin abrirlos."""
+    if op.of.de_kubernetes(ruta):
+        return True
     base = ruta.rsplit("/", 1)[-1]
     return base == ".env" or base.endswith(".env") or base.startswith(".env.")
 

@@ -44,7 +44,7 @@ MODOS_ALTA = ("externa", "interna", "no_rotar")
 ORIGENES_CON_CLAVE = ("env_key", "entrecomillado")
 ORIGENES = ORIGENES_CON_CLAVE + ("fichero", "fichero_b64")
 RUTA_ORIGEN = re.compile(r"^/[A-Za-z0-9_./@+-]{1,254}$")
-CLAVES_ORIGEN = {"env_key": re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$"),
+CLAVES_ORIGEN = {"env_key": re.compile(r"^(?=.{1,64}\Z)[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*\Z"),
                  "entrecomillado": re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")}
 NOTA_MAX = 500
 ESTADOS = ("pendiente", "aprobada", "rechazada", "aplicada", "retirada")
@@ -756,7 +756,7 @@ def normalizar(almacen: Almacen, mapa: dict, tipo: str, crudo, fijos, topo: dict
         svc, d = programa_por_ref(almacen, despliegues, crudo["programa"])
         if ct_prohibido(d["ct"], despliegues, fijos, topo):
             raise Prohibido()
-        var = S.validar_variable(_texto(crudo, "variable"))
+        var = S.validar_variable(_texto(crudo, "variable"), str(d.get("env") or "").startswith("/kubernetes/"))
         tiene_sec, tiene_nuevo = "secreto" in crudo, "nuevo" in crudo
         if tiene_sec == tiene_nuevo:
             raise S.EntradaInvalida("Una asignación lleva un secreto existente o uno nuevo, no los dos.")

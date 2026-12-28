@@ -297,6 +297,24 @@ def test_un_cambio_aplicado_se_guarda_solo_con_un_mensaje_sin_valores(solo, dobl
     assert "Publicar (" not in solo.get("/").get_data(as_text=True)
 
 
+def test_lo_que_se_acaba_de_simular_sigue_valiendo_tras_guardarse_solo(solo, doble):
+    """Crear un servicio enseña su simulación y se guarda solo: «Aplicar cambios» en esa página tiene que aplicar."""
+    r = solo.post("/programas/nuevo", {"servicio": "blog", "ct": "201", "ruta": "/opt/blog/.env", "reinicio": "ninguno",
+                                       "v0_var": "TOKEN", "v0_origen": "generado"})
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and len(doble.commits) == 1
+    r = solo.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"})
+    assert r.status_code == 200, r.get_data(as_text=True)[-600:]
+    assert any(l[0] == "desplegar" and str(l[1]) == "201" for l in doble.llamadas)
+
+
+def test_si_algo_cambio_entre_medias_la_simulacion_no_vale(solo, doble):
+    """Solo sigue valiendo lo que se simuló con el estado que se guarda: un cambio de otro la caduca, como siempre."""
+    html = solo.post("/secretos/libre_jwt/retirar/ensayo").get_data(as_text=True)
+    doble.plantillas["tienda"] += "# de otro\n"
+    assert solo.post("/secretos/libre_jwt/retirar/aplicar", {"pendiente": _pendiente(html)}).status_code == 409
+
+
 def test_si_guardar_falla_queda_el_boton_publicar(solo, doble):
     doble.fallar["commit"] = "no se pudo"
     html = solo.post("/secretos/libre_jwt/retirar/ensayo").get_data(as_text=True)

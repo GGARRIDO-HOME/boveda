@@ -31,6 +31,8 @@ nodo. El nodo decide si el guest es un CT (`pct exec`) o una VM (`qm guest exec`
 | `postgres_fila` | objetivo, base, relación, columna, condición, huella del valor | sí | `UPDATE` de una fila con el valor leído de un fichero en `/dev/shm` con `pg_read_file`. El valor nunca va en la sentencia ni en argv |
 | `postgres_estado` | objetivo, base, relación, columna, condición | no | Solo lectura: «filas|longitud» de la fila que casa con la condición. El valor no sale del CT |
 | `postfix_recargar` | `nodo`, mapa | no | `postmap` del mapa de postfix (el de la configuración) y recarga del servicio, en el nodo |
+| `kubernetes_estado` | `local`, `/kubernetes/ESPACIO/SECRET` | no | 0.15.0, solo en modo máquina. De un `Secret` de la configuración: los nombres de sus claves, si se puede escribir, qué herramienta lo puso, cuándo cambió y qué lo usa (tipo, nombre, pods listos y desde cuándo). JSON, nunca un valor |
+| `kubernetes_reiniciar` | `local`, `/kubernetes/ESPACIO/SECRET` | no | 0.15.0. `kubectl rollout restart` de los Deployment, StatefulSet y DaemonSet de ese espacio que usan ese `Secret`, y nada más |
 | `cerrojo_tomar` | `nodo`, quién | no | Toma el cerrojo del desplegador (`/run/lock/homelab-secrets.lock`, o el de la clave `cerrojo`). Con noclobber: si lo tiene otro, código 9 |
 | `cerrojo_leer` | `nodo` | no | Tamaño y contenido del cerrojo. Un cerrojo de 0 bytes no identifica a nadie |
 | `cerrojo_soltar` | `nodo`, quién | no | Quita el cerrojo si es de quién lo pide (o si está vacío y huérfano). Si es de otro: código 9 |
@@ -83,7 +85,7 @@ Lo pone la persona desde la consola (`instalar_nodo.py --nivel OBJ=NIVEL`); sin 
 
 | Nivel | Operaciones |
 |---|---|
-| `lectura` | `inventario`, `buscar`, `leer_adoptar`, `huellas_copias`, `servicios`, `claves_listar`, `vivo`, `leer`, `leer_dentro`, `estado`, `en_fallo`, `contenedores`, `prueba_http`, `postgres_estado`, `autorizadas` |
+| `lectura` | `inventario`, `buscar`, `leer_adoptar`, `huellas_copias`, `servicios`, `claves_listar`, `vivo`, `leer`, `leer_dentro`, `estado`, `en_fallo`, `contenedores`, `prueba_http`, `postgres_estado`, `autorizadas`, `kubernetes_estado` |
 | `secretos` | Además, todas las que escriben o reinician (lo de siempre) |
 | `root` | Además, el catálogo de root (0.9.3), cada operación firmada por la passkey (0.9.2) |
 
@@ -445,6 +447,20 @@ El mismo programa, instalado en una máquina que no es Proxmox (`docs/DESTINOS.m
 
 Probado contra un `sshd` real (ensayo de la 0.7.1): la clave no da `id` ni `cat`, ni pty, ni reenvío (`-W`), ni lee
 `/etc/shadow` o escribe `authorized_keys` aunque se pidan como `leer`/`escribir local`.
+
+### Kubernetes (0.15.0)
+
+Los límites de una máquina pueden llevar `"kubernetes": {"espacios": ["tienda"] o "todos", "kubeconfig": RUTA}`; los fija el alta. Entonces una
+ruta `/kubernetes/ESPACIO/SECRET` no es un fichero: la atiende `kubectl`, en `leer`, `escribir`, `leer_adoptar`, `buscar`, `vivo` y
+`huellas_copias`. Para escribir o reiniciar, la ruta tiene que estar además en `maquina.ficheros` y en `maquina.kubernetes` (ruta → servicio) de la
+configuración firmada.
+
+- El espacio se compara con los límites en **cada** operación. `kube-*` no vale nunca.
+- El valor va a `kubectl` por stdin. En su orden solo hay nombres, y de su error solo se dice la clase: podría repetir un valor.
+- Se manda un parche con las claves que cambian y el `resourceVersion` de lo leído: si alguien lo tocó entre medias, lo rechaza la API (código 7).
+- La copia de antes va a `/etc/boveda/copias-kubernetes/` (0700; cada una, 0600; las dos últimas), no a otro `Secret`.
+- `kubectl` corre con el kubeconfig de los límites, que en k3s administra el clúster entero: la barrera es esta orden, no Kubernetes. Si quieres
+  otra, da un kubeconfig de una cuenta que solo pueda con esos espacios.
 
 ## Qué NO cubre
 

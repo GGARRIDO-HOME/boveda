@@ -247,7 +247,8 @@ def test_la_nocturna_encuentra_lo_que_se_movio(abierto, doble, app):
     cuando = dt.datetime.fromisoformat(ens.leer()["201"]["cuando"]).timestamp()
     doble.respuesta_nocturna = {
         "nodos": {"nodo5": {"ok": True, "receptor": "0.7.4"}, "ser6": {"ok": False, "motivo": "ErrorConexion"}},
-        "destinos": {"vps-web": {"ok": True, "receptor": of.VERSION_RECEPTOR}},
+        # 0.15.0: el de la 0.9.10 sigue al día (lo nuevo es Kubernetes, y quien no lo usa no lo necesita).
+        "destinos": {"vps-web": {"ok": True, "receptor": of.VERSION_RECEPTOR}, "vps-casa": {"ok": True, "receptor": "0.9.10"}},
         "ficheros": {"201": {"ok": True, "ficheros": {"/opt/tienda/.env": int(cuando) + 3600,
                                                      "/opt/tienda/clave.pem": None,
                                                      "/opt/tienda/igual.env": int(cuando) - 10}}}}
@@ -256,7 +257,7 @@ def test_la_nocturna_encuentra_lo_que_se_movio(abierto, doble, app):
     assert ("nocturna", "201") in doble.llamadas and not any("999" in l for l in doble.llamadas if l[0] == "nocturna")
     texto = doble.avisos[-1]["texto"]
     assert doble.avisos[-1]["evento"] == "nocturna"
-    assert "nodo5 tiene el receptor 0.7.4" in texto and "ser6 no contesta" in texto and "vps-web" not in texto
+    assert "nodo5 tiene el receptor 0.7.4" in texto and "ser6 no contesta" in texto and "vps-web" not in texto and "vps-casa" not in texto
     assert "/opt/tienda/.env cambió fuera de la bóveda" in texto and "ya no está /opt/tienda/clave.pem" in texto
     assert "igual.env" not in texto
     assert "cambió fuera de la bóveda" in abierto.get("/configuracion/avisos").get_data(as_text=True)

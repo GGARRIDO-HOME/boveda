@@ -146,6 +146,8 @@ def _lugar(conector, ct, formato):
 
 def _fichero(conector, ct, formato, ruta, valor, clave, dentro, seccion, modo, dueno, sello) -> Escrito:
     lugar = _lugar(conector, ct, formato)
+    if _op.of.de_kubernetes(ruta) and formato not in ("env_linea", "env_ml"):
+        raise Rechazado("en un Secret de Kubernetes solo se escriben claves (formato env_ml, o como en un .env)")
     try:
         actual = conector.leer(lugar, ruta, dentro)
     except _op.NoExiste:
@@ -166,6 +168,11 @@ def _fichero(conector, ct, formato, ruta, valor, clave, dentro, seccion, modo, d
         conector.postfix_recargar(conector.lugar_nodo(str(ct)), ruta)   # el mapa se recarga en la máquina
     releido = conector.leer(lugar, ruta, dentro).decode("utf-8", errors="replace")
     esperado = formatos.esperado(formato, valor)
+    if _op.of.de_kubernetes(ruta):
+        # 0.15.0: un Secret no guarda comillas ni el orden: se compara lo que dicen, no cómo está escrito.
+        bien = _op.of.datos_de_env(releido) == _op.of.datos_de_env(nuevo)
+        print(f"  {VERDE}OK{FIN} {ruta}  {h(esperado)}" if bien else f"  {AMAR}ESCRITO PERO DISTINTO{FIN} {ruta}")
+        return Escrito(bien, h(esperado), "" if bien else "distinto")
     if formatos.valor_en(formato, releido, clave, seccion) != esperado:
         print(f"  {AMAR}ESCRITO PERO DISTINTO{FIN} {ruta}")
         return Escrito(False, h(esperado), "distinto")

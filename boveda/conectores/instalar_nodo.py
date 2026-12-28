@@ -68,6 +68,7 @@ import os
 import re
 import sys
 import syslog
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -508,6 +509,38 @@ def _ssh_usuarios(previos: dict, nuevos) -> dict:
     return {"ssh_usuarios": u} if u else {}
 
 
+def _kubernetes(previos: dict, nuevo) -> dict:
+    """0.15.0: los espacios de nombres se suman a los que ya había, como las raíces. Para quitar uno se edita el fichero."""
+    antes = previos.get("kubernetes")
+    if not nuevo:
+        return {"kubernetes": antes} if antes else {}
+    if antes and "todos" not in (antes["espacios"], nuevo["espacios"]):
+        nuevo = {**nuevo, "espacios": sorted({*antes["espacios"], *nuevo["espacios"]})}
+    elif antes:
+        nuevo = {**nuevo, "espacios": "todos"}
+    return {"kubernetes": nuevo}
+
+
+def _pedido_kubernetes(a) -> dict | None:
+    """--kubernetes y --kubeconfig, comprobados en esta máquina: que haya kubectl y que el clúster conteste."""
+    if not a.kubernetes:
+        if a.kubeconfig:
+            raise ErrorInstalacion("--kubeconfig va con --kubernetes")
+        return None
+    espacios = "todos" if a.kubernetes == "todos" else _lista(
+        a.kubernetes, "--kubernetes", lambda e: bool(of.ESPACIO_KUBERNETES.fullmatch(e)) and not of.espacio_vetado(e))
+    kc = a.kubeconfig or next((r for r in of.KUBECONFIGS if os.path.isfile(r)), None)
+    if kc is None or not of.ruta_ok(kc) or not os.path.isfile(kc):
+        raise ErrorInstalacion("no encuentro el kubeconfig de esta máquina: dilo con --kubeconfig RUTA")
+    pedido = {"espacios": espacios if espacios == "todos" else sorted(set(espacios)), "kubeconfig": kc}
+    try:
+        with tempfile.TemporaryDirectory(prefix="boveda-kubectl-") as d:
+            of.Kubectl({}, {"kubernetes": pedido}, os.path.join(d, "x")).correr("get", "--raw", "/version", tiempo=40)
+    except of.Parada as e:
+        raise ErrorInstalacion(f"Kubernetes: {e}")
+    return pedido
+
+
 def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str,
              firmante_pub: str = None, raices_nodo: list = (), registrar=None, excluidos: list = (),
              ssh_usuarios: list = ()) -> list:
@@ -597,7 +630,7 @@ def instalar(raiz: str, clave_pub: str, ip: str, cts, raices: list, *, nodo: str
 
 
 def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre: str, firmante_pub: str,
-                     registrar=None, ssh_usuarios: list = ()) -> list:
+                     registrar=None, ssh_usuarios: list = (), kubernetes: dict | None = None) -> list:
     """0.7.1: el receptor en una máquina sin Proxmox. Como `instalar`, con límites de máquina (sus raíces se AMPLÍAN,
     el nombre queda fijado), una configuración inicial con `maquina` vacía y este instalador al lado de la orden
     forzada (para `--retirar-clave-ssh`). Se niega en un nodo de Proxmox ya preparado: ahí se usa «Nodos».
@@ -624,6 +657,7 @@ def instalar_maquina(raiz: str, clave_pub: str, ip: str, raices: list, *, nombre
         limites = of.validar_limites({"version": 1, "modo": of.MODO_MAQUINA, "nodo": nombre,
                                       "raices": sorted(set((lim_actual or {}).get("raices", [])) | set(raices)),
                                       **_ssh_usuarios(lim_actual or {}, ssh_usuarios),
+                                      **_kubernetes(lim_actual or {}, kubernetes),
                                       **({"niveles": lim_actual["niveles"]} if (lim_actual or {}).get("niveles")
                                          else {}),
                                       **({"passkeys": lim_actual["passkeys"]} if (lim_actual or {}).get("passkeys")
@@ -711,6 +745,11 @@ def main(argv=None) -> int:
     ap.add_argument("--ssh-usuario", default="",
                     help="0.7.3: usuarios (separados por coma) en cuyo authorized_keys la bóveda puede poner y quitar "
                          "SUS claves (líneas boveda:<secreto>); nada más de ese fichero")
+    ap.add_argument("--kubernetes", default="", metavar="ESPACIOS",
+                    help="0.15.0: con --maquina, los espacios de nombres (separados por coma, o «todos») cuyos Secret puede "
+                         "leer y escribir la bóveda. Los del sistema (kube-*) no se pueden dar")
+    ap.add_argument("--kubeconfig", default="", metavar="RUTA",
+                    help="0.15.0: el kubeconfig de esta máquina (por defecto, el de k3s, rke2 o kubeadm)")
     ap.add_argument("--nivel", action="append", default=[], metavar="OBJ=NIVEL",
                     help="0.9.1: el nivel de la bóveda en un objetivo (nodo, local o un CT): lectura, secretos o root. "
                          "Va solo, sin las opciones de instalar")
@@ -816,7 +855,7 @@ def _main_maquina(a) -> int:
         return 2
     try:
         if a.libre:
-            if a.clave_pub is None or a.ip_boveda is None or a.raices or a.firmante_pub or a.ssh_usuario:
+            if a.clave_pub is None or a.ip_boveda is None or a.raices or a.firmante_pub or a.ssh_usuario or a.kubernetes:
                 print("instalar_nodo: --libre lleva --clave-pub y --ip-boveda, nada más", file=sys.stderr)
                 return 2
             import pwd
@@ -827,14 +866,15 @@ def _main_maquina(a) -> int:
                 print("instalar_nodo: el receptor se instala como root (o usa el modo libre)", file=sys.stderr)
                 return 2
             faltan = [n for n, v in (("--clave-pub", a.clave_pub), ("--firmante-pub", a.firmante_pub),
-                                     ("--ip-boveda", a.ip_boveda), ("--raices", a.raices)) if v is None]
+                                     ("--ip-boveda", a.ip_boveda),
+                                     ("--raices", a.raices or a.kubernetes or None)) if v is None]
             if faltan:
                 print("instalar_nodo: faltan " + ", ".join(faltan), file=sys.stderr)
                 return 2
-            raices = _lista(a.raices, "--raices", of.raiz_valida_maquina)
+            raices = _lista(a.raices or "", "--raices", of.raiz_valida_maquina, vacia_ok=bool(a.kubernetes))
             cambios = instalar_maquina(a.raiz, a.clave_pub, a.ip_boveda, raices, nombre=a.maquina,
                                        firmante_pub=a.firmante_pub, registrar=_registrar_syslog,
-                                       ssh_usuarios=_usuarios(a))
+                                       ssh_usuarios=_usuarios(a), kubernetes=_pedido_kubernetes(a))
     except ErrorInstalacion as e:
         print(f"instalar_nodo: {e}", file=sys.stderr)
         return 2

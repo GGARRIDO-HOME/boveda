@@ -55,7 +55,7 @@
 <summary>Añadir una variable con un secreto nuevo</summary>
 <form method="post" action="{{ url_for('asignar', svc=svc) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="secreto" value="__nuevo__">
-  <label for="var">Variable (nueva o existente){{ ayuda("programa.nueva_variable") }}</label><input id="var" type="text" name="var" required pattern="[A-Z][A-Z0-9_]*">
+  <label for="var">Variable (nueva o existente){{ ayuda("programa.nueva_variable") }}</label><input id="var" type="text" name="var" required pattern="{{ '[A-Za-z_][A-Za-z0-9_.\\-]*' if d.env.startswith('/kubernetes/') else '[A-Z][A-Z0-9_]*' }}">
   <label for="nn">Nombre del secreto (si lo dejas vacío: <code>{{ svc|lower|replace("-", "_") }}_</code> y la variable en minúsculas, sin repetir <code>{{ svc|lower|replace("-", "_") }}_</code> si la variable ya empieza así)</label><input id="nn" type="text" name="nuevo_nombre" pattern="[a-z0-9_]+">
   <label for="modo">Cómo se cambia en el futuro{{ ayuda("secreto.modo") }}</label><select id="modo" name="modo">{% for m, t in MODOS_SECRETO %}<option value="{{ m }}">{{ t }}</option>{% endfor %}</select>
   {% include "_valor.html" %}
@@ -103,7 +103,7 @@
 {% if desbloqueada and comprobable and tiene_plantilla %}
 <form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" data-hoja class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="fijar">
-  <label for="vvar">Variable (nueva o de configuración existente)</label><input id="vvar" type="text" name="var" required pattern="[A-Z][A-Z0-9_]*">
+  <label for="vvar">Variable (nueva o de configuración existente)</label><input id="vvar" type="text" name="var" required pattern="{{ '[A-Za-z_][A-Za-z0-9_.\\-]*' if d.env.startswith('/kubernetes/') else '[A-Z][A-Z0-9_]*' }}">
   <label for="vval">Valor</label><input id="vval" type="text" name="valor" required maxlength="512" spellcheck="false">
   <button type="submit" class="secundario">Simular el valor</button>
 </form>

@@ -12,7 +12,7 @@
 <label for="ct">CT donde corre (su número en Proxmox){{ ayuda("nuevo_programa.ct") }}</label>
 <input id="ct" type="text" name="ct" required list="maquinas" placeholder="199" autocomplete="off" value="{{ ct or '' }}">
 <datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
-<label for="ruta">Fichero .env dentro del CT (vacío: <code>/opt/NOMBRE/.env</code>){{ ayuda("nuevo_programa.ruta") }}</label>
+<label for="ruta">Fichero .env dentro del CT (vacío: <code>/opt/NOMBRE/.env</code>; en Kubernetes, <code>/kubernetes/ESPACIO/SECRET</code>){{ ayuda("nuevo_programa.ruta") }}</label>
 <input id="ruta" type="text" name="ruta" placeholder="/opt/mi-app/.env" value="{{ ruta or '' }}">
 
 <h2>2. Después de escribir el .env</h2>
@@ -23,6 +23,7 @@
   <option value="ninguno">Nada (yo lo reinicio, o es una prueba)</option>
   <option value="compose">docker compose de la carpeta del .env</option>
   <option value="systemd">un servicio de systemd</option>
+  <option value="kubernetes"{{ ' selected' if (ruta or '').startswith('/kubernetes/') }}>lo que use ese Secret de Kubernetes</option>
 </select>
 <label for="unidad">Nombre del servicio de systemd o de compose (vacío: el del programa){{ ayuda("nuevo_programa.unidad") }}</label>
 <input id="unidad" type="text" name="unidad">
@@ -34,7 +35,7 @@
 <tbody>
 {% for i in filas %}
 <tr>
-  <td><input type="text" name="v{{ i }}_var" pattern="[A-Z][A-Z0-9_]*" placeholder="{{ 'API_TOKEN' if i == 0 else '' }}" aria-label="variable {{ i + 1 }}"></td>
+  <td><input type="text" name="v{{ i }}_var" pattern="[A-Za-z_][A-Za-z0-9_.\-]*" placeholder="{{ 'API_TOKEN' if i == 0 else '' }}" aria-label="variable {{ i + 1 }}"></td>
   <td><select name="v{{ i }}_origen" aria-label="valor de la variable {{ i + 1 }}">
       <option value="generado">Generar uno nuevo</option>
       <option value="pegado">Pegar el que tengo</option>

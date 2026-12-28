@@ -13,6 +13,9 @@ env:
   # taller (2026-11-04) y comprobado ADEMÁS contra el checksums.txt de la release
   # en el paso de instalación: si alguno no coincide, el CI falla.
   SOPS_SHA256: "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b"
+  # 0.15.0: el k3s de las pruebas de Kubernetes (sha256 de sha256sum-amd64.txt de la release).
+  K3S_VERSION: "v1.37.4+k3s1"
+  K3S_SHA256: "ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107"
 
 jobs:
   pruebas:
@@ -89,6 +92,23 @@ jobs:
         env:
           BOVEDA_SSHD_REAL: "1"
         run: python -m pytest -q tests/test_072_sshd_real.py -rs
+
+      # 0.15.0: un Secret cambia, el servicio arranca con el valor nuevo y se puede volver atrás, con pods de verdad.
+      - name: k3s de verdad
+        run: |
+          set -euo pipefail
+          curl -fsSLo k3s "https://github.com/k3s-io/k3s/releases/download/${K3S_VERSION/+/%2B}/k3s"
+          echo "${K3S_SHA256}  k3s" | sha256sum -c -
+          sudo install -m 0755 k3s /usr/local/bin/k3s
+          sudo ln -sf k3s /usr/local/bin/kubectl
+          sudo sh -c 'nohup k3s server --disable traefik,metrics-server,servicelb --write-kubeconfig-mode 644 > /tmp/k3s.log 2>&1 &'
+          for i in $(seq 60); do kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes 2>/dev/null | grep -q ' Ready' && exit 0; sleep 2; done
+          tail -50 /tmp/k3s.log; exit 1
+
+      - name: pytest contra k3s (BOVEDA_KUBECONFIG_REAL)
+        env:
+          BOVEDA_KUBECONFIG_REAL: /etc/rancher/k3s/k3s.yaml
+        run: python -m pytest -q tests/test_kubernetes_real.py -rs
 
       - name: shellcheck
         run: shellcheck -x empaquetado/instalar.sh empaquetado/arranque-proxmox.sh

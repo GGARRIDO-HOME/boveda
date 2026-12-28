@@ -383,6 +383,16 @@ def tomar_pendiente(tipo: str) -> S.Pendiente:
     return p
 
 
+def _seguir_vigentes(antes: str) -> None:
+    """0.15.0: lo que se acaba de enseñar sigue valiendo cuando la bóveda guarda sola: el commit apunta los mismos ficheros y
+    solo mueve el HEAD. Sin esto, «Aplicar cambios» tras crear o importar un servicio se negaba siempre la primera vez. Solo
+    lo que se ensayó con ESE estado (`antes`): si algo cambió entre medias, sigue sin valer."""
+    ahora_ = motor().huella_estado()
+    for p in g.sesion.pendientes.values():
+        if p.datos.get("estado") == antes:
+            p.datos["estado"] = ahora_
+
+
 def exigir_mismo_estado(p: S.Pendiente) -> None:
     """Dentro del escritor, antes de aplicar: lo que se aplica es lo que se ensayó."""
     if motor().huella_estado() != p.datos.get("estado"):
@@ -843,7 +853,18 @@ def leer_valor(prefijo: str = "", seccion: str | None = None, tipo: str = "") ->
 
 # ── Ficha del programa: valores de configuración, reinicio, prueba, mover, retirar ──
 VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&~-]{1,512}$")
-REINICIOS_WEB = ("compose", "systemd", "ninguno")
+REINICIOS_WEB = ("compose", "systemd", "kubernetes", "ninguno")
+
+
+def reinicio_de(ruta: str, reinicio: str) -> str:
+    """0.15.0: lo que está en un Secret de Kubernetes se reinicia allí (o no se reinicia); lo demás, como siempre."""
+    if ruta.startswith(DESP.RAIZ_KUBERNETES):
+        if not DESP.SECRET_OK.fullmatch(ruta):
+            raise S.EntradaInvalida("Un Secret de Kubernetes se escribe /kubernetes/ESPACIO/SECRET.")
+        return "ninguno" if reinicio == "ninguno" else "kubernetes"
+    if reinicio == "kubernetes":
+        raise S.EntradaInvalida("Para reiniciar en Kubernetes, el fichero es un Secret: /kubernetes/ESPACIO/SECRET.")
+    return reinicio
 MODOS_IMPORTAR = ("externa", "interna", "no_rotar")     # 0.7.2: cómo se rota lo importado (el «i» lo explica)
 FILAS_PROGRAMA = 4          # filas de variables en «Nuevo programa» (sin JavaScript: las vacías no cuentan)
 PRUEBA_ESPERA_DEFECTO = 200
@@ -1021,6 +1042,7 @@ def _campos_datos() -> dict:
     reinicio = request.form.get("reinicio", "compose")
     if reinicio not in REINICIOS_WEB:
         raise S.EntradaInvalida("Reinicio desconocido.")
+    reinicio = reinicio_de(ruta, reinicio)
     url = request.form.get("prueba_url", "").strip()
     espera = request.form.get("prueba_espera", "").strip() or str(PRUEBA_ESPERA_DEFECTO)
     prueba = None
@@ -1616,8 +1638,10 @@ def _registrar(app: Flask) -> None:
             with motor().escritor(f"web publicar solo ({por()})"):
                 ok = True
                 if hay:
+                    antes = motor().huella_estado()
                     r = motor().commit(mensaje)
                     ok = r.ok
+                    _seguir_vigentes(antes)
                     auditar("commit", resultado="ok" if r.ok else "fallo", automatico=True)
                 if ok and remoto:
                     r = motor().subir()
@@ -1974,7 +1998,8 @@ def _registrar(app: Flask) -> None:
 
     def _servicio_propuesto(ruta: str) -> str:
         """De `/srv/mi-app/.env`, «mi-app» (sin lo que no vale en un nombre de programa)."""
-        partes = [p for p in ruta.split("/")[:-1] if p]
+        # 0.15.0: de /kubernetes/tienda/api-env, «api-env».
+        partes = [p for p in (ruta if ruta.startswith(DESP.RAIZ_KUBERNETES) else ruta.rsplit("/", 1)[0]).split("/") if p]
         base = re.sub(r"[^a-z0-9-]+", "-", (partes[-1] if partes else "app").lower()).strip("-")
         return base[:40] or "app"
 
@@ -1993,13 +2018,15 @@ def _registrar(app: Flask) -> None:
             if fichero:
                 svc = f"{svc}-{fichero}"[:64]
         variables = info["variables"]
+        en_kubernetes = ruta.startswith(DESP.RAIZ_KUBERNETES)
         propuestos = nombres_propuestos(svc, [v["nombre"] for v in variables if v["gestionable"]],
                                         _nombres_de_secretos(motor().mapa()))
         for v in variables:
-            v["secreta"] = v["gestionable"] and S.parece_secreto(v["nombre"])
+            # 0.15.0: lo que está en un Secret se da por secreto; de un .env, lo que lo parece.
+            v["secreta"] = v["gestionable"] and (en_kubernetes or S.parece_secreto(v["nombre"]))
             v["propuesto"] = propuestos.get(v["nombre"], "")
         return render_template("importar.html", m=m, ruta=ruta, svc=svc, variables=variables, modos=MODOS_IMPORTAR,
-                               reinicios=REINICIOS_WEB, migas=migas_de(destino))
+                               reinicios=REINICIOS_WEB, migas=migas_de(destino), en_kubernetes=en_kubernetes)
 
     @app.post("/maquinas/<destino>/importar")
     @requiere_desbloqueo
@@ -2016,6 +2043,7 @@ def _registrar(app: Flask) -> None:
         reinicio = request.form.get("reinicio", "")
         if reinicio not in REINICIOS_WEB:
             raise S.EntradaInvalida("Elige qué reiniciar después de escribir el .env.")
+        reinicio = reinicio_de(ruta, reinicio)
         unidad = S.validar_unidad(request.form.get("unidad"))
         if reinicio == "ninguno" and unidad:
             raise S.EntradaInvalida("Sin reinicio no hace falta unidad: déjala vacía.")
@@ -2656,7 +2684,7 @@ def _registrar(app: Flask) -> None:
     @escritura()
     def asignar(svc):
         d = programa(svc)
-        var = S.validar_variable(request.form.get("var"))
+        var = S.validar_variable(request.form.get("var"), str(d.get("env")).startswith(DESP.RAIZ_KUBERNETES))
         elegido = request.form.get("secreto", "")
         nuevo = elegido == "__nuevo__"
         # Sin nombre, el mismo que propone «Nuevo programa» (0.5.1: sin repetir el programa, nombres_propuestos).
@@ -2797,14 +2825,14 @@ def _registrar(app: Flask) -> None:
         return render_template("nuevo_programa.html", maquinas=sorted(maquinas()), filas=range(FILAS_PROGRAMA),
                                nombres=nombres, reinicios=REINICIOS_WEB, ct=ct, ruta=ruta)
 
-    def _filas_de_variables(svc: str) -> list:
+    def _filas_de_variables(svc: str, secret: bool = False) -> list:
         """Las filas de variables del formulario: [(VAR, accion, secreto)]. accion: generado, pegado o existente."""
         filas, vistas = [], set()
         for i in range(FILAS_PROGRAMA):
             crudo = request.form.get(f"v{i}_var", "").strip()
             if not crudo:
                 continue
-            var = S.validar_variable(crudo)
+            var = S.validar_variable(crudo, secret)
             if var in vistas:
                 raise S.EntradaInvalida(f"La variable {var} está dos veces.")
             vistas.add(var)
@@ -2833,6 +2861,7 @@ def _registrar(app: Flask) -> None:
             raise S.EntradaInvalida("Elige qué reiniciar después de escribir el .env (el «i» lo explica).")
         if reinicio not in REINICIOS_WEB:
             raise S.EntradaInvalida("Forma de reiniciar desconocida.")
+        reinicio = reinicio_de(ruta, reinicio)
         unidad = S.validar_unidad(request.form.get("unidad"))
         if reinicio == "ninguno" and unidad:
             raise S.EntradaInvalida("Sin reinicio no hace falta unidad: déjala vacía.")
@@ -2842,7 +2871,7 @@ def _registrar(app: Flask) -> None:
         nombres_ejemplo = S.nombres_de_env_example(request.form.get("env_example", ""))
         if motor().plantilla(svc) is not None:
             raise S.EntradaInvalida(f"Ya hay un programa {svc}: elige otro nombre.")
-        filas = _filas_de_variables(svc)
+        filas = _filas_de_variables(svc, ruta.startswith(DESP.RAIZ_KUBERNETES))
         mapa = motor().mapa()
         ocupados = _nombres_de_secretos(mapa)
         nuevos = [secreto for _v, accion, secreto, _i in filas if accion != "existente"]
@@ -2928,11 +2957,11 @@ def _registrar(app: Flask) -> None:
     @requiere_desbloqueo
     @escritura()
     def programa_valor_ensayo(svc):
-        programa(svc)
+        d = programa(svc)
         tpl = motor().plantilla(svc)
         if tpl is None:
             raise S.EntradaInvalida("Este programa no tiene plantilla: no hay donde poner valores.")
-        var = S.validar_variable(request.form.get("var"))
+        var = S.validar_variable(request.form.get("var"), str(d.get("env")).startswith(DESP.RAIZ_KUBERNETES))
         actual = next((v for v in MT.variables_plantilla(tpl) if v["var"] == var), None)
         accion = request.form.get("accion", "")
         if accion == "fijar":

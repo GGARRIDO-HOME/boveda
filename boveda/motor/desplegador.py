@@ -73,6 +73,28 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+# 0.15.0: Kubernetes. Un Secret es la ruta /kubernetes/ESPACIO/SECRET de la máquina que tiene kubectl.
+ESPERA_KUBERNETES = 45               # miradas, de 3 segundos y lo que tarde la respuesta: unos 3 minutos
+
+_k8s = _of.de_kubernetes
+
+
+def _corre_con_lo_viejo(e: dict) -> bool:
+    """¿Hay algo en marcha desde antes del último cambio del Secret? (El entorno se lee al arrancar.)"""
+    return any(c["reinicia"] and c["desde"] is not None and e["cambiado"] is not None and c["desde"] < e["cambiado"]
+               for c in e["usan"])
+
+
+def _caidas(e: dict) -> list:
+    """Lo que no está en marcha, con cuántos pods y por qué: «deployment/api 0/2 CrashLoopBackOff»."""
+    return [f"{c['carga']} {c['listos']}/{c['quiere']} {c['motivo']}".rstrip() for c in e["usan"]
+            if c["reinicia"] and (not c["lista"] or c["motivo"])]
+
+
+def _sano(e) -> bool:
+    return e is not None and not _corre_con_lo_viejo(e) and not _caidas(e)
+
+
 # Lo que se puede confirmar con --quitar. Con punto o guion también (`FOO.BAR`): son nombres que una máquina puede tener, y
 # sin poder confirmarlos el despliegue quedaba bloqueado para siempre (auditoría 2026-12). `SERVICIO:VAR` vale solo para
 # el .env de ese programa.
@@ -101,6 +123,9 @@ class Desplegador:
         self.solo_ct: dict = {}        # 0.9.9: ruta -> variables que tiene la máquina y no la plantilla
         self.ajenos: dict = {}         # 0.9.10: programa -> secretos que pide su plantilla y el mapa no le destina
         self.ajenos_si: set = set()    # 0.9.10: los que la persona ha confirmado (--ajeno PROGRAMA:SECRETO)
+        self.cambia: dict = {}         # 0.15.0, Kubernetes: ruta -> ¿es distinto lo que se escribiría?
+        self.viejas: dict = {}         # ruta -> ¿hay pods que siguen con el Secret de antes?
+        self.por_mirar: list = []      # [(servicio, ruta)] de lo reiniciado, para la salud
         self.quitar: set = set()       # 0.9.9: las de esas que la persona ha confirmado que sobran (--quitar VAR)
 
     # ── lugares ──────────────────────────────────────────────────────────────
@@ -195,7 +220,8 @@ class Desplegador:
             return False
         self.leido[ruta] = remoto_b
         remoto = remoto_b.decode("utf-8", errors="replace")
-        if not remoto:
+        remoto = "\n".join(l for l in remoto.split("\n") if not l.startswith("# ")) if _k8s(ruta) else remoto
+        if not remoto and not _k8s(ruta):
             out(f"  {ROJO}ERROR{FIN} respuesta vacia del CT{ct} — no es lo mismo que un .env vacio")
             return False
         for linea in comparar(local, remoto):
@@ -225,12 +251,94 @@ class Desplegador:
             return False
         return True
 
+    # ── 0.15.0: Kubernetes ───────────────────────────────────────────────────
+    def mirar_kubernetes(self, svc: str, ruta: str, texto: str) -> bool:
+        """Antes de escribir: si el Secret se puede escribir, si cambia algo y quién lo usa. False si se negaría."""
+        try:
+            quiere = {k: v for k, v in _of.datos_de_env(texto).items()}
+        except _of.Parada as e:
+            out(f"  {ROJO}ERROR{FIN} la plantilla de {svc}: {e}")
+            return False
+        try:
+            e = self.c.kubernetes_estado(self._ct(), ruta)
+        except _op.ErrorOrden as x:
+            out(f"  {ROJO}ERROR{FIN} no se pudo mirar {ruta}: {x}")
+            return False
+        if e["impide"]:
+            out(f"  {ROJO}NO SE DESPLIEGA{FIN} {ruta}: {e['impide']}")
+            return False
+        for c in e["usan"]:
+            # La receptora también se niega, pero al escribir: aquí, antes de tocar ninguno.
+            faltan = sorted(set(c["exige"]) & set(e["claves"]) - set(quiere))
+            if faltan:
+                out(f"  {ROJO}NO SE DESPLIEGA{FIN} {ruta}: {c['carga']} no arranca sin {', '.join(faltan)}. Quítalo antes de su despliegue")
+                return False
+        leido = self.leido.get(ruta)
+        self.cambia[ruta] = leido is None or _of.datos_de_env(leido.decode("utf-8", errors="replace")) != quiere
+        if e["repone"]:
+            out(f"  {AMAR}OJO{FIN} ese Secret lo puso {e['repone']}: la próxima vez que despliegue puede volver el valor de antes")
+        if e["fuera"]:
+            out(f"  {GRIS}no se tocan (no caben en un .env): {', '.join(e['fuera'])}{FIN}")
+        if self.modo_de(svc) != "ninguno":
+            solas = [c["carga"] for c in e["usan"] if not c["reinicia"]]
+            self.viejas[ruta] = _corre_con_lo_viejo(e)
+            out(f"  {GRIS}lo usan: {', '.join(c['carga'] for c in e['usan']) or 'nadie todavía'}{FIN}")
+            caidas = _caidas(e)
+            if caidas:
+                # Ya estaba así: no es cosa de esta entrega (que puede ser de otro servicio), pero callarlo sería decir que va bien.
+                out(f"  {AMAR}OJO{FIN} ya no estaba en marcha antes de tocar nada: {', '.join(caidas)}")
+            if solas:
+                out(f"  {AMAR}OJO{FIN} no los reinicia la bóveda, hazlo tú: {', '.join(solas)}")
+        return True
+
+    def toca(self, ruta: str) -> bool:
+        """En Kubernetes, un Secret que no cambia ni se escribe ni reinicia nada: en un clúster hay muchos. Un .env, siempre."""
+        return not _k8s(ruta) or self.cambia.get(ruta, True)
+
+    def _reiniciar_kubernetes(self, svc: str, ruta: str, forzar: bool) -> bool:
+        if not (forzar or self.toca(ruta) or self.viejas.get(ruta)):
+            out(f"  {GRIS}{svc}: sin cambios, no se reinicia nada{FIN}")
+            return True
+        try:
+            cargas = self.c.kubernetes_reiniciar(self._ct(), ruta)
+        except _op.ErrorOrden as e:
+            err(f"  {ROJO}ERROR: no se reinició lo que usa {ruta} ({e}).{FIN}")
+            return False
+        self.por_mirar.append((svc, ruta))
+        out(f"  {GRIS}kubernetes: {', '.join(cargas) or 'nadie lo usa todavía'}{' reiniciado' if cargas else ''}{FIN}")
+        return True
+
+    def salud_kubernetes(self) -> bool:
+        """Espera a que lo reiniciado corra con el Secret de ahora: hasta 3 minutos, para todos a la vez. Tienen que salir dos
+        miradas buenas seguidas: un pod puede arrancar y morir después."""
+        estados, buenas = {}, 0
+        for _ in range(ESPERA_KUBERNETES):
+            for svc, ruta in self.por_mirar:
+                try:
+                    estados[svc] = self.c.kubernetes_estado(self._ct(), ruta)
+                except _op.ErrorOrden:
+                    estados[svc] = None
+            buenas = buenas + 1 if all(_sano(e) for e in estados.values()) else 0
+            if buenas == 2:
+                for svc, e in estados.items():
+                    out(f"  {VERDE}HEALTHY{FIN} {svc}: {len(e['usan'])} en marcha con el Secret de ahora")
+                return True
+            self.esperar(8 if buenas else 3)
+        for svc, e in estados.items():
+            if e is None:
+                out(f"  {ROJO}UNHEALTHY{FIN} {svc}: el clúster no contesta")
+            elif not _sano(e):
+                out(f"  {ROJO}UNHEALTHY{FIN} {svc}: {', '.join(_caidas(e)) or 'sigue con el Secret de antes'}")
+        return False
+
     def restart_service(self, ct: str, svc: str, ruta: str, forzar: bool = False) -> bool:
         """Recrear con compose (restart no relee el .env), o reiniciar la unidad de systemd."""
         modo = self.modo_de(svc)
         if modo == "ninguno":
             out(f"  {GRIS}reinicio: ninguno en {svc}. El servicio sigue con el .env anterior hasta que se reinicie a mano{FIN}")
             return True
+        if modo == "kubernetes":
+            return self._reiniciar_kubernetes(svc, ruta, forzar)
         unidad = self.unidades.get(svc, svc)
         lugar = self._ct()
         try:
@@ -251,6 +359,8 @@ class Desplegador:
     def tomar_referencia(self, ct: str) -> None:
         """Foto de lo que YA estaba roto: la pregunta no es «está todo perfecto»
         sino «lo he roto yo»."""
+        if all(self.modo_de(s) == "kubernetes" for s in [self.svc, *(s for s, _ in self.secundarios)]):
+            return
         try:
             self.fallos_previos = [u for u in self.c.en_fallo(self._ct()) if u]
         except _op.ErrorOrden:
@@ -307,6 +417,8 @@ class Desplegador:
         if self.modo_de(svc) == "ninguno":
             out(f"  {GRIS}sin healthcheck: reinicio ninguno en {svc}{FIN}")
             return True
+        if self.modo_de(svc) == "kubernetes":
+            return True                     # lo mira salud_kubernetes, de una vez para todos
         estado = ""
         for _ in range(30):
             estado = self._estado(svc)
@@ -368,31 +480,41 @@ class Desplegador:
         lugar = self._ct()
         # ANTES el código de salida no se miraba y con el CT caído se imprimía
         # «Rollback completo». Mentir en un rollback es lo peor que puede hacer.
-        try:
-            copia = self.c.leer(lugar, self.ruta + ".bak-" + sello)
-        except _op.NoExiste:
+        # 0.15.0: en Kubernetes cada Secret que cambió aquel despliegue tiene su copia, y vuelven todos.
+        copias = []
+        for svc, ruta in [(self.svc, self.ruta), *((s, r) for s, r in self.secundarios if _k8s(r))]:
+            try:
+                copias.append((svc, ruta, self.c.leer(lugar, ruta + ".bak-" + sello)))
+            except _op.NoExiste:
+                if not _k8s(ruta):
+                    copias = []
+                    break
+            except _op.ErrorOrden:
+                err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado.{FIN}")
+                return 1
+        if not copias:
             err(f"No existe .bak-{sello}")
             err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado.{FIN}")
             return 1
-        except _op.ErrorOrden:
-            err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado.{FIN}")
-            return 1
-        try:
-            actual = self.c.leer(lugar, self.ruta)
-            previo = _sha(actual)
-        except _op.NoExiste:
-            previo = "nuevo"
-        try:
-            self.c.escribir(lugar, self.ruta, copia, "0600", previo, self.ts)
-        except _op.ErrorOrden as e:
-            err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado: {e}{FIN}")
-            err(f'{AMAR}Comprueba a mano:  ssh {self.nodo} "pct exec {self.ct} -- ls -l {self.ruta}*"{FIN}')
-            return 1
+        for n, (svc, ruta, copia) in enumerate(copias):
+            try:
+                previo = _sha(self.c.leer(lugar, ruta))
+            except _op.NoExiste:
+                previo = "nuevo"
+            try:
+                self.c.escribir(lugar, ruta, copia, "0600", previo, self.ts)
+            except _op.ErrorOrden as e:
+                hecho = ", ".join(r for _, r, _ in copias[:n])
+                err(f"{ROJO}ROLLBACK FALLIDO. {'Restaurado solo ' + hecho if hecho else 'NADA se ha restaurado'}: {e}{FIN}")
+                if not _k8s(ruta):
+                    err(f'{AMAR}Comprueba a mano:  ssh {self.nodo} "pct exec {self.ct} -- ls -l {ruta}*"{FIN}')
+                return 1
         out("  Restaurado. Reiniciando...")
-        if not self.restart_service(self.ct, self.svc, self.ruta):
-            err(f"{ROJO}El .env se restauro pero el servicio NO reinicio.{FIN}")
-            return 1
-        if not self.healthcheck(self.ct, self.svc):
+        for svc, ruta, _ in copias:
+            if not self.restart_service(self.ct, svc, ruta, forzar=True):
+                err(f"{ROJO}El .env se restauro pero el servicio NO reinicio.{FIN}")
+                return 1
+        if not self.healthcheck(self.ct, self.svc) or self.por_mirar and not self.salud_kubernetes():
             err(f"{ROJO}Restaurado y reiniciado, pero el healthcheck falla.{FIN}")
             return 1
         out(f"{VERDE}Rollback completo. Estado anterior en .bak-{self.ts}{FIN}")
@@ -423,7 +545,7 @@ class Desplegador:
                 err(f"{ROJO}{s} NO reinició.{FIN}")
                 return 1
         out(f"\n{GRIS}Healthcheck...{FIN}")
-        if not self.healthcheck(self.ct, self.svc):
+        if not self.healthcheck(self.ct, self.svc) or self.por_mirar and not self.salud_kubernetes():
             err(f"{ROJO}Reiniciado, pero el healthcheck falla.{FIN}")
             return 1
         out(f"\n{VERDE}✓ Reiniciado sin tocar el .env{FIN}")
@@ -446,10 +568,14 @@ class Desplegador:
         out(f"\n{GRIS}Comparación con producción:{FIN}")
         if not self.diff_envs(texto, self.ct, self.ruta):
             return 1                                                 # set -e
+        if _k8s(self.ruta) and not self.mirar_kubernetes(self.svc, self.ruta, texto):
+            return 1
         for svc2, ruta2 in self.secundarios:       # 0.8.7: todos se comparan antes de escribir ninguno
             out(f"\n{VERDE}═══ CT{self.ct} · {svc2} · {ruta2}{FIN}")
             texto2 = self.render_env(svc2)
             if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):
+                return 1
+            if _k8s(ruta2) and not self.mirar_kubernetes(svc2, ruta2, texto2):
                 return 1
         if not aplicar and not previa:
             out(f"\n{GRIS}Dry-run. Añade --aplicar para desplegar.{FIN}")
@@ -494,17 +620,18 @@ class Desplegador:
 
         out(f"\n{AMAR}Desplegando...{FIN}")
         self.tomar_referencia(self.ct)
-        if not self.escribir_env(self.ct, self.ruta, texto):
-            return 1                                                 # set -e
-        out(f"  {VERDE}desplegado{FIN} {self.ruta}")
+        if self.toca(self.ruta):
+            if not self.escribir_env(self.ct, self.ruta, texto):
+                return 1                                             # set -e
+            out(f"  {VERDE}desplegado{FIN} {self.ruta}")
 
         for svc2, ruta2 in self.secundarios:
             # ANTES, si el render fallaba aquí, se desplegaba un .env VACÍO al
             # segundo servicio del contenedor.
             texto2 = self.render_env(svc2)
-            if texto2 is None or not self.escribir_env(self.ct, ruta2, texto2):
+            if texto2 is None or self.toca(ruta2) and not self.escribir_env(self.ct, ruta2, texto2):
                 return 1
-            out(f"  {VERDE}desplegado{FIN} {ruta2}")
+            out(f"  {VERDE}desplegado{FIN} {ruta2}" if self.toca(ruta2) else f"  {GRIS}sin cambios: {ruta2}{FIN}")
             # EL SECUNDARIO TAMBIÉN SE REINICIA: al rotar SCRAPER_TOKEN el
             # 2026-08-23, miapp-scraper siguió doce horas con el viejo.
             out(f"\n{GRIS}Reiniciando {svc2}...{FIN}")
@@ -517,7 +644,8 @@ class Desplegador:
             return 1                                                 # set -e
         out(f"\n{GRIS}Healthcheck...{FIN}")
         pruebas = [self.svc] + [s for s, _ in self.secundarios]
-        if self.healthcheck(self.ct, self.svc) and all(self.prueba(self.ct, s) for s in pruebas):
+        if self.healthcheck(self.ct, self.svc) and (not self.por_mirar or self.salud_kubernetes()) \
+                and all(self.prueba(self.ct, s) for s in pruebas):
             if self.origen:
                 out(f"\n{VERDE}✓ Despliegue completo en CT{self.ct}. Sin --rollback para un destino: la copia previa "
                     f"es {self.ruta}.bak-{self.ts} en CT{self.ct}.{FIN}")

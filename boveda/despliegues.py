@@ -7,7 +7,7 @@ en el proceso de la web»).
 
 Campos del esquema 1 (docs/ESQUEMA.md):
   ct, env, unidad, secundario   — los de siempre.
-  reinicio                      — compose (por defecto), systemd o ninguno.
+  reinicio                      — compose (por defecto), systemd, kubernetes o ninguno.
   prueba_funcional              — solo en programas: HTTP dentro del CT, contra loopback.
 Sin los campos opcionales el comportamiento es el de siempre.
 """
@@ -17,7 +17,11 @@ NOMBRE_OK = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Sin guion inicial: el deployer la usa sin comillas (`systemctl restart $unidad`) y
 # `--help` pasaría por una unidad (revisión de la bóveda v1, 2026-11-04).
 UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_][A-Za-z0-9@_.-]*$")
-REINICIOS = ("compose", "systemd", "ninguno")
+REINICIOS = ("compose", "systemd", "kubernetes", "ninguno")
+# 0.15.0: el .env de un servicio que corre en Kubernetes es un Secret: /kubernetes/ESPACIO/SECRET, en la máquina que tiene
+# `kubectl` (docs/KUBERNETES.md). La misma forma que `orden_forzada.RUTA_KUBERNETES`.
+RAIZ_KUBERNETES = "/kubernetes/"
+SECRET_OK = re.compile(r"/kubernetes/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9](?:[a-z0-9.-]{0,180}[a-z0-9])?")
 PRUEBA_CLAVES = ("tipo", "url", "espera", "timeout")
 # Solo loopback: la prueba la lanza el desplegador DENTRO del guest (pct exec), así
 # que la web nunca hace la petición y no hay SSRF desde el host ni desde la web.
@@ -65,6 +69,17 @@ def prueba(nombre: str, pf) -> dict:
     return {"tipo": "http", "url": url, "espera": espera, "timeout": timeout}
 
 
+def _kubernetes(nombre: str, e: dict, env: str, reinicio: str) -> None:
+    if not SECRET_OK.fullmatch(env):
+        raise ErrorDespliegues(f"{nombre}: con `reinicio: kubernetes`, `env` es /kubernetes/ESPACIO/SECRET: {env!r}")
+    if reinicio not in ("kubernetes", "ninguno"):
+        raise ErrorDespliegues(f"{nombre}: un Secret de Kubernetes lleva `reinicio: kubernetes` (o `ninguno`)")
+    if not isinstance(e["ct"], str):
+        raise ErrorDespliegues(f"{nombre}: `ct` es la máquina de «Destinos» donde está kubectl, no un número")
+    if e.get("unidad") is not None:
+        raise ErrorDespliegues(f"{nombre}: `unidad` no tiene sentido en Kubernetes: se reinicia lo que usa el Secret")
+
+
 def normalizar(crudo) -> dict:
     """La sección `despliegues` tal como está en el registro -> {nombre: {ct, env,
     secundario, unidad, reinicio, prueba}} en el orden del mapa. Lanza ErrorDespliegues."""
@@ -87,6 +102,8 @@ def normalizar(crudo) -> dict:
         reinicio = e.get("reinicio", "compose")
         if reinicio not in REINICIOS:
             raise ErrorDespliegues(f"{nombre}: `reinicio` tiene que ser uno de {', '.join(REINICIOS)}: {reinicio!r}")
+        if env.startswith(RAIZ_KUBERNETES) or reinicio == "kubernetes":
+            _kubernetes(nombre, e, env, reinicio)
         if reinicio == "ninguno" and unidad is not None:
             raise ErrorDespliegues(f"{nombre}: `unidad` no tiene sentido con `reinicio: ninguno`")
         pf = prueba(nombre, e["prueba_funcional"]) if "prueba_funcional" in e else None

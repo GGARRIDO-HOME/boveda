@@ -1,5 +1,21 @@
 # Cambios
 
+## 0.15.0
+Seguridad: no
+
+La bóveda lleva también los servicios que corren en Kubernetes (k3s). **Cambia el receptor**, pero solo hace falta volver a pegar la línea del alta en
+las máquinas donde quieras usar Kubernetes: las demás siguen igual. La versión mínima sigue en v0.9.10.
+
+- **Un `Secret` es el `.env` de un servicio.** Se importa, se le ponen y quitan claves, se rota y se retira como los de siempre, despliegues como
+  despliegues. La bóveda entra por SSH en el servidor, con su receptor. En [`docs/KUBERNETES.md`](docs/KUBERNETES.md).
+- **Reinicia solo lo que usa ese `Secret`** y espera a que arranque con el valor nuevo. Si no arranca, dice cuál y por qué, y se puede volver atrás.
+- **No quita una clave que un servicio necesita para arrancar**, y lo dice al simular. También dice qué servicio ya estaba caído antes de tocar nada.
+- **Hasta dónde llega lo fijas tú** al dar de alta el servidor: los espacios de nombres. Los del sistema no se pueden dar.
+- **No pisa lo de otros**: se niega si el `Secret` lo crea otro recurso, y avisa si lo puso Helm, Argo CD, Flux o `kubectl apply`.
+- «Explorar» y «Buscar copias» miran también los `Secret`.
+- **«Aplicar cambios» justo después de crear o importar un servicio ya no dice «Vuelve a ensayar».** La bóveda guardaba el cambio sola y eso
+  caducaba la simulación que acababas de ver.
+
 ## 0.14.0
 Seguridad: no
 

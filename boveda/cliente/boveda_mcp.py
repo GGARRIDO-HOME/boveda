@@ -34,7 +34,7 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 API = "/api/agente/v1"
 ESPERA_S = 15
 TOPE_RESPUESTA = 1024 * 1024

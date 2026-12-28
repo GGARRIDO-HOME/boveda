@@ -689,6 +689,12 @@ destinos.modo:
   dudas: "Elige restringido. El libre es para máquinas sin python3."
   cuidado: "En modo libre, quien entre en la bóveda tiene una shell en esa máquina con ese usuario."
 
+destinos.kubernetes:
+  titulo: "Los Secret de Kubernetes"
+  que: "Si en esa máquina hay k3s (o kubectl con su kubeconfig), la bóveda puede leer y cambiar los Secret de estos espacios de nombres, y reiniciar solo lo que los usa. Un Secret es como el .env de un servicio."
+  dudas: "Pon solo los espacios de tus servicios. Los del sistema (kube-…) no se pueden dar."
+  cuidado: "Quien controle la bóveda podrá leer todos los Secret de esos espacios."
+
 destinos.ssh_usuarios:
   titulo: "Claves SSH en authorized_keys"
   que: "Si un secreto es una clave SSH, la bóveda puede poner su parte pública en authorized_keys de estos usuarios, y quitarla al rotar. Solo toca sus propias líneas, las que terminan en «boveda:» y el nombre del secreto."

@@ -137,7 +137,8 @@ class MotorDoble(Motor):
 
     def huella_estado(self):
         estado = (self.texto_mapa, sorted(self.plantillas.items()),
-                  sorted((s, sorted(d.items())) for s, d in self.vault.items()), self.estado_motor().head)
+                  sorted((s, sorted(d.items())) for s, d in self.vault.items()), self.estado_motor().head,
+                  len(self.commits))                 # 0.15.0: como el de verdad, guardar mueve el HEAD de los datos
         return hashlib.sha256(repr(estado).encode()).hexdigest()
 
     revision_entera = True
@@ -579,14 +580,15 @@ class MotorDoble(Motor):
         texto = self.env_guest.get(ruta)
         if texto is None:
             return Resultado(1, "no"), {"ok": False, "motivo": f"{ruta} no existe"}
+        forma = _ad.LINEA_SECRET if ruta.startswith("/kubernetes/") else _ad.LINEA_ENV
         try:
             if secretos is None:
-                return Resultado(0, "ok"), {"ok": True, "variables": _ad.variables_de_env(texto)}
-            plantilla, valores = _ad.plantilla_importada(texto, secretos)
+                return Resultado(0, "ok"), {"ok": True, "variables": _ad.variables_de_env(texto, forma)}
+            plantilla, valores = _ad.plantilla_importada(texto, secretos, forma)
         except _ad.NoSeImporta as e:
             return Resultado(1, str(e)), {"ok": False, "motivo": str(e)}
         import hashlib as _h
-        return Resultado(0, "ok"), {"ok": True, "plantilla": plantilla, "raras": _ad.lineas_raras(texto),
+        return Resultado(0, "ok"), {"ok": True, "plantilla": plantilla, "raras": _ad.lineas_raras(texto, forma),
                                     "huellas": {v: _h.sha256(f"{ct}|{ruta}|{v}".encode()).hexdigest()[:16]
                                                 for v in valores}}
 

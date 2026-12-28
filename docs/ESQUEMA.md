@@ -154,6 +154,8 @@ despliegues:
     `systemctl restart` de `unidad` si no hay Docker. Sin el campo, es esto.
   - `systemd`: `systemctl restart <unidad>` (o el nombre del despliegue si no hay `unidad`), y el
     healthcheck mira esa unidad.
+  - `kubernetes` (0.15.0): `env` es un `Secret`, `/kubernetes/ESPACIO/SECRET`, y `ct`, la máquina de «Destinos» que tiene `kubectl`.
+    Reinicia lo que lo usa ([`KUBERNETES.md`](KUBERNETES.md)). No admite `unidad`.
   - `ninguno`: no reinicia ni comprueba nada. El `.env` se escribe y el servicio sigue con el
     anterior hasta que alguien lo reinicie. No admite `unidad`, ni `prueba_funcional`.
 - `prueba_funcional` (opcional, solo en un programa) es una petición HTTP que se hace **dentro del

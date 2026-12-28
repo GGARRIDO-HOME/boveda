@@ -89,6 +89,7 @@ def por_secciones() -> list:
 # Nombres para las personas de los valores internos que la web enseña en selectores y fichas (el valor que se envía
 # no cambia: solo lo que se lee).
 NOMBRE_REINICIO = {"compose": "docker compose", "systemd": "un servicio de systemd",
+                   "kubernetes": "lo que use ese Secret de Kubernetes",
                    "ninguno": "Nada (lo reinicio yo)"}
 NOMBRE_MODO = {"interna": "La genera la bóveda (interna)", "externa": "Viene de fuera, la pego yo (externa)",
                "derivada": "Se calcula a partir de otra (derivada)", "no_rotar": "No se cambia nunca (no_rotar)",

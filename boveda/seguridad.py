@@ -49,8 +49,13 @@ def validar_nombre(nombre: str) -> str:
     return nombre
 
 
-def validar_variable(var: str) -> str:
+def validar_variable(var: str, secret: bool = False) -> str:
+    """`secret` (0.15.0): la clave de un Secret de Kubernetes, que puede ir en minúsculas y con puntos o guiones."""
     var = (var or "").strip()
+    if secret:
+        if not VARIABLE_ENV.fullmatch(var) or len(var) > 64:
+            raise EntradaInvalida("La clave de un Secret: letras, cifras, _, puntos y guiones, empezando por letra.")
+        return var
     if not VARIABLE_OK.match(var) or len(var) > 64:
         raise EntradaInvalida("La variable tiene que cumplir [A-Z][A-Z0-9_]*.")
     return var
@@ -73,7 +78,7 @@ UNIDAD_OK = re.compile(r"^[A-Za-z0-9@_][A-Za-z0-9@_.-]*$")
 UNIDAD_WEB = re.compile(r"[A-Za-z0-9@_][A-Za-z0-9@_.-]{0,127}")
 # 0.7.2: el nombre de una variable tal como puede estar en un .env ajeno (Explorar); la bóveda solo gestiona como
 # secreto las que cumplen VARIABLE_OK.
-VARIABLE_ENV = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+VARIABLE_ENV = re.compile(r"(?=.{1,128}\Z)[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*")
 PALABRAS_SECRETAS = ("PASSWORD", "PASSWD", "PASS", "PWD", "SECRET", "TOKEN", "KEY", "PRIVATE", "CREDENTIAL", "SALT",
                      "CLAVE", "CONTRASENA", "AUTH", "DSN", "DATABASE_URL", "WEBHOOK", "KEYS", "HASH", "SESSION",
                      "SIGNING", "COOKIE", "CERT")

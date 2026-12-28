@@ -71,7 +71,7 @@ def h(x: str) -> str:
 # y el secreto no se escribe: la regla de la captura no se relaja, solo admite una forma más fuerte.
 LONGITUD_HMAC = 16
 RUTA_OK = re.compile(r"^/[A-Za-z0-9_./@+-]{1,255}$")
-VAR_OK = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+VAR_OK = re.compile(r"^(?=.{1,64}\Z)[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*\Z")   # 0.15.0: con puntos y guiones (un Secret)
 
 
 def coincide_huella(esperada: str, valor, pimienta: bytes | None):
@@ -208,6 +208,8 @@ def _main_comparar() -> int:
 # ── 0.7.2: importar un .env entero ──────────────────────────────────────────────────────────────────────────
 
 LINEA_ENV = re.compile(r"(export[ \t]+)?([A-Za-z_][A-Za-z0-9_]{0,127})=(.*)")
+# 0.15.0: en un Secret de Kubernetes todo es un secreto, y sus claves se llaman también `admin-password` o `tls.crt`.
+LINEA_SECRET = re.compile(r"()((?=[^=]{1,128}=)[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*)=(.*)")
 SECRETO_OK = re.compile(r"[a-z0-9_]{1,64}")
 MAX_IMPORTAR = 256 << 10
 
@@ -237,19 +239,19 @@ def exigir_importable(texto: str) -> None:
                           "máquina antes de importarlo")
 
 
-def lineas_raras(texto: str) -> list:
+def lineas_raras(texto: str, linea_env=LINEA_ENV) -> list:
     """Los números de las líneas que no son ni VARIABLE=valor, ni un comentario, ni una línea vacía."""
     return [n for n, l in enumerate(lineas(texto.replace("\r\n", "\n")), 1)
-            if l.strip() and not l.lstrip().startswith("#") and not LINEA_ENV.fullmatch(l)]
+            if l.strip() and not l.lstrip().startswith("#") and not linea_env.fullmatch(l)]
 
 
-def variables_de_env(texto: str) -> list:
+def variables_de_env(texto: str, linea_env=LINEA_ENV) -> list:
     """[{nombre, gestionable, motivo}] en el orden del fichero. Gestionable = se puede guardar como secreto: nombre en
-    mayúsculas, una sola vez, sin `export` y con un valor de una línea."""
+    mayúsculas (en un Secret, cualquiera), una sola vez, sin `export` y con un valor de una línea."""
     vistas, salida = {}, []
     exigir_importable(texto)
     for linea in lineas(texto.replace("\r\n", "\n")):
-        m = LINEA_ENV.fullmatch(linea)
+        m = linea_env.fullmatch(linea)
         if not m or linea.startswith("#"):
             continue
         nombre = m.group(2)
@@ -257,20 +259,22 @@ def variables_de_env(texto: str) -> list:
             vistas[nombre]["gestionable"], vistas[nombre]["motivo"] = False, "está más de una vez"
             continue
         motivo = ("lleva «export»" if m.group(1) else
-                  "el nombre no está en mayúsculas" if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", nombre) else
+                  "el nombre no está en mayúsculas" if linea_env is LINEA_ENV
+                  and not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", nombre) else
+                  "el nombre es demasiado largo" if len(nombre) > 64 else
                   "está vacía" if not m.group(3).strip() else "")
         vistas[nombre] = {"nombre": nombre, "gestionable": not motivo, "motivo": motivo}
         salida.append(vistas[nombre])
     return salida
 
 
-def plantilla_importada(texto: str, secretos: dict) -> tuple:
+def plantilla_importada(texto: str, secretos: dict, linea_env=LINEA_ENV) -> tuple:
     """El .env de un servicio que ya existe -> (plantilla, {VAR: valor}). Las líneas de `secretos` ({VAR: nombre del
     secreto}) pasan a `VAR=${SECRET:nombre}` (con las comillas que tenían); las demás se quedan tal cual: son
     configuración, y la persona lo ha decidido así. Los comentarios de la máquina no pasan: el render nunca los entrega,
     y uno como `# CLAVE_VIEJA=…` se guardaba en claro y se subía al remoto (auditoría 2026-12). NoSeImporta si una
     variable pedida no se puede gestionar."""
-    disponibles = {v["nombre"]: v for v in variables_de_env(texto)}
+    disponibles = {v["nombre"]: v for v in variables_de_env(texto, linea_env)}
     for var, nombre in secretos.items():
         v = disponibles.get(var)
         if v is None:
@@ -283,7 +287,7 @@ def plantilla_importada(texto: str, secretos: dict) -> tuple:
     for linea in lineas(texto.replace("\r\n", "\n")):
         if linea.lstrip().startswith("#"):
             continue
-        m = LINEA_ENV.fullmatch(linea)
+        m = linea_env.fullmatch(linea)
         if m and not linea.startswith("#") and m.group(2) in secretos:
             crudo = m.group(3)
             q = _comillas(crudo)
@@ -318,20 +322,21 @@ def importar_env(pedido) -> dict:
     if secretos is not None and (not isinstance(secretos, dict) or not secretos or len(secretos) > 300
                                  or not all(isinstance(k, str) and isinstance(v, str) for k, v in secretos.items())):
         return {"ok": False, "motivo": "secretos: un objeto {VARIABLE: nombre} no vacío"}
+    forma = LINEA_SECRET if ruta.startswith("/kubernetes/") else LINEA_ENV
     try:
         texto = _leer_env_entero(ct, ruta)
         if len(texto) > MAX_IMPORTAR:
             raise NoSeImporta("el fichero es demasiado grande para importarlo")
         if secretos is None:
-            return {"ok": True, "variables": variables_de_env(texto)}
+            return {"ok": True, "variables": variables_de_env(texto, forma)}
         pim = _huellas.cargar_pimienta()
         if pim is None:
             raise NoSeImporta("sin la pimienta de las huellas no se puede comprobar lo que se guarda")
-        plantilla, valores = plantilla_importada(texto, secretos)
+        plantilla, valores = plantilla_importada(texto, secretos, forma)
         # La misma regla que la captura (`valor_env` y la huella de `coincide_huella`): lo que se declara es lo que
         # luego se comprueba al escribir.
         huellas = {var: _huellas.hp((valor_env(texto, var) or "").rstrip("\n"), pim) for var in valores}
-        return {"ok": True, "plantilla": plantilla, "huellas": huellas, "raras": lineas_raras(texto)}
+        return {"ok": True, "plantilla": plantilla, "huellas": huellas, "raras": lineas_raras(texto, forma)}
     except (NoSeImporta, ErrorRemoto) as e:
         return {"ok": False, "motivo": str(e)[:300]}
     finally:
