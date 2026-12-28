@@ -122,17 +122,21 @@ class Cluster:
 
 
 def en_este_proceso(monkeypatch):
-    """Los pasos que una rotación lanza como procesos hijos, aquí mismo: un hijo no vería el ssh de mentira."""
+    """Los pasos que una rotación lanza como procesos hijos, aquí mismo: un hijo no vería el ssh de mentira. Cada uno empieza
+    sin nada en memoria, como un proceso nuevo: `vivo` recuerda con quién habló, y si lo hizo otra prueba ya no es este servidor."""
     import importlib
+    from unittest import mock
 
     from boveda.motor.rotacion import _orden
+    from boveda.motor.verificacion import vivo
 
     def correr(cmd, cwd, entrada=None, tiempo=400):
         modulo = cmd[cmd.index("-m") + 1]
         out, err, antes = io.StringIO(), io.StringIO(), (sys.argv, sys.stdin)
         sys.argv, sys.stdin = [modulo, *cmd[cmd.index("-m") + 2:]], io.StringIO(entrada or "")
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    mock.patch.multiple(vivo, _TRANSPORTE=[], _VIVO={}):
                 try:
                     m = importlib.import_module(modulo)
                     rc = m.main(sys.argv[1:]) if m.main.__code__.co_argcount else m.main()
