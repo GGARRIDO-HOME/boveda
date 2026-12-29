@@ -300,6 +300,8 @@ def _entrada(seccion: str, nombre, e) -> list[str]:
     p += _tipo(donde, seccion, e)
     if "procedimiento" in e and not isinstance(e["procedimiento"], str):
         p.append(f"{donde}: `procedimiento` tiene que ser texto")
+    if "proveedor" in e and not isinstance(e["proveedor"], str):
+        p.append(f"{donde}: `proveedor` tiene que ser texto")
     pf = e.get("prueba_funcional")
     if pf is not None and not isinstance(pf, (str, dict)):
         p.append(f"{donde}: `prueba_funcional` es un texto o un diccionario")

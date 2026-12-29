@@ -47,13 +47,14 @@ SHA256:K2tCYGVWsdL5MktxxU4WgmRW3hi8vTldZ5v/QTf1+bM
 ## Qué hace
 
 La web (0.8, [`docs/INTERFAZ-0.8.md`](docs/INTERFAZ-0.8.md)) tiene un menú lateral: Resumen, Infraestructura,
-Servicios, Secretos, Claves SSH, Dependencias, Operaciones, Actividad, Miembros y Configuración, con un buscador
+Servicios, Secretos, Proveedores, Claves SSH, Dependencias, Operaciones, Actividad, Miembros y Configuración, con un buscador
 (Ctrl+K) en la cabecera.
 
 - **Sin desbloquear:**
   - **Resumen y Operaciones:** lo que hay que revisar, por fases. **Diagnóstico** (en Configuración): huellas,
     coherencia, verificar, diferencias detectadas, estado del motor y operaciones abiertas.
   - **Secretos y su ficha**, **Claves SSH** y el mapa de **Dependencias**.
+  - **Proveedores:** quién da cada clave (LiteLLM, OpenRouter, GitHub…), qué servicios la usan y cuáles se comparten.
   - **Servicios y su ficha:** qué variables pide cada uno y a qué secreto
     apunta cada una. Los de `mundo: desarrollo` llevan la etiqueta «visible
     para los agentes».

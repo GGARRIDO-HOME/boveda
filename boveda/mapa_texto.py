@@ -323,6 +323,20 @@ def marcar_campo(texto: str, nombre: str, campo: str, valor) -> str:
     return _verificar("\n".join(lineas), esperado, f"marcar {campo}")
 
 
+def quitar_campo(texto: str, nombre: str, campo: str) -> str:
+    """Quita `campo: valor` (escalar, en su línea) de la entrada de un secreto. Si no está, el texto sale igual."""
+    previo = _cargar(texto)
+    seccion = seccion_de(previo, nombre)
+    if not seccion:
+        raise EdicionImposible(f"«{nombre}» no está en el mapa")
+    lineas = texto.split("\n")
+    i, fin = _limites_entrada(lineas, seccion, nombre)
+    lineas[i + 1:fin] = [x for x in lineas[i + 1:fin] if not re.match(rf"^    {re.escape(campo)}:", x)]
+    esperado = dict(previo)
+    esperado[seccion] = {**previo[seccion], nombre: {k: v for k, v in (previo[seccion][nombre] or {}).items() if k != campo}}
+    return _verificar("\n".join(lineas), esperado, f"quitar {campo}")
+
+
 # ── Programas (ficha) ─────────────────────────────────────────────────────────
 
 def _lineas_clave(clave: str, valor) -> list:

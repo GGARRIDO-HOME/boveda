@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.16.0
+Seguridad: no
+
+De quién es cada clave y qué servicios la usan. No cambia el receptor: no hay que volver a pegar nada en los nodos. La versión mínima
+sigue en v0.9.10.
+
+- **«Proveedores»**, en el menú: agrupa las claves por quien las da (LiteLLM, OpenRouter, GitHub, Telegram…) o por el servicio que las usa.
+- **Avisa de la clave que comparten varios servicios**: el proveedor no puede decir cuál de ellos la usa, y al cambiarla hay que cambiarla en todos.
+- **Avisa cuando otros servicios entran con la clave propia de uno**, como la maestra de LiteLLM: quien la tiene puede administrarlo.
+- **No hay que rellenar nada.** La bóveda deduce el proveedor de la dirección de la prueba o del panel, o del nombre del secreto. Si se equivoca, se corrige
+  en la ficha («Cambiar el proveedor»), y también se puede escribir al dar de alta. Queda en el registro, en `proveedor`.
+- Solo lee lo que la bóveda ya tiene apuntado: no pregunta nada al proveedor ni sabe cuánto se gasta.
+
 ## 0.15.0
 Seguridad: no
 

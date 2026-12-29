@@ -175,7 +175,9 @@ li.maquina:first-child { border-top: 0; }
 ul.programas { list-style: none; margin: .3rem 0 0 .5rem; padding: 0 0 0 .9rem; border-left: 2px solid var(--linea);
                display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; }
 .maquina-cab a { font-size: 1.02rem; text-decoration-thickness: 1px; }
-section.nodo h2 a { text-decoration-thickness: 1px; }
+section.nodo h2 a, section.nodo h3 a { text-decoration-thickness: 1px; }
+section.nodo h3 { margin: 0 0 .3rem; }
+ul.filas .etiquetas { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
 section.nodo h2 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 details.cabe { margin: .4rem 0; }
 details.cabe > summary { cursor: pointer; color: var(--acento); display: list-item; }

@@ -79,6 +79,7 @@ El nombre va en minúsculas, cifras y `_`.
 | `prueba_funcional` | texto o dict | no | Cómo comprobar que el valor funciona (petición HTTP sin el valor en `argv`) |
 | `rol` | texto | no | El rol de base de datos, en `postgres` y `mysql` |
 | `panel`, `revocar` | texto | no | Dónde se rota y dónde se revoca el viejo, en `externa` |
+| `proveedor` | texto | no | Quién da la clave (`OpenRouter`, `GitHub`, un servicio de aquí). Sin él, la bóveda lo deduce de la dirección de la prueba o del panel, o del nombre. `ninguno`: no es de un proveedor |
 | `aviso_rotacion`, `nota` | texto | no | Lo que hay que saber antes de rotar |
 | `captura` | lista | no | De dónde se adopta el valor si solo existe en un guest |
 | `rotado` | fecha | no | Última rotación |

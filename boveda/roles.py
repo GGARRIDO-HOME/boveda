@@ -54,6 +54,7 @@ def _tabla() -> dict:
               "agentes_web.propuesta_rechazar", "agentes_web.propuesta_ensayo", "agentes_web.propuesta_aplicar",
               "agentes_web.propuesta_cerrar_rotacion", "agentes_web.propuesta_valor", "agentes_web.propuesta_valor_post",
               "vistas_web.buscar", "vistas_web.claves_ssh", "vistas_web.claves_ssh_mirar", "vistas_web.configuracion",
+              "proveedores_web.pagina", "proveedores_web.poner",
               "vistas_web.dependencias", "vistas_web.miembros", "vistas_web.operaciones", "nodos_web.nodo"):
         t[v] = APROBAR
     for v in ("aceptar", "aceptar_motor", "arranque", "arranque_post", "conectar",

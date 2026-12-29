@@ -71,8 +71,8 @@ def _menu(html):
 def test_el_menu_lateral_del_prototipo(abierto):
     """0.8: Resumen · Gestión · Supervisión · Miembros y Configuración, sin «Más»; lo demás cuelga de Configuración."""
     menu = _menu(abierto.get("/").get_data(as_text=True))
-    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/claves-ssh", "/actividad", "/miembros",
-             "/configuracion"]                     # 0.8.14: sin Dependencias ni Operaciones
+    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/proveedores", "/claves-ssh", "/actividad",
+             "/miembros", "/configuracion"]        # 0.8.14: sin Dependencias ni Operaciones. 0.16.0: con Proveedores
     assert re.findall(r'href="([^"]+)"', menu) == rutas
     assert menu.count('aria-current="page"') == 1 and 'href="/" aria-current="page"' in menu
     assert ">Servicios<" in menu and "Programas" not in menu and "menu-mas" not in menu
@@ -84,7 +84,7 @@ def test_el_menu_lateral_del_prototipo(abierto):
                           ("/programas/tienda", "/programas"), ("/secretos/api_token", "/secretos"),
                           ("/salud", "/configuracion"), ("/nodos", "/infraestructura"),
                           ("/destinos", "/infraestructura"), ("/agentes", "/miembros"), ("/aceptar", "/"),
-                          ("/claves-ssh/entrada", "/claves-ssh")):
+                          ("/claves-ssh/entrada", "/claves-ssh"), ("/proveedores", "/proveedores")):
         assert f'href="{seccion}" aria-current="page"' in _menu(abierto.get(ruta).get_data(as_text=True)), ruta
 
 

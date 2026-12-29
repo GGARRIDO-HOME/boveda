@@ -112,7 +112,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     # helpers de este fichero, así que se importan aquí, cuando ya está cargado.
     from . import agentes_web, avisos_web, destinos_web, nodos_web, repositorio_web, versiones_web, vistas_web
     from . import firma_web
-    from . import miembros_web, proponer_web
+    from . import miembros_web, proponer_web, proveedores_web
     from . import root_web
     from .api_agentes import bp as bp_api
     if config.acceso == "clave":
@@ -133,6 +133,7 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
     app.register_blueprint(firma_web.bp)         # 0.9.2: Configuración › Firma y la página que firma un lote
     app.register_blueprint(miembros_web.bp)      # 0.13.0: invitar, cambiar el papel y quitar a una persona
     app.register_blueprint(proponer_web.bp)      # 0.13.0: la bóveda de quien solo propone
+    app.register_blueprint(proveedores_web.bp)   # 0.16.0: de quién es cada clave y qué servicios la usan
     app.register_blueprint(root_web.bp)          # 0.9.3: «Root (firmado)» en máquinas y nodos
     return app
 
@@ -617,6 +618,9 @@ def ficha(nombre: str, seccion: str, e, vault: dict) -> dict:
         # 0.7.3: una clave (ssh, wireguard). La pública no es secreta: se enseña, con su huella.
         "tipo": str(e.get("tipo") or ""), "publica": str(e.get("publica") or ""),
         "huella_publica": _huella_publica(e),
+        # 0.16.0: quién da la clave, si se ha escrito (boveda/proveedores.py lo deduce cuando no), y si es un secreto o
+        # un identificador que viaja con ellos.
+        "proveedor": str(e.get("proveedor") or ""), "es_secreto": e.get("es_secreto") is not False,
     }
 
 
@@ -2385,10 +2389,12 @@ def _registrar(app: Flask) -> None:
                                 and x["var"] == d.get("var")), "sin verificar")
         ops = {e["op"] for e in ext("diario").leer() if e.get("evento") == "abrir" and e.get("secreto") == nombre}
         historia = [e for e in ext("diario").leer() if e.get("op") in ops]
+        from . import proveedores_web
         from . import vistas_web as VW
         # 0.8.14 (I2): el mapa de Dependencias (secreto → servicios → máquinas), aquí, encima de su tabla.
         mapa = VW.diagrama(f, arbol()) if f["destinos"] else None
         return render_template("secreto.html", s=f, historia=historia, pendientes_bd=copias_pendientes(nombre),
+                               **proveedores_web.para_la_ficha(nombre),
                                nombre=nombre, mapa=mapa, migas=[("Secretos", url_for("lista_secretos"))])
 
     @app.get("/programas")
@@ -2622,7 +2628,8 @@ def _registrar(app: Flask) -> None:
     @requiere_desbloqueo
     def nuevo_secreto():
         tipo = request.args.get("tipo", "")             # 0.8.14 (A12): «Nueva clave» llega con el tipo elegido
-        return render_template("nuevo_secreto.html", modos=S.MODOS, alfabetos=sorted(S.ALFABETOS),
+        from . import proveedores_web
+        return render_template("nuevo_secreto.html", proveedores=proveedores_web.sugeridos(), modos=S.MODOS, alfabetos=sorted(S.ALFABETOS),
                                tipos=CL.TIPOS, NOMBRE_TIPO=CL.NOMBRE_TIPO, tipo=tipo if tipo in CL.TIPOS else "")
 
     def _alta(nombre: str, seccion: str, modo: str, valor: bytearray, destinos: list, extra: dict) -> list:
@@ -2653,6 +2660,9 @@ def _registrar(app: Flask) -> None:
                 if "\n" in v or len(v) > 500:
                     raise S.EntradaInvalida(f"El campo {campo} es demasiado largo o tiene saltos de línea.")
                 extra[campo] = v
+        from . import proveedores_web
+        if proveedor := proveedores_web.leer(request.form.get("proveedor")):
+            extra["proveedor"] = proveedor
         tipo = request.form.get("tipo", "")
         if tipo and tipo not in CL.TIPOS:
             raise S.EntradaInvalida("Tipo de clave desconocido.")

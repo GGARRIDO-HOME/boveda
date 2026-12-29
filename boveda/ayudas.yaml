@@ -367,6 +367,22 @@ destino.formato:
   que: "fichero y pem escriben el fichero entero. yaml, php, env_ml y yaml_lista cambian una línea. clave_ssh escribe una clave privada SSH. authorized_keys pone la pública en las claves de un usuario. wireguard cambia PrivateKey y wireguard_par cambia PublicKey en el [Peer] marcado con «# boveda: MARCA»."
   cuidado: "authorized_keys solo vale si en esa máquina se instaló la receptora con --ssh-usuario para ese usuario. La privada se entrega fuera de .ssh y se usa con IdentityFile."
 
+secreto.proveedor:
+  titulo: "Quién da esta clave"
+  que: "El servicio que la acepta: OpenRouter, GitHub, o uno tuyo como LiteLLM. Con esto «Proveedores» agrupa las claves y dice qué servicios usan cada una."
+  dudas: "Déjalo vacío: la bóveda lo deduce de la dirección de la prueba, del panel o del nombre del secreto."
+  cuidado: "Nada se rompe: es solo una etiqueta y se cambia cuando quieras."
+
+proveedores.compartida:
+  titulo: "Una clave para varios"
+  que: "Dos servicios o más usan la misma clave. El proveedor no puede decirte cuál de ellos la ha usado, y al cambiarla hay que cambiarla en todos a la vez."
+  dudas: "Si el proveedor te deja crear varias claves, crea una para cada servicio."
+
+proveedores.propia:
+  titulo: "La clave propia del servicio"
+  que: "Es la que el propio servicio lleva dentro, no una que te ha dado. Quien la tiene suele poder administrarlo: crear y borrar claves o gastar sin límite."
+  dudas: "Crea en ese servicio una clave para cada uno que lo use, y deja esta solo dentro de él."
+
 secreto.panel:
   titulo: "Dónde se gestiona"
   que: "Enlace a la página del proveedor donde se crea o se borra este valor. Abrirlo no cambia nada."
