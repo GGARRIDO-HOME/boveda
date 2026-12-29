@@ -37,6 +37,7 @@ from .. import registro
 from ..contrato import SIN_COMPARAR
 
 VERDE, ROJO, AMAR, GRIS, FIN = "\033[32m", "\033[31m", "\033[33m", "\033[90m", "\033[0m"
+RECIEN = "--recien-cambiado"        # lo pasa quien acaba de cambiar el valor
 
 
 def h(v: str) -> str:
@@ -998,6 +999,11 @@ def main() -> int:
                          d.get("servicio", ""), d.get("formato"),
                          d.get("seccion")))
 
+    # 0.16.1: recién cambiado un valor, el proceso de un servicio que reinicia su dueño tiene que seguir con el anterior. De
+    # él solo se mira que el fichero tenga el nuevo. Sin la opción (la pasada de cada día), sí sale DISTINTO o RANCIO.
+    suyos = registro.reinicia_el_dueno() if RECIEN in sys.argv else set()
+    esperan = set()
+
     # rutas de .env por CT, del registro, para no mantener otra lista
     rutas_ct = rutas_por_ct()
 
@@ -1061,6 +1067,18 @@ def main() -> int:
                       f"'{nombre}' no está en el vault (¿falta la clave 'infra'?)")
                 continue
             total += 1
+            if (ct, serv) in suyos and fmt in (None, "env_ml"):
+                ruta = _ruta(rutas_ct, ct, serv, fich)
+                real = leer_var_fichero(ct, ruta, var)
+                if real is not None and not vault.coincide(clave, real, plantilla, tolerante=fmt == "env_ml"):
+                    mal += 1
+                    print(f"    {ROJO}DISTINTO{FIN} {var:<26} el fichero {ruta} tiene otro valor")
+                    continue
+                sin += 1
+                esperan.add(f"{serv}@CT{ct}")
+                que = "escrito" if real is not None else "no se ha podido leer el fichero"
+                print(f"    {AMAR}PENDIENTE{FIN} {var:<26} {que}; {serv} lo usará cuando lo reinicies")
+                continue
             apar = vivo.get(var)
             if not apar:
                 # No esta en el entorno del contenedor. Muchos servicios leen su
@@ -1152,6 +1170,10 @@ def main() -> int:
             print(f"  Escribelo:  python3 ops/escribir-destino.py --formato fichero{FIN}")
         print()
         return 1
+
+    if esperan:
+        print(f"  {AMAR}SIN VERIFICAR: {', '.join(sorted(esperan))} sigue con el valor anterior hasta que lo reinicies.{FIN}\n")
+        return SIN_COMPARAR
 
     if secreto and not ok + ficheros_comparados:
         # Auditoría 2026-12 (S4b-04): aquí se decía «Todo coincide» con 0, y con eso una rotación se anotaba como

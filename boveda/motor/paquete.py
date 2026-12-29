@@ -923,8 +923,9 @@ class MotorPaquete(Motor):
         r = self._correr(self._mod(M_ESTADO, "estado"))
         return r, I.estado_cli(r.texto, r.rc)
 
-    def verificar(self, secreto: str | None = None):
-        args = self._mod(M_VIVO, "--por-huellas")
+    def verificar(self, secreto: str | None = None, recien: bool = False):
+        """`recien` (0.16.1): el valor se acaba de cambiar; un servicio que reinicia su dueño sale PENDIENTE, no DISTINTO."""
+        args = self._mod(M_VIVO, "--por-huellas", *(["--recien-cambiado"] if recien else []))
         if secreto:
             args += ["--secreto", S.validar_nombre(secreto)]
         r = self._correr(args, tiempo=900)

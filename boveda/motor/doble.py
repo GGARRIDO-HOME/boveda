@@ -21,7 +21,7 @@ import threading
 import yaml
 
 from .. import mapa_texto
-from .contrato import (CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
+from .contrato import (SIN_COMPARAR, CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
                        Resultado)
 
 MAPA_DOBLE = """# Mapa del doble. Este comentario tiene que sobrevivir a las ediciones.
@@ -236,12 +236,19 @@ class MotorDoble(Motor):
                 for d in (e or {}).get("destinos") or []:
                     yield n, d
 
-    def verificar(self, secreto=None):
+    def verificar(self, secreto=None, recien=False):
         self._exigir_anclado()
         self._anotar("verificar", secreto)
         f = self._fallo("verificar")
         filas = [{"ct": str(d["ct"]), "var": d.get("var", "—"), "estado": "OK" if not f else "DISTINTO"}
                  for _, d in self._destinos(secreto)]
+        # 0.16.1: recién cambiado, un servicio con `reinicio: ninguno` sigue con lo anterior, como en el motor de verdad.
+        desp = self.mapa().get("despliegues") or {}
+        for fila, (_, d) in zip(filas, self._destinos(secreto)):
+            if recien and not f and (desp.get(d.get("servicio")) or {}).get("reinicio") == "ninguno":
+                fila["estado"] = "PENDIENTE"
+        if any(x["estado"] == "PENDIENTE" for x in filas):
+            return Resultado(SIN_COMPARAR, "SIN VERIFICAR"), filas
         return (f or Resultado(0, "Todo coincide")), filas
 
     def ensayar_destino(self, destino):

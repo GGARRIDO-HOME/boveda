@@ -1321,12 +1321,29 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
     return resultados, avisos, ok, resultados[0]["ok"]
 
 
+DEJA_DE_ENTRAR = " Hazlo ya: la base de datos no le deja abrir conexiones nuevas con ella."
+
+
+def los_reinicia_su_dueno(nombre: str) -> list:
+    """0.16.1: los programas que usan el secreto y tienen «Nada (lo reinicio yo)»."""
+    m = motor().mapa()
+    desp = despliegues(m)
+    ent = (m.get("services") or {}).get(nombre) or (m.get("infrastructure") or {}).get(nombre) or {}
+    return sorted({f"{d['servicio']} en {d['ct']}" for d in ent.get("destinos") or [] if isinstance(d, dict)
+                   and desp.get(str(d.get("servicio")), {}).get("reinicio") == "ninguno"})
+
+
 def verificar_lo_nuevo(nombre: str) -> tuple:
     """Tras cambiar o rotar: ¿lo usan sus destinos? -> (ok, filas, avisos). No haber podido comparar nada no es un fallo
     (hay destinos sin lector, y tienen que poder rotarse), pero tampoco es «verificado»: se dice."""
-    r, filas = motor().verificar(nombre)
+    r, filas = motor().verificar(nombre, recien=True)
     if r.rc != SIN_COMPARAR:
         return r.ok, filas, []
+    suyos = los_reinicia_su_dueno(nombre)
+    if suyos:
+        modo = ((motor().mapa().get("services") or {}).get(nombre) or {}).get("rotacion")
+        return True, filas, [f"FALTA QUE REINICIES: {', '.join(suyos)}. El valor nuevo ya está en su sitio, pero hasta entonces sigue con el "
+                             "anterior." + {"externa": " No lo revoques antes.", "postgres": DEJA_DE_ENTRAR, "mysql": DEJA_DE_ENTRAR}.get(modo, "")]
     return True, filas, ["SIN VERIFICAR: la bóveda no sabe leer ninguno de sus destinos, así que no se ha comparado "
                          "nada. Comprueba a mano que el servicio funciona con el valor nuevo."]
 

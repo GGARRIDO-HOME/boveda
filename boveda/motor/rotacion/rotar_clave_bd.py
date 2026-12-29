@@ -465,7 +465,7 @@ def main() -> int:
         # Se muestran tambien las lineas de detalle (las que empiezan con
         # sangria): sin ellas, un UNHEALTHY no dice QUE contenedor falla, y
         # depurarlo obliga a reproducir el fallo a ciegas.
-        if any(x in l for x in ("backup:", "desplegado", "HEALTHY", "UNHEALTHY",
+        if any(x in l for x in ("backup:", "desplegado", "reinicio: ninguno", "HEALTHY", "UNHEALTHY",
                                 "IDENTICO", "ERROR", "Exited", "Restarting",
                                 "Created", "Dead", "unhealthy")):
             print(f"      {GRIS}{l.strip()}{FIN}")

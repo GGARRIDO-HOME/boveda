@@ -215,7 +215,7 @@ def entorno(toy, monkeypatch):
 
 def _sin_comprobaciones_en_vivo(monkeypatch, vivo=True, funcional=None):
     """Sustituye lo que toca a un CT: el proceso vivo, la prueba funcional y el reinicio."""
-    monkeypatch.setattr(rot, "verificar_vivo", lambda ct=None, secreto=None: vivo)
+    monkeypatch.setattr(rot, "verificar_vivo", lambda ct=None, secreto=None, recien=False: vivo)
     monkeypatch.setattr(rot, "prueba_funcional", lambda ent, valor, etiqueta="": funcional)
 
 

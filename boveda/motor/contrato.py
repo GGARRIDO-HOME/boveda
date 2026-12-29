@@ -119,7 +119,7 @@ class Motor(abc.ABC):
     def estado_cli(self) -> tuple: ...              # (Resultado, {"despliegues", "abiertas"})
 
     @abc.abstractmethod
-    def verificar(self, secreto: str | None = None) -> tuple: ...   # (Resultado, filas)
+    def verificar(self, secreto: str | None = None, recien: bool = False) -> tuple: ...   # (Resultado, filas)
 
     @abc.abstractmethod
     def ensayar_destino(self, destino: dict) -> tuple: ...

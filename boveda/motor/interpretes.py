@@ -117,7 +117,7 @@ def estado_cli(texto: str, rc: int) -> dict:
             "ninguna": "Ninguna operación abierta." in texto}
 
 
-_ESTADOS_VIVO = ("OK", "DISTINTO", "RANCIO", "n/d")
+_ESTADOS_VIVO = ("OK", "DISTINTO", "RANCIO", "PENDIENTE", "n/d")
 # 0.9.12: los de los ficheros sueltos y los de escritura manual. Antes la web no los leía: un fichero DISTINTO (el token del
 # CI del CT 917, cambiado en la máquina) solo se notaba en que la comprobación «encontró diferencias», sin decir cuál.
 _ESTADOS_FICHERO = ("OK", "DISTINTO", "NO EXISTE", "NO CAPTURADO", "BLOQUEADO", "SIN RESPUESTA")
@@ -147,7 +147,7 @@ def verificar(texto: str) -> list:
                 continue
             if ct is None:
                 continue
-            m = re.match(r"^(OK|DISTINTO|RANCIO|n/d)\s+([A-Za-z_][A-Za-z0-9_.:=-]*)", s)
+            m = re.match(r"^(OK|DISTINTO|RANCIO|PENDIENTE|n/d)\s+([A-Za-z_][A-Za-z0-9_.:=-]*)", s)
             if m:
                 filas.append({"ct": ct, "var": m.group(2), "estado": m.group(1), "tipo": "env"})
             if s.startswith("────") or s.startswith("variables de .env"):

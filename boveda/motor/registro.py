@@ -118,6 +118,12 @@ def despliegues(mapa: pathlib.Path | None = None) -> dict:
     return _despliegues(_leer(mapa))
 
 
+def reinicia_el_dueno(mapa: pathlib.Path | None = None) -> set:
+    """0.16.1: {(ct, servicio)} con `reinicio: ninguno`. La bóveda escribe su .env y no lo reinicia: hasta que lo haga su dueño
+    sigue con el valor anterior, y eso no es un fallo de quien rota."""
+    return {(str(e["ct"]), n) for n, e in despliegues(mapa).items() if e["reinicio"] == "ninguno"}
+
+
 def tablas_deployer(mapa: pathlib.Path | None = None) -> dict:
     """Las tablas de bash del desplegador. 0.8.7: con varios secundarios en un CT, CT_SVC2/CT_RUTA2 dan el primero;
     todos están en secundarios_por_ct()."""

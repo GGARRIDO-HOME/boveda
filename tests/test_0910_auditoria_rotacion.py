@@ -611,7 +611,7 @@ def test_verificar_desde_la_consola_no_autoriza_a_revocar_sin_haber_mirado(rotac
 
 
 def test_la_web_dice_sin_verificar_y_no_que_fallo(abierto, doble, monkeypatch):
-    monkeypatch.setattr(doble, "verificar", lambda secreto=None: (Resultado(4, "SIN VERIFICAR"), []))
+    monkeypatch.setattr(doble, "verificar", lambda secreto=None, recien=False: (Resultado(4, "SIN VERIFICAR"), []))
     html = abierto.post("/secretos/api_token/valor/ensayo", {"valor": "valor-nuevo-de-juguete-1",
                                                              "accion": "pegar"}).get_data(as_text=True)
     pendiente = re.search(r'name="pendiente" value="([^"]+)"', html).group(1)

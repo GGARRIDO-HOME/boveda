@@ -1,5 +1,16 @@
 # Cambios
 
+## 0.16.1
+Seguridad: no
+
+Rotar la clave de un servicio con «Nada (lo reinicio yo)». No cambia el receptor. La versión mínima sigue en v0.9.10.
+
+- **Ya no acaba en «no arrancó bien».** El valor nuevo se escribía, pero la bóveda pedía un reinicio que no le toca y dejaba la operación abierta. Ahora
+  termina, y dice qué servicios te falta reiniciar.
+- **Avisa de lo que pasa hasta entonces:** el servicio sigue con el valor anterior. Si es de un proveedor, no lo revoques todavía; si es de una
+  base de datos, reinícialo ya.
+- Si vuelves a rotar sin haberlo reiniciado, no lo hace y dice cuál falta.
+
 ## 0.16.0
 Seguridad: no
 

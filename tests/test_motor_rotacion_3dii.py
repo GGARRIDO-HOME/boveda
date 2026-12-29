@@ -71,9 +71,9 @@ def toy3(toy, entorno, monkeypatch):
 
 
 def _sin_vivo(monkeypatch, funcional=None):
-    monkeypatch.setattr(rot, "verificar_vivo", lambda ct=None, secreto=None: True)
+    monkeypatch.setattr(rot, "verificar_vivo", lambda ct=None, secreto=None, recien=False: True)
     monkeypatch.setattr(rot, "prueba_funcional", lambda ent, valor, etiqueta="": funcional)
-    monkeypatch.setattr(boveda_cli.rot, "verificar_vivo", lambda ct=None, secreto=None: True)
+    monkeypatch.setattr(boveda_cli.rot, "verificar_vivo", lambda ct=None, secreto=None, recien=False: True)
 
 
 def _argvs_con(entorno, texto):

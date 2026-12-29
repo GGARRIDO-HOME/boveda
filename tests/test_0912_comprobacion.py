@@ -71,7 +71,7 @@ def _veredicto(html, clase=None):
 
 
 def _con(doble, monkeypatch, ok, filas):
-    monkeypatch.setattr(doble, "verificar", lambda secreto=None: (Resultado(0 if ok else 1, ""), filas))
+    monkeypatch.setattr(doble, "verificar", lambda secreto=None, recien=False: (Resultado(0 if ok else 1, ""), filas))
 
 
 ND = [{"ct": "201", "var": "API_TOKEN", "estado": "OK", "tipo": "env"},

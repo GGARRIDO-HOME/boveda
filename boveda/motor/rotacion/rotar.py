@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 
 from .. import datos as _datos
 from ..lineas import lineas
-from .. import enlaces, entorno
+from .. import enlaces, entorno, registro
 from ..contrato import SE_PERDERIAN, SIN_COMPARAR
 from ..vault import cifrar as _cifrar
 from . import _orden
@@ -282,21 +282,23 @@ def prueba_funcional(ent, valor, etiqueta="") -> bool | None:
     return ok
 
 
-def verificar_vivo(ct=None, secreto=None):
+def verificar_vivo(ct=None, secreto=None, recien=False):
     """-> True si lo vivo usa lo del vault, False si no (o no se pudo mirar), y None si no hay nada que comparar: ningún
-    destino suyo tiene lector. None no es un sí: quien rota sigue, pero dice «sin verificar»."""
+    destino suyo tiene lector. None no es un sí: quien rota sigue, pero dice «sin verificar». `recien`: el valor se acaba de
+    cambiar, y un servicio que reinicia su dueño aún tiene el anterior."""
     cmd = [*_orden.PYTHON, "-m", "boveda.motor.verificacion.vivo"]
     if ct: cmd += ["--ct", str(ct)]
     if secreto: cmd += ["--secreto", secreto]
+    if recien: cmd.append("--recien-cambiado")
     r = correr(cmd, t=600)
     return None if r.returncode == SIN_COMPARAR else r.returncode == 0
 
 
-def mirar_vivo(cts, nombre) -> tuple:
+def mirar_vivo(cts, nombre, recien=False) -> tuple:
     """-> (el primer CT que NO usa lo del vault, o «»; los CT donde no se ha podido comparar nada)."""
     sin = []
     for c in cts:
-        v = verificar_vivo(c, nombre)
+        v = verificar_vivo(c, nombre, recien)
         if v is None:
             sin.append(c)
         elif not v:
@@ -307,9 +309,22 @@ def mirar_vivo(cts, nombre) -> tuple:
 def decir_vivo(cts_sin: list, bien: str) -> None:
     if cts_sin:
         print(f"      {AMAR}SIN VERIFICAR en {', '.join('CT' + c for c in cts_sin)}: ningún lector sabe mirar ese "
-              f"destino. Comprueba a mano que el servicio funciona.{FIN}")
+              f"destino, o lo reinicias tú. Comprueba a mano que el servicio funciona.{FIN}")
     else:
         print(f"      {VERDE}✓{FIN} {bien}")
+
+
+def los_reinicia_su_dueno(ent) -> list:
+    """0.16.1: «servicio@CT» de los destinos cuyo servicio tiene `reinicio: ninguno`. Hasta que su dueño los reinicie, probar el
+    valor nuevo contra ellos es probar el proceso viejo."""
+    suyos = registro.reinicia_el_dueno()
+    return sorted({f"{d['servicio']}@CT{d['ct']}" for d in (ent.get("destinos") or [])
+                   if isinstance(d, dict) and (str(d.get("ct")), d.get("servicio")) in suyos})
+
+
+def decir_reinicios(suyos: list) -> None:
+    if suyos:
+        print(f"  {AMAR}FALTA QUE REINICIES: {', '.join(suyos)}. Hasta entonces sigue con el valor anterior.{FIN}")
 
 
 def tutorial_externa(nombre, ent, valor_actual=None):
@@ -475,14 +490,16 @@ def _aplicar_derivada(nombre, ent, vault, viejo, linea, claro, destinos, cts) ->
         if r.returncode != 0:
             return revertir("Falló al escribir un destino")
     print(f"  4/6 comprobando contra el proceso vivo...")
-    mal, sin = mirar_vivo(cts, nombre)
+    mal, sin = mirar_vivo(cts, nombre, recien=True)
     if mal:
         return revertir(f"El CT{mal} no cogió el hash nuevo")
     decir_vivo(sin, "el proceso usa el hash nuevo")
     print(f"  5/6 la contraseña nueva tiene que abrir la prueba funcional...")
-    if prueba_funcional(ent, claro, "con la contraseña NUEVA") is False:
+    suyos = los_reinicia_su_dueno(ent)
+    if not suyos and prueba_funcional(ent, claro, "con la contraseña NUEVA") is False:
         return revertir("El proceso cogió el hash nuevo, pero la contraseña NO abre la prueba")
     print(f"\n  6/6 {VERDE}Rotado.{FIN} {nombre}: {h(viejo)} → {h(linea)}")
+    decir_reinicios(suyos)
     print(f"  {GRIS}Commitea el vault: git add vault/sops/services.sops.env && git commit{FIN}\n")
     return 0
 
@@ -705,7 +722,7 @@ def rotar(nombre, aplicar):
         if r.returncode != SE_PERDERIAN:
             desplegados.add(c)
         for l in r.stdout.splitlines():
-            if any(x in l for x in ("HEALTHY", "UNHEALTHY", "desplegado", "ERROR")):
+            if any(x in l for x in ("HEALTHY", "UNHEALTHY", "desplegado", "ERROR", "reinicio: ninguno")):
                 print(f"      {GRIS}{l.strip()}{FIN}")
         if r.returncode != 0:
             print(f"      {ROJO}{_orden.motivo(r)}{FIN}")
@@ -713,17 +730,19 @@ def rotar(nombre, aplicar):
             return 1
 
     print(f"  5/6 comprobando contra el proceso vivo...")
-    mal, sin = mirar_vivo(cts, nombre)
+    mal, sin = mirar_vivo(cts, nombre, recien=True)
     if mal:
         revertir(f"El CT{mal} no cogió el valor nuevo")
         return 1
     decir_vivo(sin, "el proceso usa el valor nuevo")
 
-    if prueba_funcional(ent, nuevo, "con el valor NUEVO") is False:
+    suyos = los_reinicia_su_dueno(ent)
+    if not suyos and prueba_funcional(ent, nuevo, "con el valor NUEVO") is False:
         revertir("El proceso cogió el valor nuevo, pero el valor NO SIRVE")
         return 1
 
     print(f"\n  6/6 {VERDE}Rotado.{FIN} {nombre}: {h(viejo)} → {h(nuevo)}")
+    decir_reinicios(suyos)
     print(f"  {GRIS}Commitea el vault: git add {_sops().relative_to(_d().raiz)} && git commit{FIN}\n")
     return 0
 

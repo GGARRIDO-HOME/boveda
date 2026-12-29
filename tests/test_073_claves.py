@@ -517,11 +517,11 @@ def test_rotar_una_clave_ssh_no_deja_a_nadie_fuera(monkeypatch, tmp_path, capsys
     monkeypatch.setattr(BC, "apuntar_publica",
                         lambda n, p: (orden.append(("publica", p)), ruta_mapa.write_text(
                             BC.con_publica(ruta_mapa.read_text(), n, p))))
-    monkeypatch.setattr(BC.rot, "verificar_vivo", lambda ct=None, secreto=None: orden.append(("verificar",)) or True)
+    monkeypatch.setattr(BC.rot, "verificar_vivo", lambda ct=None, secreto=None, recien=False: orden.append(("verificar",)) or True)
     monkeypatch.setattr(BC.rot, "prueba_funcional", lambda *a, **k: None)
     monkeypatch.setattr(BC.rot, "valor_del_vault", lambda n: (viejo, "services"))
     monkeypatch.setattr(BC.rot, "entrada", lambda n: ("services", mapa["services"]["deploy"]))
-    monkeypatch.setattr(BC.registro, "despliegues", lambda: {})
+    monkeypatch.setattr(BC.registro, "despliegues", lambda mapa=None: {})
     monkeypatch.setattr(BC, "_reiniciar", lambda ct, svc: orden.append(("reiniciar", ct)) or True)
     monkeypatch.setattr(BC, "_cerrar_si_listo", lambda op_, n: 0)
     monkeypatch.setattr(cerrojo, "escritor", lambda quien: __import__("contextlib").nullcontext())

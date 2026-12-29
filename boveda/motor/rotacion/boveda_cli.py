@@ -321,7 +321,12 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
             continue
         print(f"  CT{d['ct']} {d['formato']:<18} {d.get('fichero', '')}  {d.get('var') or ''}  → escritor de formato")
     reinicios = sorted({(ct, svc) for ct, svc, *_ in plan} | _reinicios_formato(formatos))
-    print(f"  Reinicios: {', '.join(f'{s}@CT{c}' for c, s in reinicios) or 'ninguno'}")
+    # 0.16.1: con `reinicio: ninguno` se pedía el reinicio igual; el desplegador se negaba y la rotación acababa en «no arrancó
+    # bien», abierta y con el valor ya escrito.
+    suyos = rot.los_reinicia_su_dueno(rot.entrada(nombre)[1] or {})
+    reinicios = [(c, s) for c, s in reinicios if f"{s}@CT{c}" not in suyos]
+    print(f"  Reinicios: {', '.join(f'{s}@CT{c}' for c, s in reinicios) or 'ninguno'}"
+          + (f" · lo reinicias tú: {', '.join(suyos)}" if suyos else ""))
     for k in bd:
         print(f"  {AMAR}Copia en base de datos: {k} → paso manual (bloquea el cierre hasta marcarlo){FIN}")
     if isinstance(pf, dict) and pf.get("tipo") == "http":
@@ -343,6 +348,8 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
                 print(f"      {AMAR}SIN VERIFICAR: ningún lector sabe mirar sus destinos.{FIN}")
             elif not vivo:
                 print(f"  {ROJO}Deriva previa: no se rota encima de ella (arréglala primero).{FIN}")
+                if suyos:
+                    print(f"  {AMAR}Reinicia antes: {', '.join(suyos)}. Puede que siga con el valor de antes.{FIN}")
                 return 1
             # Si la prueba no pasa con el valor de hoy, la prueba está mal, no el
             # secreto: sin esta pasada, una prueba rota parece una rotación rota.
@@ -420,16 +427,17 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
                 return 1
             diario.paso(op, f"{d['ct']}:{d.get('fichero', '')}", "aplicado", huellas.h(nuevo))
         print(f"  4/5 comprobando contra el proceso vivo...")
-        vivo = rot.verificar_vivo(secreto=nombre)
+        vivo = rot.verificar_vivo(secreto=nombre, recien=True)
         if vivo is False:
             print(f"  {ROJO}El proceso no usa el valor nuevo. Operación ABIERTA (reanudar).{FIN}")
             return 1
-        if not funciona_tras_arrancar(rot, ent, nuevo):
+        if not suyos and not funciona_tras_arrancar(rot, ent, nuevo):
             print(f"  {ROJO}El proceso cogió el valor, pero NO SIRVE. Operación ABIERTA.{FIN}")
             return 1
         diario.paso(op, "verificado", "ok" if vivo else SIN_VERIFICAR)
         print(f"  5/5 {VERDE}Rotado{FIN} {nombre}: huella nueva {huellas.h(nuevo)}")
-        if not vivo:
+        rot.decir_reinicios(suyos)
+        if not vivo and not suyos:
             print(f"  {AMAR}SIN VERIFICAR: ningún lector sabe mirar sus destinos. Comprueba a mano que el servicio "
                   f"funciona.{FIN}")
         print(f"  {GRIS}Commitea: git add vault/sops/services.sops.env ops/vault-mapa.yaml && git commit{FIN}\n")

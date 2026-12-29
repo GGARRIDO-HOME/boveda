@@ -104,7 +104,7 @@ def desplegar(nombre, ent, valor) -> bool:
         print(f"  {G}desplegando el .env del CT{ct}...{FIN}")
         r = correr([*_orden.PYTHON, "-m", "boveda.motor.desplegador", ct, "--aplicar", "--desatendido"])
         for l in r.stdout.splitlines():
-            if any(x in l for x in ("desplegado", "HEALTHY", "UNHEALTHY", "ERROR")):
+            if any(x in l for x in ("desplegado", "HEALTHY", "UNHEALTHY", "ERROR", "reinicio: ninguno")):
                 print(f"      {G}{l.strip()}{FIN}")
         ok = ok and r.returncode == 0
     for d in (ent.get("destinos") or []):

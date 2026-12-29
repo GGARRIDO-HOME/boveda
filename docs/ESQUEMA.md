@@ -158,7 +158,8 @@ despliegues:
   - `kubernetes` (0.15.0): `env` es un `Secret`, `/kubernetes/ESPACIO/SECRET`, y `ct`, la máquina de «Destinos» que tiene `kubectl`.
     Reinicia lo que lo usa ([`KUBERNETES.md`](KUBERNETES.md)). No admite `unidad`.
   - `ninguno`: no reinicia ni comprueba nada. El `.env` se escribe y el servicio sigue con el
-    anterior hasta que alguien lo reinicie. No admite `unidad`, ni `prueba_funcional`.
+    anterior hasta que alguien lo reinicie. No admite `unidad`, ni `prueba_funcional`. Al rotar, la bóveda comprueba que el
+    valor nuevo ha llegado al fichero y dice qué servicios faltan por reiniciar; no prueba el valor contra ellos (0.16.1).
 - `prueba_funcional` (opcional, solo en un programa) es una petición HTTP que se hace **dentro del
   CT**, con `curl`, después de reiniciar y si el healthcheck pasa:
 

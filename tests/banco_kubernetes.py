@@ -111,6 +111,7 @@ class Cluster:
         estado.mkdir(exist_ok=True)
         DS.guardar(estado, NOMBRE, host="192.0.2.30", puerto=22, usuario="root", modo=modo, tipo="ssh-ed25519", blob=ED)
         monkeypatch.setenv(elegir.VARIABLE, str(estado / "nodos-conectados.json"))
+        monkeypatch.setenv("BOVEDA_DIARIO", str(tmp / "diario"))       # si no, el de quien lanza las pruebas
 
         def correr(argv, entrada, tope, tiempo=of.TIEMPO, env=None):
             if argv[0] != "ssh":
