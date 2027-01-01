@@ -512,8 +512,15 @@ pantallas y media). Reglas para todas las fichas:
    guarda la huella de la última vez que las dos coincidían (`comparaciones.json`).
 6. **Se aplica por servicio:** el desplegador toca solo los de `--solo`, o los que usan el secreto de `--de`. Sin ninguno de los dos, todos, como antes.
 
-Se dejaron como estaban las pantallas que hacen una sola cosa: Servicios, Actividad, Configuración, Versiones, Repositorio, Avisos, Firma y Ayuda. Para la 0.18.0:
-Secretos agrupados por servicio o por proveedor (absorbe «Proveedores»), Infraestructura y nodos, «Nuevo servicio» y Miembros.
+Se dejaron como estaban las pantallas que hacen una sola cosa: Servicios, Actividad, Configuración, Versiones, Repositorio, Avisos, Firma y Ayuda.
+
+## 0.18.0: las listas
+
+- **Secretos por grupos plegados** (`boveda/agrupar.py`): por servicio, por proveedor (absorbe «Proveedores») o en una lista. Con 123 secretos pasa de once
+  pantallas a dos y media. Un secreto compartido sale en todos sus grupos y cuenta una vez. Al buscar se abren los que casan.
+- **Infraestructura:** una fila por máquina; las que no tienen servicios, plegadas. Lo que la bóveda hace sola con un nodo, en su menú.
+- **«Nuevo servicio»** empieza por elegir la máquina y usa su ficha («Añadir servicio»), en vez de otro formulario.
+- **Miembros:** personas y agentes, en dos pestañas. Los agentes solo los ve quien administra y con la bóveda abierta.
 
 ## Siguiente paso
 

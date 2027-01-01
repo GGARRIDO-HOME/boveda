@@ -1,5 +1,21 @@
 # Cambios
 
+## 0.18.0
+Seguridad: no
+
+Las listas, con las mismas reglas que las fichas de la 0.17.0. No cambia el receptor: no hay que volver a pegar nada en los nodos. La
+versión mínima sigue en v0.9.10.
+
+- **Secretos, agrupados por el servicio que los usa.** Cada grupo dice cuántos tiene y cómo están, y se abre al pulsarlo o al buscar. Un secreto que usan
+  varios sale en cada uno, y dice dónde más está. La tabla de antes sigue en «En una lista».
+- **«Proveedores» ya no es otra página:** es «Agrupar por › Proveedor», en Secretos. Sigue diciendo quién da cada clave, qué servicios la usan y cuáles se
+  comparten. Los enlaces de antes llevan allí.
+- **Infraestructura, una fila por máquina,** con sus servicios y si coincide. Las que no tienen servicios salen plegadas. Lo que la bóveda ya hace sola con un
+  nodo está en su menú «Más».
+- **La página de un nodo** va por pestañas: sus máquinas y sus ajustes.
+- **«Nuevo servicio» empieza por la máquina:** la eliges y te ofrece buscar lo que ya hay en ella. Antes pedía su número y lo demás, a mano.
+- **Los agentes están en Miembros,** en su pestaña, con lo que pueden hacer, desde dónde entran y «Revocar».
+
 ## 0.17.0
 Seguridad: no
 

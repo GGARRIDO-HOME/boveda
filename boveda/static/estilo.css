@@ -751,3 +751,23 @@ label.casilla input { width: 1.2rem; height: 1.2rem; flex: none; margin: 0; }
 .hoja-cuerpo details.opcion { border-radius: 10px; } .hoja-cuerpo details.opcion button[type=submit] { display: block; margin-top: .9rem; }
 details.opcion > summary { list-style: none; } details.opcion > summary::-webkit-details-marker { display: none; }
 details.opcion > summary::before { content: "▸"; margin-right: .5rem; color: var(--suave); } details.opcion[open] > summary::before { content: "▾"; }
+
+/* 0.18.0: la lista de Secretos por grupos plegados, y el conmutador de «Agrupar por». */
+.pildoras { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 1rem; }
+.pildoras a { padding: .35rem .8rem; border: 1px solid var(--linea); border-radius: 999px; text-decoration: none; color: var(--texto); font-size: .92rem; background: var(--caja); }
+.pildoras a[aria-current] { border-color: var(--acento); color: var(--acento); background: var(--claro); font-weight: 600; }
+details.grupo { background: var(--caja); border: 1px solid var(--linea); border-radius: 14px; margin: .6rem 0; box-shadow: var(--sombra); }
+details.grupo > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; padding: .8rem 1.3rem; cursor: pointer; list-style: none; min-height: 44px; }
+details.grupo > summary::-webkit-details-marker { display: none; }
+details.grupo > summary::after { content: "▸"; margin-left: auto; color: var(--suave); } details.grupo[open] > summary::after { content: "▾"; }
+details.grupo > summary .cuenta { font-size: .8rem; padding: 0 .45rem; border-radius: 6px; background: var(--linea); }
+details.grupo > summary .sub { font-size: .9rem; }
+details.grupo > ul.filas { margin: 0; border-top: 1px solid var(--linea); } details.grupo > .nota { padding: 0 1.3rem; }
+details.grupo > .pie-grupo { margin: 0; padding: .7rem 1.3rem; border-top: 1px solid var(--linea); font-size: .92rem; }
+details.grupo .etiqueta { flex: none; }
+h2.tema { margin: 1.6rem 0 .4rem; font-size: 1.05rem; }
+.menu-mas.al-final { margin-left: auto; font-size: 1rem; font-weight: 400; letter-spacing: 0; } .menu-mas.al-final > .menu-lista { left: auto; right: 0; }
+.menu-lista form { margin: 0; } .menu-lista button, .menu-lista a { display: block; width: 100%; margin: 0; padding: .5rem .9rem; text-align: left; background: none; border: 0; color: var(--texto); font-weight: 500; text-decoration: none; border-radius: 4px; white-space: nowrap; }
+.menu-lista button:hover { background: color-mix(in srgb, var(--acento) 14%, var(--caja)); filter: none; }
+ul.filas.maquinas { margin-top: .2rem; } ul.filas.maquinas > li.maquina { padding: 0; }
+details.sin-servicios > summary { cursor: pointer; padding: .7rem 0; color: var(--suave); } ul.filas.maquinas + details.sin-servicios { border-top: 1px solid var(--linea); margin: 0 -1.3rem; padding: 0 1.3rem; }

@@ -131,6 +131,22 @@ def resumen(pendientes: list) -> dict:
     return {"nivel": "ok", "titulo": "Las máquinas tienen lo que dice la bóveda", "cuando": v["cuando"], "v": v}
 
 
+def etiquetas(arbol: dict) -> dict:
+    """{máquina: (texto, clase)} de las que tienen servicios, para su fila en una lista: «igual», «2 por decidir» o «sin comparar»."""
+    ensayos, visto, mapa = A.ext("ensayos").leer(), A.ext("verificacion").leer()["lugares"], A.motor().mapa()
+    out = {}
+    for k, m in arbol["maquinas"].items():
+        if not m["programas"]:
+            continue
+        ensayo, lugar = ensayos.get(k) or {}, visto.get(k) or {}
+        if not ensayo.get("bloques") and not lugar.get("filas"):
+            out[k] = ("sin comparar", "")
+            continue
+        cosas = hallazgos(k, ensayo, lugar, mapa)
+        out[k] = (f"{len(cosas)} por decidir", "mal" if any(x["g"] == "grave" for x in cosas) else "ojo") if cosas else ("igual", "ok")
+    return out
+
+
 def una(ct) -> tuple:
     """Compara una máquina -> (Resultado, bloques) del ensayo. El ensayo va primero: si el nodo tenía una configuración vieja, él
     se la manda, y sin ella lo vivo de un servicio nuevo saldría «sin respuesta»."""

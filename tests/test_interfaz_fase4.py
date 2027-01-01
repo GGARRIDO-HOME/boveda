@@ -81,13 +81,13 @@ def test_plano_y_casa_sin_mayusculas_ni_tildes():
     ("tienda pagos", ["api_token"]),                    # todas las palabras
 ])
 def test_buscar_mira_programa_maquina_nota_y_panel(lista, q, esperado):
-    assert nombres(lista.get(f"/secretos?q={q}").get_data(as_text=True)) == esperado
+    assert nombres(lista.get(f"/secretos?por=lista&q={q}").get_data(as_text=True)) == esperado
 
 
 def test_buscar_nunca_mira_los_valores(lista, doble):
     valor = doble.vault["services"]["API_TOKEN"]
-    html = lista.get("/secretos").get_data(as_text=True)
-    assert valor not in html and nombres(lista.get(f"/secretos?q={valor}").get_data(as_text=True)) == []
+    html = lista.get("/secretos?por=lista").get_data(as_text=True)
+    assert valor not in html and nombres(lista.get(f"/secretos?por=lista&q={valor}").get_data(as_text=True)) == []
 
 
 def test_el_buscador_lleva_el_filtro_en_vivo_y_la_tecla():
@@ -99,7 +99,7 @@ def test_el_buscador_lleva_el_filtro_en_vivo_y_la_tecla():
 # ── I2 ────────────────────────────────────────────────────────────────────────
 def test_el_tipo_es_un_desplegable_con_contador(lista):
     """0.8.14 (I2): las categorías de los accesos rápidos pasan al desplegable «Tipo»; encima, las pestañas de estado."""
-    html = lista.get("/secretos").get_data(as_text=True)
+    html = lista.get("/secretos?por=lista").get_data(as_text=True)
     tipo = html.split('<select name="tipo">', 1)[1].split("</select>", 1)[0]
     for texto, n in [("De servicios", 3), ("De infraestructura", 1), ("Falta en la bóveda", 1),
                      ("Sin destinos", 2), ("Sin cambiar hace más de un año", 2)]:
@@ -117,11 +117,11 @@ def test_el_tipo_es_un_desplegable_con_contador(lista):
     ("seccion=services&estado=falta", ["api_token", "libre_jwt", "tienda_db"]),   # uno u otro: manda la sección
 ])
 def test_filtro_estado(lista, args, esperado):
-    assert nombres(lista.get(f"/secretos?{args}").get_data(as_text=True)) == esperado
+    assert nombres(lista.get(f"/secretos?por=lista&{args}").get_data(as_text=True)) == esperado
 
 
 def test_el_tipo_y_las_pestanas_siguen_a_la_busqueda(lista):
-    html = lista.get("/secretos?tipo=falta&q=tienda").get_data(as_text=True)
+    html = lista.get("/secretos?por=lista&tipo=falta&q=tienda").get_data(as_text=True)
     assert '<option value="falta" selected>' in html and nombres(html) == ["tienda_db"]
     assert re.search(r'<option value="services"\s*>De servicios \(2\)</option>', html)   # cuenta lo buscado, no todo
     assert re.search(r'>Todos <span class="cuenta">1</span>', html)            # las pestañas cuentan lo del tipo
@@ -131,9 +131,9 @@ def test_el_tipo_y_las_pestanas_siguen_a_la_busqueda(lista):
 
 def test_las_pestanas_de_estado_de_secretos(lista):
     """Hay que actuar: falta en el vault; por revisar: sin destinos o viejo; al día, lo demás."""
-    assert nombres(lista.get("/secretos?nivel=grave").get_data(as_text=True)) == ["tienda_db"]
-    assert nombres(lista.get("/secretos?nivel=leve").get_data(as_text=True)) == ["cert_key", "libre_jwt"]
-    assert nombres(lista.get("/secretos?nivel=ok").get_data(as_text=True)) == ["api_token"]
+    assert nombres(lista.get("/secretos?por=lista&nivel=grave").get_data(as_text=True)) == ["tienda_db"]
+    assert nombres(lista.get("/secretos?por=lista&nivel=leve").get_data(as_text=True)) == ["cert_key", "libre_jwt"]
+    assert nombres(lista.get("/secretos?por=lista&nivel=ok").get_data(as_text=True)) == ["api_token"]
 
 
 def test_viejo_cuenta_sin_fecha_y_mas_de_un_anio():
@@ -146,7 +146,7 @@ def test_viejo_cuenta_sin_fecha_y_mas_de_un_anio():
 
 # ── I4 ────────────────────────────────────────────────────────────────────────
 def test_la_lista_se_lee_sin_abrir_cada_ficha(lista):
-    html = lista.get("/secretos").get_data(as_text=True)
+    html = lista.get("/secretos?por=lista").get_data(as_text=True)
     assert "<td>La genera la bóveda</td>" in html and "<td>Viene de fuera, la pego yo</td>" in html
     assert "<td>interna</td>" not in html and "<td>externa</td>" not in html
     assert '<span class="nota-fila">La contraseña del panel de pagos</span>' in html
@@ -162,14 +162,14 @@ def test_la_lista_se_lee_sin_abrir_cada_ficha(lista):
     ("raro", ["api_token", "cert_key", "libre_jwt", "tienda_db"]),
 ])
 def test_ordenar_la_tabla(lista, orden, esperado):
-    html = lista.get(f"/secretos?orden={orden}").get_data(as_text=True)
+    html = lista.get(f"/secretos?por=lista&orden={orden}").get_data(as_text=True)
     assert nombres(html) == esperado
     if orden in ("cambio", "vault"):
         assert html.count('aria-sort="ascending"') == 1 and f'name="orden" value="{orden}"' in html
 
 
 def test_tabla_de_secretos_vacia_sigue_teniendo_su_fila(lista):
-    html = lista.get("/secretos?q=zzzz-nada").get_data(as_text=True)
+    html = lista.get("/secretos?por=lista&q=zzzz-nada").get_data(as_text=True)
     assert "Nada con esos filtros." in html and 'id="sin-resultados"' not in html
 
 
@@ -255,7 +255,7 @@ def test_el_nombre_corto_no_pisa_una_clave_huerfana_del_vault(abierto, doble):
 def test_cada_fila_del_acceso_viejo_dice_por_que(lista, doble):
     doble.texto_mapa = doble.texto_mapa.replace("    rotacion: interna\n    destinos: []",
                                                 "    rotacion: interna\n    rotado: 27/08/2026\n    destinos: []")
-    html = lista.get("/secretos?estado=viejo").get_data(as_text=True)
+    html = lista.get("/secretos?por=lista&estado=viejo").get_data(as_text=True)
     assert '27/08/2026 <span class="etiqueta ojo">fecha no válida</span>' in html
     assert html.count('class="etiqueta ojo"') == 2                        # libre_jwt y tienda_db, cada una con su motivo
 

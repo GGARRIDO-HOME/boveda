@@ -83,5 +83,5 @@ echo "{{ cliente.huella }}  boveda-mcp.py" | sha256sum -c</pre>
       <button type="submit" class="secundario">Anular</button></form></span></li>{% endfor %}</ul>
 </section>
 {% endif %}
-<p><a class="boton secundario" href="{{ url_for('agentes_web.agentes_lista') }}">Ver los tokens de agente</a></p>
+<p><a class="boton secundario" href="{{ url_for('vistas_web.miembros', ver='agentes') }}">Ver los agentes</a></p>
 {% endblock %}

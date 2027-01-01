@@ -67,6 +67,6 @@ def test_techo_diario_da_el_mismo_429_con_o_sin_valor(app_pimienta, tokens, alma
 def test_el_dueño_ve_el_testigo_en_cuarentena(app_pimienta, tokens, almacen, owner):
     for i in range(3):
         api(app_pimienta, "POST", BASE + "/propuestas", tokens["proponer"], _cuerpo(ruta="/opt/" + VALORES_VAULT[i] + "/.env"))
-    html = owner.get("/agentes").get_data(as_text=True)
-    assert "en cuarentena: 3 propuesta(s) con valores del vault" in html
+    html = owner.get("/miembros?ver=agentes").get_data(as_text=True)
+    assert "En cuarentena: 3 propuesta(s) llevaban valores de la bóveda" in html
     assert VALORES_VAULT[0] not in html

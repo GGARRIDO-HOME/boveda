@@ -1,49 +1,43 @@
 {% extends "base.html" %}
 {% from "_root.html" import seccion as root_firmado, renuncia with context %}
+{% from "_apartados.html" import apartados, linea_estado %}
 {% block titulo %}{{ n.nombre }}{% endblock %}
 {% block contenido %}
-<h1>{{ n.nombre }} <span class="etiqueta {{ 'ok' if n.conectado else 'ojo' }}">{{ "conectado" if n.conectado else "sin conectar" }}</span>{{ ayuda("nodo.conexion") }}</h1>
-{% if resultado %}
-  <div class="aviso {{ 'exito' if resultado[1] else 'grave' }}" role="status">{{ '✔' if resultado[1] else '✗' }} {{ resultado[2] }}</div>
-{% endif %}
-{% if nivel %}
-<div id="nivel">Nivel de la bóveda en el propio nodo: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">· puede {{ nivel_que[nivel] }}. Cada CT y VM tiene el suyo, en su página.</span>
-  <details><summary>Cambiar el nivel</summary><p class="suave">Solo desde la consola del nodo, como root (la bóveda no puede subirse el nivel). El root del nodo es el root de todos sus CT: mejor no ponerlo.</p>
-  {% for x in ["lectura", "secretos", "root"] if x != nivel %}<pre><code>{{ orden_nivel(x) }}</code></pre>{% endfor %}
-  <p class="suave">Bajarlo sí puede la bóveda, por su cuenta: va en la configuración firmada.</p>{{ renuncia("nodo", n.nombre, nivel) }}</details></div>
+{# 0.18.0: como las demás fichas: si está conectado y «Comprobar», y dos apartados: sus máquinas y sus ajustes. #}
+<h1>{{ n.nombre }}</h1>
+<p class="suave">Nodo de Proxmox{{ ayuda("nodo.conexion") }}{% if n.conectado and desbloqueada %} en <code>{{ n.host }}</code>{% if n.puerto != 22 %}:{{ n.puerto }}{% endif %}{% endif %}.</p>
+{% if resultado %}<div class="aviso {{ 'exito' if resultado[1] else 'grave' }}" role="{{ 'status' if resultado[1] else 'alert' }}">{{ '✔' if resultado[1] else '✗' }} {{ resultado[2] }}</div>{% endif %}
+{% if n.conectado %}{% call linea_estado("ok", "Conectado", ("sus máquinas, vistas " ~ (inventario|hace)) if inventario else "") %}{% if desbloqueada %}
+<form method="post" action="{{ url_for('nodos_web.comprobar', nodo=n.nombre) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo"><button type="submit" class="secundario">Comprobar</button></form>{{ ayuda("nodos.comprobar") }}{% endif %}{% endcall %}
+{% else %}{% call linea_estado("leve", "Sin conectar", "la bóveda aún no puede escribir en este nodo") %}{% if desbloqueada %}<a class="boton" href="{{ url_for('nodos_web.pagina') }}">Conectarlo</a>{% endif %}{% endcall %}{% endif %}
 {% if sin_canal %}<div class="aviso ojo" id="nivel-sin-canal">El nodo está en <strong>root</strong> y no hay ningún canal de aviso comprobado. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
+
+{{ apartados("nodos_web.nodo", {"nodo": n.nombre}, ver, [("maquinas", "Máquinas", n.maquinas|length), ("ajustes", "Ajustes", none)]) }}
+{% if ver == "maquinas" %}
+{% if n.maquinas %}{% set ms = n.maquinas %}{% set nivel = "" %}<div class="caja">{% include "_maquinas.html" %}</div>
+{% else %}<p class="vacio">Ninguna todavía.{% if desbloqueada and n.conectado %} Pulsa «Comprobar» para leerlas.{% endif %}</p>{% endif %}
+{% else %}
+<section id="ajustes">
+{% if nivel %}
+<details class="opcion" id="nivel"><summary>Permiso en el propio nodo: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">puede {{ nivel_que[nivel] }}</span></summary>
+  <p class="suave">Cada CT y VM tiene el suyo, en su página. Para cambiar este, en la consola del nodo, como root (la bóveda no puede subirse el permiso). El root del nodo es el root de todos sus CT: mejor no ponerlo.</p>
+  {% for x in ["lectura", "secretos", "root"] if x != nivel %}<pre><code>{{ orden_nivel(x) }}</code></pre>{% endfor %}
+  <p class="suave">Bajarlo sí puede la bóveda, por su cuenta: va en la configuración firmada.</p>{{ renuncia("nodo", n.nombre, nivel) }}</details>
 {% if nivel == "root" and desbloqueada and n.conectado %}{{ root_firmado("nodo", n.nombre, sin_canal) }}{% endif %}
 {% endif %}
-<div class="caja">
-  {% if n.conectado %}
-  {% if desbloqueada %}
-  <p class="suave">Nodo de Proxmox en <code>{{ n.host }}</code>{% if n.puerto != 22 %}:{{ n.puerto }}{% endif %}.</p>
-  <div class="acciones">
-    <form method="post" action="{{ url_for('nodos_web.comprobar', nodo=n.nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
-      <button type="submit">Comprobar</button>{{ ayuda("nodos.comprobar") }}
-    </form>
-    <form method="post" action="{{ url_for('nodos_web.configurar', nodo=n.nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
-      <button type="submit" class="secundario">Enviar configuración</button>{{ ayuda("nodos.enviar_configuracion") }}
-    </form>
-    <form method="post" action="{{ url_for('nodos_web.inventario', nodo=n.nombre) }}" class="enlinea">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
-      <button type="submit" class="secundario">Actualizar la lista de CT y VM</button>{{ ayuda("nodos.inventario") }}
-    </form>
-  </div>
-  <details class="mas"><summary>Más acciones: quitar el nodo</summary>
+{% if n.conectado and desbloqueada %}
+<div class="caja"><ul class="filas">
+  <li><div class="fila con-boton"><span class="crece"><strong>Lista de sus CT y VM</strong>{{ ayuda("nodos.inventario") }}<small>Se actualiza sola cada día. Úsalo si acabas de crear una máquina.</small></span>
+    <form method="post" action="{{ url_for('nodos_web.inventario', nodo=n.nombre) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
+      <button type="submit" class="secundario">Actualizar la lista</button></form></div></li>
+  <li><div class="fila con-boton"><span class="crece"><strong>Su configuración</strong>{{ ayuda("nodos.enviar_configuracion") }}<small>Qué ficheros y servicios puede tocar la bóveda. Se manda sola cuando cambia.</small></span>
+    <form method="post" action="{{ url_for('nodos_web.configurar', nodo=n.nombre) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="nodo">
+      <button type="submit" class="secundario">Enviar configuración</button></form></div></li>
+  <li><div class="fila con-boton"><span class="crece"><strong>Quitar el nodo</strong>{{ ayuda("nodos.quitar") }}<small>La bóveda deja de escribir en sus CT.</small></span>
     <form method="post" action="{{ url_for('nodos_web.quitar', nodo=n.nombre) }}" data-confirmar="¿Quitar {{ n.nombre }}? La bóveda deja de escribir en sus CT.">
-      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar {{ n.nombre }}</button>{{ ayuda("nodos.quitar") }}
-    </form>
-  </details>
-  {% endif %}
-  {% else %}
-  <p>La bóveda aún no puede escribir en este nodo.{% if desbloqueada %} <a class="boton" href="{{ url_for('nodos_web.pagina') }}">Conectarlo</a>{% endif %}</p>
-  {% endif %}
-</div>
-
-<h2>Máquinas con servicios</h2>
-{% if n.maquinas %}<ul class="maquinas">{% for m in n.maquinas %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
-{% else %}<p class="suave">Ninguna todavía. Las máquinas salen aquí cuando tienen algún programa.{% if desbloqueada %} <a href="{{ url_for('nuevo_programa') }}">Añadir un programa</a>{% endif %}</p>{% endif %}
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar {{ n.nombre }}</button></form></div></li>
+</ul></div>
+{% elif not desbloqueada %}<p class="suave">Desbloquea la sesión para cambiar los ajustes.</p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

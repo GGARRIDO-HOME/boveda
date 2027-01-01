@@ -14,6 +14,6 @@
 <dl><dt>Llamará a</dt><dd><code>{{ url }}</code></dd>
 <dt>Desde</dt><dd>{{ x.desde|join(", ") or "cualquier sitio que llegue a esa dirección" }}</dd>
 <dt>Podrá</dt><dd>{{ 'leer nombres y proponer cambios' if x.alcance == 'proponer' else 'solo leer nombres' }}; nunca ver un valor ni aplicar nada</dd></dl>
-<p class="suave">Cuando se conecte, saldrá en «Tokens de agente» y recibirás un aviso, si tienes avisos puestos.</p>
+<p class="suave">Cuando se conecte, saldrá en Miembros → Agentes y recibirás un aviso, si tienes avisos puestos.</p>
 <p><a class="boton secundario" href="{{ url_for('agentes_web.conectar') }}">Volver</a></p>
 {% endblock %}

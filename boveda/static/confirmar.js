@@ -190,7 +190,12 @@ function bovedaFechas(raiz) {
   var campo = document.querySelector("input[data-filtra]");
   if (!campo) { return; }
   var tabla = document.getElementById(campo.getAttribute("data-filtra"));
-  var filas = tabla ? tabla.querySelectorAll("tr[data-buscar]") : [];
+  var filas = tabla ? tabla.querySelectorAll("[data-buscar]") : [];
+  // 0.18.0: las filas pueden ir en grupos plegados. Al escribir se abren los que casan y se esconden los demás; al borrar,
+  // vuelven a como estaban. Un secreto que está en dos grupos cuenta una vez (data-nombre).
+  var grupos = tabla ? tabla.querySelectorAll("details[data-grupo]") : [];
+  var temas = tabla ? tabla.querySelectorAll("[data-tema]") : [];
+  var antes = null;
   var cuenta = document.getElementById("cuenta-secretos");
   var viva = document.getElementById("cuenta-viva");
   var vacio = document.getElementById("sin-resultados");
@@ -201,13 +206,26 @@ function bovedaFechas(raiz) {
   }
   function filtrar(callado) {
     var palabras = plano(campo.value).split(/\s+/).filter(Boolean);
-    var n = 0;
-    Array.prototype.forEach.call(filas, function (tr) {
+    var vistos = {};
+    Array.prototype.forEach.call(filas, function (tr, i) {
       var texto = tr.getAttribute("data-buscar") || "";
       var casa = palabras.every(function (p) { return texto.indexOf(p) !== -1; });
       tr.hidden = !casa;
-      if (casa) { n += 1; }
+      if (casa) { vistos[tr.getAttribute("data-nombre") || "#" + i] = true; }
     });
+    var n = Object.keys(vistos).length;
+    if (palabras.length && !antes) { antes = Array.prototype.map.call(grupos, function (g) { return g.open; }); }
+    var conAlgo = {};
+    Array.prototype.forEach.call(grupos, function (g, i) {
+      var suyas = g.querySelectorAll("[data-buscar]:not([hidden])").length;
+      var c = g.querySelector("[data-cuenta]");
+      if (c) { c.textContent = String(suyas); }
+      g.hidden = suyas === 0;
+      if (suyas) { conAlgo[g.getAttribute("data-grupo")] = true; }
+      if (palabras.length) { g.open = suyas > 0; } else if (antes) { g.open = antes[i]; }
+    });
+    if (!palabras.length) { antes = null; }
+    Array.prototype.forEach.call(temas, function (t) { t.hidden = !conAlgo[t.getAttribute("data-tema")]; });
     if (cuenta) { cuenta.textContent = String(n); }
     if (vacio) { vacio.hidden = n !== 0; }
     clearTimeout(espera);                    // el lector de pantalla oye el total al dejar de escribir, no cada tecla

@@ -162,22 +162,28 @@ def test_la_que_da_un_proveedor_no_es_su_clave_propia():
 
 
 # ── 3. La página ─────────────────────────────────────────────────────────────
-def test_la_pagina_por_proveedor_y_por_servicio(nav, doble):
+def _plano(html):
+    return re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", " ", html.split("<main")[1].split("</main>")[0])))
+
+
+def test_la_lista_por_proveedor(nav, doble):
+    """0.18.0: ya no es otra página: es la lista de Secretos agrupada por quien da cada clave."""
     doble.texto_mapa = MAPA
-    t = nav.get("/proveedores").get_data(as_text=True)
-    plano = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", " ", t)))
-    assert "7 claves de 5 proveedores · 1 compartida entre varios" in plano
+    r = nav.get("/proveedores")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/secretos?por=proveedor")
+    assert nav.get("/proveedores?vista=servicio").headers["Location"].endswith("/secretos")
+    t = nav.get("/secretos?por=proveedor").get_data(as_text=True)
+    plano = _plano(t)
     assert "litellm_master La usan: tienda, notas es la clave propia de LiteLLM la comparten 2" in plano
-    assert "editor_key Ningún servicio de la bóveda la usa" in plano and "2 claves de fuera sin proveedor conocido" in plano
-    assert 'href="/programas/litellm"' in t and 'aria-current="page"' in t
-    s = nav.get("/proveedores?vista=servicio").get_data(as_text=True)
-    assert re.findall(r'<h2><a href="/programas/([\w-]+)">', s) == ["litellm", "notas", "tienda"]
-    assert "Ver por proveedor" in s and re.search(r"<h2>(<a [^>]+>)?CT 204", s)
+    assert "editor_key Ningún servicio de la bóveda la usa" in plano and "Sin proveedor conocido 2" in plano
+    assert re.findall(r'class="tema" data-tema="[^"]+">([^<]+)<', t) == ["Modelos de IA", "Otros proveedores", "Servicios propios", "Por apuntar"]
+    assert 'href="/programas/litellm">Abrir el servicio' in t
 
 
 def test_sin_claves_lo_dice(nav, doble):
     doble.texto_mapa = "services: {}\ninfrastructure: {}\ndespliegues: {}\n"
-    assert "Ninguna clave de un proveedor todavía" in nav.get("/proveedores").get_data(as_text=True)
+    assert "Ninguna clave de un proveedor todavía" in nav.get("/secretos?por=proveedor").get_data(as_text=True)
+    assert "Todavía no hay ninguno" in nav.get("/secretos").get_data(as_text=True)
 
 
 # ── 4. Cambiarlo desde la ficha ──────────────────────────────────────────────

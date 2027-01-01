@@ -58,7 +58,7 @@ def test_la_infraestructura(abierto):
     assert "SSH directo" in html                 # el doble no tiene topología ni nodos conectados
     assert 'href="/conectar"' in html             # 0.8.14: un solo «Conectar equipo»
     # revisión de diseño: «Todo en orden» no puede salir encima de máquinas que nunca se ensayaron
-    assert "Todo en orden" not in html and "2 sin comparar todavía" in html
+    assert "Todo en orden" not in html and "Las máquinas aún no se han comparado" in html
     assert re.search(r'Por revisar <span class="cuenta">2</span>', html)
     mapa = abierto.get("/infraestructura?vista=mapa&sel=maq:201").get_data(as_text=True)
     assert 'id="detalle"' in mapa and 'href="/maquinas/201"' in mapa and '<g class="cables">' in mapa
@@ -71,8 +71,8 @@ def _menu(html):
 def test_el_menu_lateral_del_prototipo(abierto):
     """0.8: Resumen · Gestión · Supervisión · Miembros y Configuración, sin «Más»; lo demás cuelga de Configuración."""
     menu = _menu(abierto.get("/").get_data(as_text=True))
-    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/proveedores", "/claves-ssh", "/actividad",
-             "/miembros", "/configuracion"]        # 0.8.14: sin Dependencias ni Operaciones. 0.16.0: con Proveedores
+    rutas = ["/", "/infraestructura", "/programas", "/secretos", "/claves-ssh", "/actividad",
+             "/miembros", "/configuracion"]        # 0.8.14: sin Dependencias ni Operaciones. 0.18.0: Proveedores, en Secretos
     assert re.findall(r'href="([^"]+)"', menu) == rutas
     assert menu.count('aria-current="page"') == 1 and 'href="/" aria-current="page"' in menu
     assert ">Servicios<" in menu and "Programas" not in menu and "menu-mas" not in menu
@@ -83,8 +83,8 @@ def test_el_menu_lateral_del_prototipo(abierto):
     for ruta, seccion in (("/guardar", "/configuracion"), ("/maquinas/201", "/infraestructura"),
                           ("/programas/tienda", "/programas"), ("/secretos/api_token", "/secretos"),
                           ("/salud", "/configuracion"), ("/nodos", "/infraestructura"),
-                          ("/destinos", "/infraestructura"), ("/agentes", "/miembros"), ("/aceptar", "/"),
-                          ("/claves-ssh/entrada", "/claves-ssh"), ("/proveedores", "/proveedores")):
+                          ("/destinos", "/infraestructura"), ("/agentes/conectar", "/miembros"), ("/aceptar", "/"),
+                          ("/claves-ssh/entrada", "/claves-ssh"), ("/secretos?por=proveedor", "/secretos")):
         assert f'href="{seccion}" aria-current="page"' in _menu(abierto.get(ruta).get_data(as_text=True)), ruta
 
 
@@ -92,7 +92,7 @@ def test_la_pagina_de_una_maquina(abierto):
     abierto.post("/entregar/ensayo", {"ct": "201"})     # 0.8.14 (A8): «Importar» junta lo que vio la simulación
     html = abierto.get("/maquinas/201").get_data(as_text=True)
     assert "<h1>CT 201" in html and 'href="/programas/tienda"' in html
-    assert "Comparar ahora</button>" in html and 'href="/programas/nuevo?ct=201"' in html
+    assert "Comparar ahora</button>" in html and 'href="/programas/nuevo?ct=201&amp;modo=mano"' in html
     assert 'href="/adoptar/201"' in html
     assert '<nav class="migas"' in html and 'href="/infraestructura"' in html.split('<nav class="migas"', 1)[1]
     for malo in ("999", "0201", "Web1", "a b"):
@@ -104,7 +104,7 @@ def test_la_maquina_dice_lo_que_dio_el_ultimo_ensayo(abierto):
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
     assert "1 cosa por decidir" in abierto.get("/maquinas/201").get_data(as_text=True)
     html = abierto.get("/infraestructura").get_data(as_text=True)
-    assert re.search(r'<span class="punto p-leve" aria-hidden="true"></span><a href="/maquinas/201">', html)
+    assert re.search(r'<span class="punto p-leve" aria-hidden="true"></span>\s*<span class="crece"><a href="/maquinas/201">', html)
 
 
 def test_sin_desbloquear_se_ve_el_arbol_pero_no_las_acciones(nav):
@@ -127,7 +127,7 @@ def test_el_secreto_lleva_migas_a_la_lista(abierto):
 
 def test_anadir_programa_aqui_trae_la_maquina(abierto):
     assert 'value="201"' in abierto.get("/programas/nuevo?ct=201").get_data(as_text=True)
-    html = abierto.get("/programas/nuevo?ct=%3Cscript%3E").get_data(as_text=True)
+    html = abierto.get("/programas/nuevo?modo=mano&ct=%3Cscript%3E").get_data(as_text=True)
     assert "<script>" not in html and 'name="ct" required list="maquinas" placeholder="199" autocomplete="off" value=""' in html
 
 
@@ -148,7 +148,7 @@ def test_la_pagina_de_un_nodo(tmp_path, estado, doble, reloj, desbloqueo_simulad
     html = nav.get("/infraestructura").get_data(as_text=True)
     assert 'href="/nodos/nodo1"' in html and 'href="/nodos/nodo2"' in html and "VM 202" in html
     html = nav.get("/nodos/nodo2").get_data(as_text=True)
-    assert "<h1>nodo2" in html and "sin conectar" in html and 'href="/maquinas/201"' in html
+    assert "<h1>nodo2" in html and "Sin conectar" in html and 'href="/maquinas/201"' in html
     assert "Comprobar" not in html                                 # sin conectar: nada que comprobar
     html = nav.get("/programas/tienda").get_data(as_text=True)
     assert 'href="/nodos/nodo2"' in html.split('<nav class="migas"', 1)[1].split("</nav>", 1)[0]
@@ -162,7 +162,8 @@ def test_un_nodo_conectado_ofrece_sus_acciones_y_vuelve_a_su_pagina(tmp_path, es
     nav = _con_topologia(tmp_path, estado, doble, reloj, "topologia: {}\n")
     NC.guardar(estado, "nodo5", "192.0.2.5", 22, "ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl")
     html = nav.get("/nodos/nodo5").get_data(as_text=True)
-    assert "conectado" in html and "192.0.2.5" in html and "Comprobar" in html and "Quitar nodo5" in html
+    assert "Conectado" in html and "192.0.2.5" in html and "Comprobar</button>" in html
+    assert "Quitar nodo5</button>" in nav.get("/nodos/nodo5?ver=ajustes").get_data(as_text=True)
     assert 'href="/maquinas/201"' in html                          # el único nodo conectado hace de defecto
     r = nav.post("/nodos/nodo5/comprobar", {"volver": "nodo"})
     assert "<h1>nodo5" in r.get_data(as_text=True)

@@ -595,7 +595,7 @@ actividad.origen:
 infra.que_es:
   titulo: "Tu infraestructura"
   que: "Todo lo que la bóveda cuida, ordenado como está de verdad: cada nodo de Proxmox, las máquinas que tiene dentro (CT o VM) y los programas de cada máquina. Pulsa un nombre para ver su página."
-  dudas: "Si falta una máquina, es que aún no tiene ningún programa: añade uno y aparecerá."
+  dudas: "Las que no tienen servicios salen plegadas al final de su nodo. Si acabas de crear una y no está, abre el nodo y pulsa «Comprobar»."
 
 infra.otras:
   titulo: "Otras máquinas"

@@ -149,7 +149,8 @@ def _hoy() -> str:
 @bp.get("/agentes")
 @A.requiere_desbloqueo
 def agentes_lista():
-    return render_template("agentes.html", testigos=_almacen().testigos(), alcances=AG.ALCANCES)
+    """0.18.0: están en Miembros."""
+    return redirect(url_for("vistas_web.miembros", ver="agentes"))
 
 
 @bp.post("/agentes/testigos")
@@ -170,7 +171,7 @@ def testigo_revocar(tid):
     except AG.NoEncontrado:
         abort(404)
     A.auditar("testigo-revocar", testigo=t["id"], nombre=t["nombre"])
-    return redirect(url_for("agentes_web.agentes_lista"))
+    return redirect(url_for("vistas_web.miembros", ver="agentes"))
 
 
 # ── Conectar un agente (0.11.0) ──────────────────────────────────────────────

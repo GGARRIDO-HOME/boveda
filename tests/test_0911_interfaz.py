@@ -29,7 +29,7 @@ def test_un_secreto_partido_esta_en_el_vault(abierto, doble):
     _partido(doble)
     ficha = abierto.get("/secretos/pdm_tokens?ver=datos").get_data(as_text=True)
     assert re.search(r"Guardado en la bóveda.*?<dd>sí</dd>", ficha, re.S), ficha
-    lista = abierto.get("/secretos").get_data(as_text=True)
+    lista = abierto.get("/secretos?por=lista").get_data(as_text=True)
     fila = re.search(r"pdm_tokens</a>.*?</tr>", lista, re.S).group(0)
     assert "falta" not in fila
     # y no cuenta como «actuar»: el único sin vault del doble sigue siendo ninguno

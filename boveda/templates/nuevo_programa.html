@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% block titulo %}Nuevo servicio{% endblock %}
 {% block contenido %}
-<h1>Nuevo servicio{{ ayuda("glosario.programa") }}</h1>
-<p class="suave">No se escribe nada en el CT hasta que pulses «Aplicar cambios».</p>
+<h1>Nuevo servicio{% if maquina %} en {{ maquina.texto }}{% if maquina.nombre %} <span class="suave">{{ maquina.nombre }}</span>{% endif %}{% endif %}{{ ayuda("glosario.programa") }}</h1>
+<p class="suave">No se escribe nada en la máquina hasta que pulses «Aplicar cambios».</p>
 <form method="post" action="{{ url_for('nuevo_programa_post') }}" class="caja" autocomplete="off">
 <input type="hidden" name="_csrf" value="{{ csrf }}">
 
-<h2>1. Dónde</h2>
+<h2>1. {{ "Qué es" if maquina else "Dónde" }}</h2>
 <label for="servicio">Nombre del programa (minúsculas, cifras y guiones){{ ayuda("nuevo_programa.nombre") }}</label>
 <input id="servicio" type="text" name="servicio" required pattern="[a-z0-9][a-z0-9\-]*" placeholder="mi-app">
-<label for="ct">CT donde corre (su número en Proxmox){{ ayuda("nuevo_programa.ct") }}</label>
+{% if maquina %}<input type="hidden" name="ct" value="{{ ct }}">
+{% else %}<label for="ct">CT donde corre (su número en Proxmox){{ ayuda("nuevo_programa.ct") }}</label>
 <input id="ct" type="text" name="ct" required list="maquinas" placeholder="199" autocomplete="off" value="{{ ct or '' }}">
-<datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
-<label for="ruta">Fichero .env dentro del CT (vacío: <code>/opt/NOMBRE/.env</code>; en Kubernetes, <code>/kubernetes/ESPACIO/SECRET</code>){{ ayuda("nuevo_programa.ruta") }}</label>
+<datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>{% endif %}
+<label for="ruta">Fichero .env en la máquina (vacío: <code>/opt/NOMBRE/.env</code>; en Kubernetes, <code>/kubernetes/ESPACIO/SECRET</code>){{ ayuda("nuevo_programa.ruta") }}</label>
 <input id="ruta" type="text" name="ruta" placeholder="/opt/mi-app/.env" value="{{ ruta or '' }}">
 
 <h2>2. Después de escribir el .env</h2>
@@ -45,7 +46,7 @@
 </tr>
 {% endfor %}
 </tbody></table></div>
-<p class="suave">¿Más variables? Después, en la página del programa: «Añadir una variable con un secreto nuevo».</p>
+<p class="suave">¿Más variables, o alguna que no es secreta? Después, en la ficha del servicio, con «Añadir variable».</p>
 
 <details class="avanzado">
 <summary>Más opciones</summary>

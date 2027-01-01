@@ -66,7 +66,7 @@ def test_los_textos_se_escapan(app, monkeypatch):
 
 
 def test_reinicio_obligatorio_en_nuevo_programa(abierto, doble):
-    html = abierto.get("/programas/nuevo").get_data(as_text=True)
+    html = abierto.get("/programas/nuevo?modo=mano").get_data(as_text=True)
     assert '<select id="reinicio" name="reinicio" required>' in html
     assert '<option value="" selected disabled>' in html
     r = abierto.post("/programas/nuevo", {"servicio": "otra", "ct": "230", "reinicio": "", "v0_var": "TOK"})

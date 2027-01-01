@@ -115,7 +115,7 @@
   que_es: "Tus equipos: cada nodo de Proxmox con sus máquinas (CT o VM), las máquinas a las que la bóveda entra por SSH directo, y los servicios de cada una. Desde aquí se conectan equipos y se entra en la página de cada máquina."
   vistas:
     - nombre: "Lista"
-      que: "Un bloque por nodo, con su estado («conectado», «sin conectar» o «listo para conectar») y sus máquinas. Cada máquina dice si coincidía la última vez que se comparó y sus servicios. Al final, el grupo «SSH directo» con las máquinas sin Proxmox."
+      que: "Arriba, si tus máquinas coinciden con la bóveda y «Comparar todas». Debajo, un bloque por nodo, con una fila por máquina: sus servicios y si coincide. Las que no tienen servicios salen plegadas. Al final, el grupo «SSH directo» con las máquinas sin Proxmox."
     - nombre: "Pestañas de estado"
       que: "«Todos», «Hay que actuar», «Por revisar» y «Al día»: filtran la lista por cómo está cada máquina."
     - nombre: "Ver como mapa"
@@ -123,7 +123,7 @@
     - nombre: "Página de una máquina"
       que: "Arriba, si coincide con la bóveda y «Comparar ahora»; debajo, lo que haya que decidir. Después, tres pestañas: «Servicios» (con «Añadir servicio»), «Secretos» (los que recibe, para abrirlos) y «Acceso y SSH» (quién entra en ella y cómo entra la bóveda)."
     - nombre: "Página de un nodo"
-      que: "Su estado y dirección, los botones «Comprobar», «Enviar configuración» y «Actualizar la lista de CT y VM», y sus «Máquinas con servicios»."
+      que: "Si está conectado, con «Comprobar», y dos pestañas: «Máquinas» y «Ajustes» (su permiso, actualizar la lista, enviar la configuración y quitarlo)."
   acciones:
     - id: ver-como-mapa
       titulo: "Ver la infraestructura como mapa"
@@ -189,24 +189,23 @@
         - "Pulsa «Conectar» seguido del nombre del nodo, o «Descartar» si no lo reconoces."
     - id: comprobar-nodo
       titulo: "Comprobar un nodo y enviarle la configuración"
-      cuando: "Si un nodo no responde, o tras instalar una versión nueva de la bóveda."
+      cuando: "Si un nodo no responde, o si acabas de volver a pegar el receptor en él. La configuración se manda sola cuando cambia."
       pasos:
-        - "Con la bóveda desbloqueada, en la cabecera del nodo pulsa «Comprobar»."
-        - "Si te lo pide un aviso o acabas de actualizar la bóveda, pulsa «Enviar configuración»."
-        - "Si tienes varios nodos, puedes usar «Enviar la configuración a todos los nodos», encima de la lista."
+        - "Con la bóveda desbloqueada, en la cabecera del nodo abre «Más» y pulsa «Comprobar la conexión»."
+        - "Si te lo pide un aviso, pulsa ahí mismo «Enviar configuración»."
+        - "Si tienes varios nodos, abre «Mantenimiento de los nodos», al final de la lista, y pulsa «Enviar la configuración a todos los nodos»."
     - id: actualizar-lista-nodo
       titulo: "Actualizar la lista de CT y VM de un nodo"
       cuando: "Si acabas de crear un CT o una VM y aún no sale (la lista se actualiza sola cada día)."
       pasos:
         - "Pulsa el nombre del nodo para abrir su página."
-        - "Con la bóveda desbloqueada, pulsa «Actualizar la lista de CT y VM»."
+        - "Con la bóveda desbloqueada, pulsa «Comprobar», o «Actualizar la lista» en «Ajustes»."
     - id: quitar-nodo
       titulo: "Quitar un nodo"
       cuando: "Cuando la bóveda ya no debe escribir en ese nodo."
       pasos:
-        - "Abre la página del nodo."
-        - "Con la bóveda desbloqueada, abre «Más acciones: quitar el nodo»."
-        - "Pulsa «Quitar» seguido del nombre del nodo y confirma."
+        - "Abre la página del nodo y ve a «Ajustes»."
+        - "Con la bóveda desbloqueada, pulsa «Quitar» seguido del nombre del nodo y confirma."
       resultado: "La bóveda deja de escribir en sus CT."
     - id: abrir-maquina
       titulo: "Abrir la página de una máquina"
@@ -336,10 +335,11 @@
       titulo: "Crear un servicio nuevo"
       cuando: "Para que la bóveda escriba los secretos de un programa en una máquina."
       pasos:
-        - "Con la bóveda desbloqueada, pulsa «Nuevo servicio» (o, en la página de la máquina, «Añadir servicio» y «Escribirlo a mano»)."
-        - "En «1. Dónde», escribe el nombre del programa, el CT donde corre y, si no es el de siempre, el fichero .env."
-        - "En «2. Después de escribir el .env», elige en «Qué reiniciar»: nada, docker compose o un servicio de systemd."
-        - "En «3. Variables secretas», escribe una variable por fila y elige su valor: «Generar uno nuevo», «Pegar el que tengo» o usar un secreto que ya existe."
+        - "Con la bóveda desbloqueada, pulsa «Nuevo servicio» y elige la máquina donde corre."
+        - "Si ya funciona allí, pulsa «Buscar en la máquina» e importa su fichero (ver «Importar un .env de una máquina»)."
+        - "Si aún no existe, pulsa «Escribirlo a mano»."
+        - "Escribe el nombre del programa y, si no es el de siempre, el fichero .env. Elige qué reiniciar: nada, docker compose o un servicio de systemd."
+        - "En «Variables secretas», escribe una por fila y elige su valor: «Generar uno nuevo», «Pegar el que tengo» o usar un secreto que ya existe."
         - "Pulsa «Crear y ver qué cambia»."
       resultado: "No se escribe nada en la máquina hasta que pulses «Aplicar cambios»."
     - id: abrir-servicio
@@ -446,8 +446,8 @@
   titulo: Secretos
   que_es: "Cada contraseña, token o clave que guarda la bóveda, cifrado, y a dónde va. Ningún valor se enseña salvo en «Ver el valor», que pide tu frase otra vez."
   vistas:
-    - nombre: "Lista"
-      que: "Nombre, tipo, cómo se cambia, servicios que lo usan, último cambio y si está guardado en la bóveda. Se puede buscar, filtrar por «Tipo» (y en «Más filtros», por cómo se cambia o por servicio) y ordenar por «Nombre», «Último cambio» o «En la bóveda»."
+    - nombre: "Lista por grupos"
+      que: "Los secretos agrupados por el servicio que los usa, cada grupo plegado con cuántos tiene y cómo están. Con «Agrupar por» los ves por proveedor (quién da cada clave, qué servicios la usan y cuáles se comparten) o «En una lista», con su tabla y su orden."
     - nombre: "Pestañas de estado"
       que: "«Todos», «Hay que actuar», «Por revisar» y «Al día»."
     - nombre: "Ficha de un secreto"
@@ -457,10 +457,17 @@
       titulo: "Buscar y filtrar secretos"
       cuando: "Para encontrar un secreto o ver los que tienen algo en común."
       pasos:
-        - "Escribe en «Buscar» un nombre, un servicio, una máquina, una variable o una nota: la tabla se filtra mientras escribes."
-        - "Si quieres, elige un «Tipo», por ejemplo «Falta en la bóveda» o «Sin cambiar hace más de un año»."
-        - "Pulsa «Filtrar»."
+        - "Escribe en «Buscar» un nombre, un servicio, una máquina, una variable o una nota: se abren los grupos donde está mientras escribes."
+        - "Si quieres, abre «Más filtros» y elige un «Tipo», por ejemplo «Falta en la bóveda» o «Sin cambiar hace más de un año», y pulsa «Filtrar»."
         - "Para empezar de nuevo, pulsa «Quitar filtros»."
+    - id: ver-por-proveedor
+      titulo: "Ver qué servicios usan la clave de un proveedor"
+      cuando: "Para saber quién usa tu clave de OpenRouter, de GitHub o de LiteLLM, y cuáles comparten varios."
+      pasos:
+        - "En «Agrupar por», pulsa «Proveedor»."
+        - "Abre el proveedor: cada clave dice qué servicios la usan."
+        - "Si una la comparten varios, lo avisa: al cambiarla hay que cambiarla en todos."
+      resultado: "Sale de lo que la bóveda tiene apuntado. No pregunta nada al proveedor ni sabe cuánto se gasta."
     - id: abrir-ficha
       titulo: "Abrir la ficha de un secreto"
       cuando: "Para ver dónde se usa un secreto o trabajar con él."
@@ -643,7 +650,7 @@
     - nombre: "Personas"
       que: "Cada persona que puede entrar, con su papel (Proponer, Aprobar o Administrar), si tiene frase propia y sus sesiones abiertas. Quien administra puede invitar, cambiar el papel y quitar a alguien."
     - nombre: "Agentes"
-      que: "Cuántos tokens de agente están activos, con los botones «Conectar un agente», «Tokens de agente» e «Historial de propuestas»."
+      que: "Si el canal de la red local está abierto, cada agente con lo que puede hacer y desde dónde entra, los códigos sin usar y «Conectar un agente». Lo ve quien administra, con la bóveda desbloqueada."
     - nombre: "Mi acceso"
       que: "Tu papel, tus passkeys de entrada, tu contraseña, tu frase y tus sesiones."
   acciones:
@@ -720,29 +727,27 @@
       titulo: "Conectar un agente de tu red"
       cuando: "Para que un agente que está en otra máquina de tu red lea la bóveda y te proponga cambios."
       pasos:
-        - "Pulsa «Conectar un agente»."
+        - "En «Agentes», pulsa «Conectar un agente»."
         - "La primera vez, comprueba la IP de esta máquina y pulsa «Abrir en la red local»."
         - "Si la máquina del agente no tiene el programa, copia allí las dos órdenes de «El programa»."
         - "Escribe un nombre, elige qué puede hacer y pon la IP de la máquina del agente."
         - "Pulsa «Crear el código» y cópialo."
         - "En la máquina del agente, ejecuta «python3 boveda-mcp.py conectar» y pega el código. Vale una vez y caduca en 15 minutos."
         - "Copia la orden que sale al acabar: es la que da la bóveda a tu agente (Claude, Codex u otro)."
-      resultado: "El agente sale en «Tokens de agente», con la máquina desde la que entra."
+      resultado: "El agente sale en «Agentes», con la máquina desde la que entra."
     - id: crear-token-agente
       titulo: "Crear un token de agente a mano"
       cuando: "Si el agente entra por Tailscale o por la dirección de la web y no puede usar un código."
       pasos:
-        - "Pulsa «Tokens de agente»."
-        - "En «Crear un token a mano», escribe un «Nombre»."
-        - "En «Alcance», elige «solo leer» o «leer y proponer»."
+        - "En «Agentes», abre «Crear un token a mano»."
+        - "Escribe un «Nombre» y elige en «Qué puede hacer» «solo leer» o «leer y proponer»."
         - "Pulsa «Crear token»."
         - "Copia el token en la pantalla siguiente: solo se enseña esa vez."
     - id: revocar-token-agente
-      titulo: "Revocar un token de agente"
+      titulo: "Quitar el acceso a un agente"
       cuando: "Si un agente ya no debe entrar, o sale «en cuarentena»."
       pasos:
-        - "Pulsa «Tokens de agente»."
-        - "Pulsa «Revocar» en su fila y confirma."
+        - "En «Agentes», pulsa «Revocar» en su fila y confirma."
       resultado: "Deja de poder entrar."
     - id: revisar-propuesta
       titulo: "Revisar una propuesta"

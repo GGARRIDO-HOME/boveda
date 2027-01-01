@@ -102,7 +102,7 @@ def nodo_de(destino, topo: dict, conectados: dict) -> str | None:
     return next(iter(nombres)) if len(nombres) == 1 else None
 
 
-def _orden(destino) -> tuple:
+def orden(destino) -> tuple:
     s = str(destino)
     return (0, int(s), "") if GUEST.fullmatch(s) else (1, 0, s)
 
@@ -169,8 +169,8 @@ def construir(despliegues: dict, topo: dict, conectados: dict, secretos: list, e
         nodos.append({"nombre": nombres.get(n, n), "host": c.get("host", ""), "puerto": c.get("puerto", 22),
                       "conectado": n in nombres, "ofrecido": n in {o.lower() for o in ofrecidos},
                       "maquinas": sorted((m for m in maquinas.values() if m["nodo"] == n),
-                                         key=lambda m: _orden(m["destino"]))})
-    sueltas = sorted((m for m in maquinas.values() if not m["nodo"]), key=lambda m: _orden(m["destino"]))
+                                         key=lambda m: orden(m["destino"]))})
+    sueltas = sorted((m for m in maquinas.values() if not m["nodo"]), key=lambda m: orden(m["destino"]))
     return {"nodos": nodos, "maquinas": maquinas,
             "otras": [m for m in sueltas if not GUEST.fullmatch(m["clave"])],
             "sin_nodo": [m for m in sueltas if GUEST.fullmatch(m["clave"])]}

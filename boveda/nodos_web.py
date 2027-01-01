@@ -59,7 +59,11 @@ def _pagina_nodo(nombre: str, codigo: int = 200, **extra):
         return A.error("Ese nodo no está en la bóveda (ni conectado ni en `topologia` de boveda.yaml).", 404)
     from . import niveles as NV
     nivel = NV.nivel(_estado(), f"nodo:{n['nombre']}")      # 0.9.1: el del propio nodo, como lo dijo la última vez
-    return render_template("nodo.html", n=n, ESTADOS=INF.ESTADOS, nivel=nivel, nivel_que=NV.QUE_PUEDE,
+    from . import comparar as CMP
+    from . import pendiente as PEN
+    return render_template("nodo.html", n=n, nivel=nivel, nivel_que=NV.QUE_PUEDE, ver=A.apartado(("maquinas", "ajustes")),
+                           estados=CMP.etiquetas(a), nv=PEN.niveles(a, PEN.calcular(a)),
+                           inventario=(NC.cargar_inventario(_estado()).get(n["nombre"]) or {}).get("cuando"),
                            sin_canal=nivel == "root" and not A._hay_canal(),
                            orden_nivel=lambda x: NV.orden_consola("nodo", x),
                            migas=[("Infraestructura", url_for("infraestructura"))], **extra), codigo

@@ -73,7 +73,7 @@ def test_crear_testigo_ensenia_el_valor_una_vez_y_no_lo_guarda(owner, almacen, a
                      .get_data(as_text=True))
     assert almacen.verificar(token) is not None
     assert token not in almacen.fichero.read_text(encoding="utf-8")       # en disco, solo el hash
-    lista = owner.get("/agentes").get_data(as_text=True)
+    lista = owner.get("/miembros?ver=agentes").get_data(as_text=True)
     assert token not in lista and "orquestador-motor" in lista                  # no vuelve a enseñarse
     assert any(a["accion"] == "testigo-crear" for a in app_pimienta.extensions["boveda"]["auditoria"].leer())
 

@@ -1,0 +1,5 @@
+{# 0.18.0: las máquinas de un nodo: las que tienen servicios, a la vista; las demás, plegadas. #}
+{% set con = ms|selectattr("programas")|list %}{% set sin = ms|rejectattr("programas")|list %}
+{% if con %}<ul class="filas maquinas">{% for m in con %}{% include "_maquina_fila.html" %}{% endfor %}</ul>{% endif %}
+{% if sin %}<details class="sin-servicios"{% if not con or nivel %} open{% endif %}><summary>{{ sin|length }} {{ "máquina" if sin|length == 1 else "máquinas" }} sin servicios</summary>
+<ul class="filas maquinas">{% for m in sin %}{% include "_maquina_fila.html" %}{% endfor %}</ul></details>{% endif %}

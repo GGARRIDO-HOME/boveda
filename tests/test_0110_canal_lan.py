@@ -537,7 +537,7 @@ def test_abrir_dar_el_codigo_y_cerrar_desde_la_web(app_pimienta, web, gestor, al
     assert r.headers["Cache-Control"] == "no-store"
     codigo_http, dado = pedir(gestor, "POST", f"{API}/conectar", cuerpo={"secreto": leer_codigo(codigo)["secreto"]})
     assert codigo_http == 201
-    lista = web.get("/agentes").get_data(as_text=True)
+    lista = web.get("/miembros?ver=agentes").get_data(as_text=True)
     assert "portatil" in lista and UNA in lista and dado["testigo"] not in lista
     assert web.post("/agentes/canal/cerrar").status_code == 302
     assert not gestor.estado()["abierto"]

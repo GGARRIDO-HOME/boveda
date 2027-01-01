@@ -133,7 +133,7 @@ def test_programa_nuevo_en_una_maquina(tmp_path, estado, doble, reloj, desbloque
     (datos / "boveda.yaml").write_text(YAML)
     nav = Navegador(create_app(hacer_config(estado, datos=datos), motor=doble, reloj=reloj))
     assert nav.desbloquear().status_code == 302
-    html = nav.get("/programas/nuevo").get_data(as_text=True)
+    html = nav.get("/programas/nuevo?modo=mano").get_data(as_text=True)
     assert '<option value="web1">' in html
     r = nav.post("/programas/nuevo", {"servicio": "web", "ct": "web1", "ruta": "/srv/web/.env"})
     assert r.status_code == 200, r.get_data(as_text=True)    # 0.4.11: al ensayo de la entrega

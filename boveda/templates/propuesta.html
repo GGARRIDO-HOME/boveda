@@ -47,5 +47,5 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
   <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Rechazar</button>
 </form>
 {% endif %}
-<p><a href="{{ url_for('agentes_web.propuestas_lista') }}">Todas las propuestas</a> {% if puede("administrar") %}· <a href="{{ url_for('agentes_web.agentes_lista') }}">Tokens de agente</a>{% endif %}</p>
+<p><a href="{{ url_for('agentes_web.propuestas_lista') }}">Todas las propuestas</a> {% if puede("administrar") %}· <a href="{{ url_for('vistas_web.miembros', ver='agentes') }}">Tokens de agente</a>{% endif %}</p>
 {% endblock %}

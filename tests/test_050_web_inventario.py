@@ -26,7 +26,7 @@ def test_comprobar_guarda_el_inventario_y_el_arbol_lo_ensena(tmp_path, estado, d
     assert r.status_code == 200 and "3 CT y 2 VM" in r.get_data(as_text=True)
     assert ("nodo", "inventario", "nodo5") in doble.llamadas
     html = nav.get("/infraestructura").get_data(as_text=True)
-    assert 'href="/maquinas/205"' in html and "Sin servicios" in html
+    assert 'href="/maquinas/205"' in html and "máquinas sin servicios" in html
     assert 'href="/maquinas/140"' not in html                       # el CT de la bóveda está excluido
     assert "VM 130" in html and "VM 100" in html and "falta el agente" in html
     assert "CT 201" in html and "tienda" in html                     # el de siempre, con su nombre

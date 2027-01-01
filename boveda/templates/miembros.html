@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% from "_iconos.html" import icono %}
+{% from "_apartados.html" import apartados, linea_estado %}
 {% block titulo %}Miembros{% endblock %}
 {% block contenido %}
+{# 0.18.0: dos apartados. Los agentes, aquí mismo: antes eran tres botones a tres páginas. #}
 <h1>Miembros</h1>
-<p class="suave">Quién puede entrar en la web. Cada persona tiene un papel. Los agentes no entran aquí: van con su token y solo proponen.</p>
-<section class="caja">
-  <h2>Personas</h2>
+<p class="suave">Quién puede entrar en la web y qué agentes leen y proponen. Un agente no entra aquí: va con su token, no ve ningún valor y no aplica nada.</p>
+{{ apartados("vistas_web.miembros", {}, ver, [("personas", "Personas", n_personas), ("agentes", "Agentes", tokens)]) }}
+{% if ver == "personas" %}
+<section class="caja" id="personas">
   {% if modo == "clave" %}
     {% if usuarios %}<ul class="filas">{% for u in usuarios %}
       <li><div class="fila">{{ icono("personas") }}<span class="crece"><strong>{{ u.nombre }}</strong>{% if u.yo %} <span class="suave">(tú)</span>{% endif %}
@@ -46,12 +49,38 @@
     {% else %}<p class="suave">Sin lista: modo taller o demo.</p>{% endif %}
   {% endif %}
 </section>
-<section class="caja">
-  <h2>Agentes</h2>
-  <p>Los agentes entran con un token y solo proponen: lo que proponen sale en el <a href="{{ url_for('inicio') }}#pendiente">Resumen</a> para que lo revises.</p>
-  <p>{{ tokens }} token(s) de agente activo(s).</p>
-  <div class="acciones">{% if puede("administrar") %}<a class="boton" href="{{ url_for('agentes_web.conectar') }}">Conectar un agente</a>
-    <a class="boton secundario" href="{{ url_for('agentes_web.agentes_lista') }}">Tokens de agente</a>{% endif %}
-    <a class="boton secundario" href="{{ url_for('agentes_web.propuestas_lista') }}">Historial de propuestas</a></div>
+{% else %}
+<section id="agentes">
+{% if not puede("administrar") %}
+<div class="caja"><p>{{ tokens }} {{ "agente activo" if tokens == 1 else "agentes activos" }}. Los gestiona quien administra la bóveda.</p></div>
+{% elif not desbloqueada %}
+<div class="caja"><p>{{ tokens }} {{ "agente activo" if tokens == 1 else "agentes activos" }}.</p><p><a class="boton secundario" href="{{ url_for('desbloquear', siguiente=url_for('vistas_web.miembros', ver='agentes')) }}" data-hoja>Desbloquear para verlos</a></p></div>
+{% else %}
+{% if canal.posible %}{% call linea_estado("ok" if canal.abierto else ("grave" if canal.querido else "nada"), "Canal de la red local abierto" if canal.abierto else ("El canal de la red local tendría que estar abierto y no lo está" if canal.querido else "Canal de la red local cerrado"), canal.direccion if canal.abierto else (canal.motivo if canal.querido and canal.motivo else "los agentes de tu red no llegan a la bóveda")) %}<a class="boton" href="{{ url_for('agentes_web.conectar') }}">{{ icono("mas") }}Conectar un agente</a>{% endcall %}
+{% else %}<div class="sobre-lista"><p></p><a class="boton" href="{{ url_for('agentes_web.conectar') }}">{{ icono("mas") }}Conectar un agente</a></div>{% endif %}
+<div class="caja"><ul class="filas" id="testigos">{% for t in testigos if not t.revocado %}
+  <li data-testigo="{{ t.nombre }}"><div class="fila con-boton"><span class="punto p-{{ 'grave' if t.cuarentena else 'ok' }}" aria-hidden="true"></span><span class="crece"><strong>{{ t.nombre }}</strong>
+    <small>{{ "Lee y propone" if t.alcance == "proponer" else "Solo lee" }} · {% if t.desde %}desde {{ t.desde|join(", ") }}, por la red local{% else %}desde cualquier sitio que llegue a la bóveda{% endif %} · desde el {{ t.creado|dia }}</small>
+    {% if t.cuarentena %}<small class="mal">En cuarentena: {{ t.aciertos }} propuesta(s) llevaban valores de la bóveda. Quedan retenidas y no se aprueban. Revócalo si no te fías.</small>{% endif %}</span>
+    <form method="post" action="{{ url_for('agentes_web.testigo_revocar', tid=t.id) }}" data-confirmar="¿Revocar a {{ t.nombre }}? Deja de poder entrar.">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Revocar</button></form></div></li>
+{% else %}<li><p class="vacio">Ningún agente todavía.</p></li>{% endfor %}
+{% for x in codigos %}<li data-codigo="{{ x.nombre }}"><div class="fila con-boton"><span class="punto p-nada" aria-hidden="true"></span><span class="crece"><strong>{{ x.nombre }}</strong><small>Código sin usar: caduca en {{ x.minutos }} min</small></span>
+    <form method="post" action="{{ url_for('agentes_web.codigo_anular', cid=x.id) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Anular</button></form></div></li>{% endfor %}</ul></div>
+{% set revocados = testigos|selectattr("revocado")|list %}
+{% if revocados %}<details class="mas"><summary>{{ revocados|length }} {{ "revocado" if revocados|length == 1 else "revocados" }}</summary><ul class="sitios">{% for t in revocados %}<li>{{ t.nombre }} · revocado {{ t.revocado|fecha_texto }}</li>{% endfor %}</ul></details>{% endif %}
+<details class="mas" id="token-a-mano"><summary>Crear un token a mano</summary>
+<p class="suave">Solo para un agente que entra por Tailscale o por la dirección de la web. En la red local, usa «Conectar un agente»: el token llega solo a su máquina y no vale desde otra.{{ ayuda("agentes.testigos") }}</p>
+<form method="post" action="{{ url_for('agentes_web.testigo_crear') }}" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="agente-nombre">Nombre (minúsculas, cifras, _ y -)</label><input id="agente-nombre" type="text" name="nombre" required pattern="[a-z0-9][a-z0-9_\-]{0,39}" placeholder="agente-motor">
+  <label for="alcance">Qué puede hacer</label>
+  <select id="alcance" name="alcance"><option value="leer">solo leer</option><option value="proponer">leer y proponer</option></select>
+  <p class="suave">Su valor se enseña UNA vez, en la pantalla siguiente. Después solo queda su huella en la bóveda.</p>
+  <button type="submit">Crear token</button>
+</form></details>
+{% endif %}
+<p>Lo que proponen sale en el <a href="{{ url_for('inicio') }}#pendiente">Resumen</a> para que decidas. <a href="{{ url_for('agentes_web.propuestas_lista') }}">Historial de propuestas</a></p>
 </section>
+{% endif %}
 {% endblock %}

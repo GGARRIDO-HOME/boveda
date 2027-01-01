@@ -220,7 +220,7 @@ def buscar():
         servicios = [{"svc": svc, "texto": a["maquinas"].get(str(d["ct"]), {}).get("texto", str(d["ct"]))}
                      for svc, d in sorted(A.despliegues().items())
                      if A.casa_busqueda(q, A.plano(f"{svc} {d['ct']} {nombres.get(str(d['ct']), '')}"))][:MAX_RESULTADOS]
-        maquinas = [m for k, m in sorted(a["maquinas"].items(), key=lambda kv: INF._orden(kv[0]))
+        maquinas = [m for k, m in sorted(a["maquinas"].items(), key=lambda kv: INF.orden(kv[0]))
                     if A.casa_busqueda(q, A.plano(f"{m['texto']} {k} {m.get('nombre') or ''} {m.get('nodo') or ''} "
                                                    f"{m.get('host') or ''}"))][:MAX_RESULTADOS]
         secretos = [s for s in A.secretos() if A.casa_busqueda(q, A.texto_de_busqueda(s, nombres))][:MAX_RESULTADOS]
@@ -466,9 +466,15 @@ def miembros():
                              "contrasena": bool(f.get("tiene_contrasena")), "sesiones": f.get("sesiones", 0),
                              "yo": u == g.get("quien"), "rol": f.get("rol", RO.PROPONER), "enlace": u in pendientes,
                              "frase": LL.sobre(cfg.estado, u) is not None})
-    testigos = [t for t in A.ext("agentes").testigos() if not t.get("revocado")]
-    return render_template("miembros.html", usuarios=usuarios, logins=list(cfg.logins), modo=cfg.acceso,
-                           tokens=len(testigos), RO=RO, gestiona=cfg.acceso == "clave" and A.puede(RO.ADMINISTRAR))
+    testigos = A.ext("agentes").testigos()
+    ver = A.apartado(("personas", "agentes"))
+    # Quién es cada agente y desde dónde entra, solo para quien los gestiona y con la bóveda abierta, como en su página de antes.
+    suyos = ver == "agentes" and A.puede(RO.ADMINISTRAR) and A.desbloqueada()
+    return render_template("miembros.html", usuarios=usuarios, logins=list(cfg.logins), modo=cfg.acceso, ver=ver,
+                           n_personas=len(usuarios) if cfg.acceso == "clave" else len(cfg.logins),
+                           tokens=sum(not t.get("revocado") for t in testigos), testigos=testigos if suyos else [],
+                           codigos=A.ext("agentes").codigos() if suyos else [], canal=A.ext("canal_lan").estado() if suyos else {},
+                           RO=RO, gestiona=cfg.acceso == "clave" and A.puede(RO.ADMINISTRAR))
 
 
 @bp.get("/configuracion")

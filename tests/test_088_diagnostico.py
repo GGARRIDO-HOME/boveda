@@ -106,5 +106,5 @@ def test_comparar_sin_desbloquear_solo_mira_por_huellas(nav, doble):
 def test_el_nodo_tiene_el_boton_del_inventario(abierto, estado, doble):
     from boveda import nodos_conexion as NC
     NC.guardar(estado, "pve", "192.0.2.10", 22, "ssh-ed25519", "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl")
-    html = abierto.get("/nodos/pve").get_data(as_text=True)
-    assert 'action="/nodos/pve/inventario"' in html and "Actualizar la lista de CT y VM</button>" in html
+    html = abierto.get("/nodos/pve?ver=ajustes").get_data(as_text=True)
+    assert 'action="/nodos/pve/inventario"' in html and "Actualizar la lista</button>" in html

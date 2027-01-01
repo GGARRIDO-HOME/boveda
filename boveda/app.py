@@ -659,6 +659,7 @@ COPIA_BOVEDA = re.compile(r"\.bak-[0-9]{8}-[0-9]{6}$")    # la copia previa que 
 # 0.5.1 (I1, I2, I4): la lista de Secretos. Accesos rápidos (`estado`), orden de la tabla y «viejo».
 ESTADOS_SECRETO = ("falta", "sin_destinos", "viejo", "compartido", "externo")
 ORDENES_SECRETO = ("nombre", "cambio", "vault")
+ABRE_SOLOS = 12                     # con tan pocos resultados los grupos salen abiertos: plegados solo sería un clic de más
 DIAS_VIEJO = 365
 
 
@@ -1975,7 +1976,8 @@ def _registrar(app: Flask) -> None:
             e = {}
         enteros = {k: len(v) for k, v in (e.get("por_maquina") or {}).items()}
         return render_template("infraestructura.html", arbol=a, nv=nv, nivel=nivel, vista=vista, cuentas=cuentas,
-                               visibles=visibles, mapa=mapa, detalle=detalle, sel=sel, ESTADOS=INF.ESTADOS,
+                               visibles=visibles, mapa=mapa, detalle=detalle, sel=sel, comparado=CMP.resumen(todo),
+                               estados=CMP.etiquetas(a), hay_servicios=any(m["programas"] for m in a["maquinas"].values()),
                                enteros=enteros, enteros_sueltos=len(e.get("rutas") or []))
 
     @app.get("/conectar")
@@ -2043,6 +2045,7 @@ def _registrar(app: Flask) -> None:
             log.exception("pendiente de la máquina")
             pend = []
         buscado = "encontrados" in extra
+        anadir = request.args.get("anadir") == "1"              # 0.18.0: se viene de «Nuevo servicio», que empieza por la máquina
         if not buscado and desbloqueada():
             # 0.8.14 (A8): lo que vio Explorar la última vez, con su fecha: no hay que repetirlo para verlo.
             guardado = ext("exploraciones").leer().get(destino) or {}
@@ -2063,7 +2066,7 @@ def _registrar(app: Flask) -> None:
         est = CMP.estado(destino)
         return render_template("maquina.html", m=m, hecho=hecho, ESTADOS=INF.ESTADOS, usados=usados, est=est, frase=CMP.frase,
                                ver=apartado(("servicios", "secretos", "acceso")), secretos=_secretos_de(destino, est["cosas"]),
-                               de_svc=CMP.por_servicio(est["cosas"]), buscado=buscado,
+                               de_svc=CMP.por_servicio(est["cosas"]), buscado=buscado or anadir,
                                migas=migas_de(destino)[:-1], enteros=enteros,
                                enteros_abre=abre, pendientes=pend, nivel=nivel,
                                nivel_que=NV.QUE_PUEDE, sin_canal=sin_canal, claves_maquina=claves_maquina,
@@ -2447,6 +2450,9 @@ def _registrar(app: Flask) -> None:
         estado = estado if estado in ESTADOS_SECRETO and not seccion else ""
         orden = request.args.get("orden", "nombre")
         orden = orden if orden in ORDENES_SECRETO else "nombre"
+        # 0.18.0: por grupos. Un orden solo tiene sentido en la lista: los enlaces de antes, con `orden`, siguen yendo a ella.
+        por_ = request.args.get("por", "")
+        por_ = por_ if por_ in ("servicio", "proveedor", "lista") else "lista" if orden != "nombre" else "servicio"
         from . import nodos_conexion as NC
         todos = secretos()
         hoy = datetime.date.fromtimestamp(ahora())
@@ -2466,9 +2472,33 @@ def _registrar(app: Flask) -> None:
                     and (not estado or en_estado(s, estado, hoy))]
         for s in del_tipo:
             s["nivel"] = PEN.nivel_secreto(s, hoy)
+        progs, r_prov = despliegues(), None
+        if por_ == "proveedor":                            # aquí solo salen las claves que da alguien: las pestañas cuentan esas
+            from . import proveedores as PV
+            r_prov = PV.construir(todos, progs)
+            dadas = {c["secreto"] for t in r_prov["temas"] for p in t["proveedores"] for c in p["claves"]} | set(r_prov["sin"])
+            del_tipo = [s for s in del_tipo if s["nombre"] in dadas]
         niveles = PEN.cuentas(del_tipo, lambda s: s["nivel"])
         filtrados = ordenar_secretos([s for s in del_tipo if not nivel or s["nivel"] == nivel], orden)
-        return render_template("secretos.html", secretos=filtrados, total=len(todos), q=q, seccion=seccion,
+        grupos = []
+        if por_ != "lista":
+            from . import agrupar as AGR
+            from . import proveedores as PV
+            a = arbol()["maquinas"]
+            topo = INF.leer_topologia(cfg().datos)
+            textos = {str(d.get("ct")): INF.etiqueta(d["ct"], topo)[1] for s in todos for d in s["destinos"] if d.get("ct")}
+            textos |= {k: m["texto"] + (f" · {m['nombre']}" if m.get("nombre") else "") for k, m in a.items()}
+
+            def url_de(svc, ct):
+                return url_for("ver_programa", svc=svc) if svc in progs else url_for("maquina", destino=ct) if not svc and ct in a else ""
+            if por_ == "servicio":
+                grupos = AGR.por_servicio(filtrados, textos, url_de, PV.deducir(todos, progs))
+                if prog:                                   # se pidió uno: los demás servicios de un compartido no vienen a cuento
+                    grupos = [x for x in grupos if x["titulo"] == prog]
+            else:
+                grupos = AGR.por_proveedor(filtrados, r_prov, textos, url_de)
+        return render_template("secretos.html", secretos=filtrados, total=len(todos), q=q, seccion=seccion, por=por_, por_grupos=grupos,
+                               abiertos=bool(q) or len(grupos) == 1 or len(filtrados) <= ABRE_SOLOS,
                                modo=modo, programa=prog, estado=estado, orden=orden, cuentas=cuentas,
                                nivel=nivel, niveles=niveles, tipo=seccion or estado,
                                modos=sorted({s["modo"] for s in todos}), programas=sorted(despliegues()))
@@ -3111,19 +3141,26 @@ def _registrar(app: Flask) -> None:
             r, filas = motor().verificar()
             ext("verificacion").guardar_filas(filas, ok=r.ok)
         auditar("comparar", ct="todas", resultado="ok" if r.ok else "con diferencias")
-        return redirect(url_for("inicio") + "#pendiente")
+        return redirect(url_for("infraestructura") if request.form.get("volver") == "infraestructura" else url_for("inicio") + "#pendiente")
 
     # ── Programa nuevo ───────────────────────────────────────────────────────
     @app.get("/programas/nuevo")
     @requiere_desbloqueo
     def nuevo_programa():
-        nombres = sorted(motor().mapa().get("services") or {})
         ct = request.args.get("ct", "").strip()           # 0.4.15: «Añadir programa aquí» desde una máquina
         ct = ct if INF.GUEST.fullmatch(ct) or ct in maquinas() else ""
+        a = arbol()["maquinas"]
+        if not ct and not request.args.get("ruta") and request.args.get("modo") != "mano":
+            # 0.18.0: lo primero, la máquina: su ficha ofrece buscar lo que ya hay en ella.
+            donde = [{**m, "buscar": plano(f"{m['texto']} {k} {m.get('nombre') or ''} {' '.join(p['svc'] for p in m['programas'])}")}
+                     for k, m in sorted(a.items(), key=lambda kv: INF.orden(kv[0])) if m.get("alcanzable") is not False]
+            return render_template("nuevo_donde.html", maquinas=donde)
+        nombres = sorted(motor().mapa().get("services") or {})
         ruta = request.args.get("ruta", "").strip()       # 0.5: «Crear un programa con este fichero» (Buscar)
         ruta = ruta if ruta and _ruta_buena(ruta) else ""
         return render_template("nuevo_programa.html", maquinas=sorted(maquinas()), filas=range(FILAS_PROGRAMA),
-                               nombres=nombres, reinicios=REINICIOS_WEB, ct=ct, ruta=ruta)
+                               nombres=nombres, reinicios=REINICIOS_WEB, ct=ct, ruta=ruta, maquina=a.get(ct),
+                               migas=migas_de(ct) if ct in a else [("Servicios", url_for("lista_programas"))])
 
     def _filas_de_variables(svc: str, secret: bool = False) -> list:
         """Las filas de variables del formulario: [(VAR, accion, secreto)]. accion: generado, pegado o existente."""
@@ -4097,7 +4134,7 @@ def _registrar(app: Flask) -> None:
     @requiere_desbloqueo
     def adoptar_lista():
         # 0.7.2: en cualquier destino (un CT o una máquina con nombre), no solo en los CT.
-        cts = sorted({str(v["ct"]) for v in despliegues().values()}, key=INF._orden)
+        cts = sorted({str(v["ct"]) for v in despliegues().values()}, key=INF.orden)
         return render_template("adoptar_lista.html", cts=[{"ct": c, "n": len(_solo_ct(c))} for c in cts])
 
     def _destino_adoptable(ct: str) -> str:

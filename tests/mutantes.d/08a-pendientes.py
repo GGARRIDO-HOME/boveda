@@ -8,7 +8,7 @@ MUTANTES = [
      '        hechos |= {ct: f.result() for ct, f in resto.items()}\n', '        hechos |= {ct: f.result() for ct, f in resto.items()}\n        cts = []\n',
      'tests/test_088_diagnostico.py::test_comparar_todas_de_una_vez'),
     ("0810: sin botón del inventario", NO,
-     '<button type="submit" class="secundario">Actualizar la lista de CT y VM</button>',
-     '<span>Actualizar la lista de CT y VM</span>',
+     '<button type="submit" class="secundario">Actualizar la lista</button>',
+     '<span>Actualizar la lista</span>',
      f"{T}test_el_nodo_tiene_el_boton_del_inventario"),
 ]

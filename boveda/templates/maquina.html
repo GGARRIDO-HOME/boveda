@@ -50,7 +50,7 @@
 <div class="opciones-grandes">
   {% if (m.nodo and m.clave|int(0)) or m.tipo == "Destino" %}<form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}">
     <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">{{ "Buscar otra vez en la máquina" if explorado else "Buscar en la máquina" }}<small>Encuentra sus ficheros y eliges cuál importar.</small></button></form>{% endif %}
-  <a class="boton secundario" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Escribirlo a mano<small>Cuando su fichero aún no existe.</small></a>
+  <a class="boton secundario" href="{{ url_for('nuevo_programa', ct=m.clave, modo='mano') }}">Escribirlo a mano<small>Cuando su fichero aún no existe.</small></a>
 </div>
 {% if encontrados is defined %}
 <section id="importar" aria-labelledby="importar-t">

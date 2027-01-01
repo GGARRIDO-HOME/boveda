@@ -51,7 +51,7 @@ En vez de `conectar`, por el entorno. Si hay alguna de estas variables, la conex
 | `BOVEDA_TESTIGO_FILE` | Un fichero con el testigo, solo legible por su usuario (0600). O `BOVEDA_TESTIGO`, con el testigo |
 | `BOVEDA_HUELLA` | El sha256 del certificado de la bóveda, si es el suyo propio. Sale en «Huella del certificado» |
 
-Un testigo creado a mano en «Tokens de agente» vale por la dirección de la web y por Tailscale. El de la red local solo se da con
+Un testigo creado a mano en Miembros → Agentes vale por la dirección de la web y por Tailscale. El de la red local solo se da con
 un código: conecta una vez con `BOVEDA_MCP_CARPETA=/una/carpeta` y monta esa carpeta en el contenedor.
 
 `BOVEDA_MCP_CARPETA` cambia dónde se guarda la conexión (por defecto `~/.config/boveda-mcp`). Sirve también para tener dos bóvedas.
@@ -65,7 +65,7 @@ un código: conecta una vez con `BOVEDA_MCP_CARPETA=/una/carpeta` y monta esa ca
   redirecciones ni usa el proxy del entorno.
 
 **Lo que no protege:** quien controla la cuenta donde corre el agente puede leer su testigo, y con él ver nombres y mandar propuestas desde esa
-máquina. Revócalo en «Tokens de agente». Un agente engañado puede proponer algo dañino: por eso lo que propone se lee antes de aplicarlo.
+máquina. Revócalo en Miembros → Agentes. Un agente engañado puede proponer algo dañino: por eso lo que propone se lee antes de aplicarlo.
 
 ## Si no llega
 

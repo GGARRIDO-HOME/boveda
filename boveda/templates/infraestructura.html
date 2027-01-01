@@ -2,11 +2,11 @@
 {% block titulo %}Infraestructura{% endblock %}
 {% block contenido %}
 {% from "_iconos.html" import icono %}
+{% from "_apartados.html" import linea_estado %}
 {% from "_pendiente.html" import pestanas, lista with context %}
 {% from "_grafo.html" import grafo %}
-{# 0.8.14 (I2 de docs/INTERFAZ-0.9.md): absorbe Nodos y Destinos. Una sola lista por nodo, con sus acciones en la
-   cabecera de cada nodo, y el grupo «SSH directo»; o el mapa nodo → máquina → servicio. Las pestañas de estado
-   son las mismas que las de Servicios, Secretos y Claves SSH. #}
+{# 0.8.14 (I2 de docs/INTERFAZ-0.9.md): absorbe Nodos y Destinos. 0.18.0: la misma línea de estado que el Resumen, una fila por máquina, las
+   que no tienen servicios plegadas, y lo que la bóveda ya hace sola con un nodo, en su menú. #}
 <div class="cabeza"><div>
 <h1>Infraestructura{{ ayuda("infra.que_es") }}</h1>
 <p class="suave">Cada nodo, sus máquinas (CT{{ ayuda("glosario.ct") }} o VM), las que van por SSH directo y sus servicios.</p>
@@ -20,6 +20,9 @@
   <form method="post" action="{{ url_for('nodos_web.descartar_ofrecido', nodo=n.nombre) }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Descartar</button></form>
 </div>{% endfor %}{% endif %}
+
+{% if hay_servicios %}{% call linea_estado(comparado.nivel, comparado.titulo, ("comparado " ~ (comparado.cuando|hace)) if comparado.cuando else "") %}
+<form method="post" action="{{ url_for('comparar_todas') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="infraestructura"><button type="submit" class="secundario">Comparar todas</button></form>{{ ayuda("comparar.que_es") }}{% endcall %}{% endif %}
 
 <div class="barra-pestanas">
   {% if vista == "lista" %}{{ pestanas("infraestructura", nivel, cuentas) }}{% else %}<span class="hueco"></span>{% endif %}
@@ -39,53 +42,45 @@
   <section class="caja">{% if mapa.cajas %}{{ grafo(mapa, "Nodos, máquinas y servicios") }}{% else %}<p class="vacio">Todavía no hay máquinas.</p>{% endif %}</section>
 {% else %}
 
-{% set sin_ensayar = arbol.maquinas.values()|selectattr("estado", "equalto", "sin_ensayar")|list|length %}
-{% if desbloqueada and arbol.maquinas %}
-<div class="acciones" id="comparar-todas">
-  <form method="post" action="{{ url_for('comparar_todas') }}" class="enlinea"><input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button type="submit" class="secundario">Comparar todas</button>{{ ayuda("comparar.que_es") }}{% if sin_ensayar %} <span class="suave">{{ sin_ensayar }} sin comparar todavía.</span>{% endif %}</form>
-</div>
-{% endif %}
-
-{% set conectados = arbol.nodos|selectattr("conectado")|list %}
-{% if desbloqueada and conectados|length > 1 %}
-<form method="post" action="{{ url_for('nodos_web.configurar_todos') }}" class="enlinea" id="configurar-todos" data-hoja>
-  <input type="hidden" name="_csrf" value="{{ csrf }}">
-  <button type="submit" class="secundario">Enviar la configuración a todos los nodos</button>
-  <span class="suave">Tras instalar una versión con receptor nuevo. La lista de CT y VM se actualiza sola cada día.</span>
-</form>
-{% endif %}
 {% for n in arbol.nodos %}
 {% set ms = n.maquinas|selectattr("clave", "in", visibles)|list %}
 {% if ms or not nivel %}
 <section class="caja nodo">
   <h2><span class="punto p-{{ nv.get('nodo:' ~ n.nombre, 'ok') }}" aria-hidden="true"></span> <a href="{{ url_for('nodos_web.nodo', nodo=n.nombre) }}">{{ n.nombre }}</a>
     <span class="etiqueta {{ 'ok' if n.conectado else 'ojo' }}">{{ "conectado" if n.conectado else ("listo para conectar" if n.ofrecido and desbloqueada else "sin conectar") }}</span>
-    {% if desbloqueada and n.conectado %}<span class="menu-acciones">
-      <form method="post" action="{{ url_for('nodos_web.comprobar', nodo=n.nombre) }}" class="enlinea" data-hoja>
-        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="infraestructura">
-        <button type="submit" class="secundario">Comprobar</button></form>
-      <form method="post" action="{{ url_for('nodos_web.configurar', nodo=n.nombre) }}" class="enlinea" data-hoja>
-        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="infraestructura">
-        <button type="submit" class="secundario">Enviar configuración</button></form>
-    </span>{% elif desbloqueada and not n.conectado %}<span class="menu-acciones"><a class="boton secundario" href="{{ url_for('nodos_web.pagina') }}">Conectarlo</a></span>{% endif %}</h2>
-  {% if ms %}<ul class="maquinas">{% for m in ms %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
-  {% elif nivel %}<p class="suave">Nada con este filtro.</p>
-  {% else %}<p class="suave">Ningún servicio todavía.{% if desbloqueada %} <a href="{{ url_for('nuevo_programa') }}">Añadir uno</a>{% endif %}</p>{% endif %}
+    {% if desbloqueada and n.conectado %}<details class="menu-mas al-final"><summary>Más</summary><div class="menu-lista">
+      <form method="post" action="{{ url_for('nodos_web.comprobar', nodo=n.nombre) }}" data-hoja><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="infraestructura">
+        <button type="submit">Comprobar la conexión</button></form>
+      <form method="post" action="{{ url_for('nodos_web.configurar', nodo=n.nombre) }}" data-hoja><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="infraestructura">
+        <button type="submit">Enviar configuración</button></form>
+      <a href="{{ url_for('nodos_web.nodo', nodo=n.nombre, ver='ajustes') }}">Ajustes del nodo</a></div></details>
+    {% elif desbloqueada and not n.conectado %}<span class="menu-acciones"><a class="boton secundario" href="{{ url_for('nodos_web.pagina') }}">Conectarlo</a></span>{% endif %}</h2>
+  {% if ms %}{% include "_maquinas.html" %}
+  {% else %}<p class="suave">Ninguna máquina todavía.{% if desbloqueada %} <a href="{{ url_for('nuevo_programa') }}">Añadir un servicio</a>{% endif %}</p>{% endif %}
 </section>
 {% endif %}
 {% endfor %}
 
-{% set sueltas = (arbol.sin_nodo + arbol.otras)|selectattr("clave", "in", visibles)|list %}
-{% if sueltas %}
+{% set ms = (arbol.sin_nodo + arbol.otras)|selectattr("clave", "in", visibles)|list %}
+{% if ms %}
 <section class="caja nodo">
   <h2>SSH directo <span class="suave">sin Proxmox</span>{{ ayuda("infra.otras") }}</h2>
-  <ul class="maquinas">{% for m in sueltas %}{% include "_maquina_fila.html" %}{% endfor %}</ul>
+  {% include "_maquinas.html" %}
 </section>
 {% endif %}
 
+{% if nivel and not visibles %}<div class="caja"><p class="vacio">Nada con este filtro.</p></div>{% endif %}
+
 {% if enteros_sueltos and desbloqueada %}
 <p class="suave" id="enteros-sueltos">{{ enteros_sueltos }} fichero(s) guardado(s) entero(s) sin decir de qué máquina son. <a href="{{ url_for('entornos') }}">Verlos</a></p>
+{% endif %}
+
+{% if desbloqueada and arbol.nodos|selectattr("conectado")|list|length > 1 %}
+<details class="mas" id="configurar-todos"><summary>Mantenimiento de los nodos</summary>
+<p class="suave">Normalmente no hace falta: la bóveda manda la configuración sola cuando cambia, y la lista de CT y VM se actualiza cada día. Úsalo si acabas de volver a pegar el receptor en los nodos.</p>
+<form method="post" action="{{ url_for('nodos_web.configurar_todos') }}" data-hoja>
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Enviar la configuración a todos los nodos</button></form>
+</details>
 {% endif %}
 
 {% if not arbol.nodos and not arbol.sin_nodo and not arbol.otras %}

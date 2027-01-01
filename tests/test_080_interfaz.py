@@ -308,7 +308,7 @@ def test_sin_desbloquear_el_resumen_no_mira_propuestas_ni_ofrece_botones(nav, ap
 # ── Miembros y Configuración ──────────────────────────────────────────────────
 def test_miembros_con_tailscale(abierto):
     html = abierto.get("/miembros").get_data(as_text=True)
-    assert "Entra quien Tailscale deja pasar" in html and "Invitar a una persona" not in html and "0 token(s) de agente" in html
+    assert "Entra quien Tailscale deja pasar" in html and "Invitar a una persona" not in html and "Agentes <span class=\"cuenta\">0</span>" in html
 
 
 def test_miembros_con_usuario_y_contrasena(estado, doble, reloj, desbloqueo_simulado):
@@ -334,8 +334,8 @@ def test_configuracion_en_cuatro_filas(abierto):
     for ruta in ("/nodos", "/destinos", "/adoptar", "/agentes", "/propuestas", "/entornos"):
         assert f'href="{ruta}"' not in filas, ruta
     assert 'href="/salud"' in abierto.get("/ayuda").get_data(as_text=True)        # el informe técnico, en Ayuda
-    miembros = abierto.get("/miembros").get_data(as_text=True)
-    assert 'href="/agentes"' in miembros and 'href="/propuestas"' in miembros
+    miembros = abierto.get("/miembros?ver=agentes").get_data(as_text=True)
+    assert 'href="/agentes/conectar"' in miembros and 'href="/propuestas"' in miembros
     abierto.post("/bloquear")
     cerrada = abierto.get("/configuracion").get_data(as_text=True)
     assert 'href="/repositorio"' not in cerrada and 'href="/configuracion/avisos"' not in cerrada
@@ -350,7 +350,7 @@ def test_secretos_compartidos_y_externos(abierto, doble):
     assert ">Compartidos (1)</option>" in html and ">Externos (1)</option>" in html
     for estado in ("compartido", "externo"):
         filas = re.findall(r'<tr data-buscar="[^"]*"><td>(?:<span class="punto p-[a-z]+" aria-hidden="true"></span> )?<a href="/secretos/([a-z0-9_]+)"',
-                           abierto.get(f"/secretos?tipo={estado}").get_data(as_text=True))
+                           abierto.get(f"/secretos?por=lista&tipo={estado}").get_data(as_text=True))
         assert filas == ["api_token"], estado
 
 

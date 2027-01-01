@@ -154,7 +154,7 @@ def test_la_ficha_de_la_maquina_los_lista_y_los_revela(abierto, doble, monkeypat
     assert "development/panel/.env" in sec and "valor-entero-de-prueba-789" not in html
     assert 'href="/entornos/revelar?ruta=development/panel/.env&amp;maquina=201"' in sec
     assert 'id="ficheros-enteros"' not in abierto.get("/maquinas/202").get_data(as_text=True)
-    assert "1 fichero(s) entero(s)" in abierto.get("/infraestructura").get_data(as_text=True)
+    assert ">1 fichero entero</a>" in abierto.get("/infraestructura").get_data(as_text=True)
     # la ruta tiene que ser de esa máquina
     assert abierto.get("/entornos/revelar?ruta=development/panel/.env").status_code == 404
     assert abierto.get("/entornos/revelar?ruta=development/panel/.env&maquina=202").status_code == 404

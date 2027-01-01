@@ -284,7 +284,7 @@ def test_el_inventario_apunta_el_nivel_y_avisa_si_cambia(tmp_path, estado, doble
     html = nav.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     assert 'id="nivel"' in html and "lectura" in html and "instalar_nodo.py --nivel 205=secretos" in html
     assert 'id="nivel-sin-canal"' not in html
-    html = nav.get("/nodos/nodo5").get_data(as_text=True)
+    html = nav.get("/nodos/nodo5?ver=ajustes").get_data(as_text=True)
     assert 'id="nivel"' in html and "instalar_nodo.py --nivel nodo=lectura" in html
     # Sube a root: se apunta, se avisa y, sin canal comprobado, la página lo dice en amarillo.
     monkeypatch.setattr(type(doble), "inventario_nodo",

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_iconos.html" import icono %}
+{% block titulo %}Nuevo servicio{% endblock %}
+{% block contenido %}
+{# 0.18.0: lo primero es la máquina. Antes se pedía su número a mano y todo el formulario de golpe, y nada decía que la bóveda sabe
+   buscar los ficheros que ya hay en ella. #}
+<h1>Nuevo servicio{{ ayuda("glosario.programa") }}</h1>
+<p class="suave">¿En qué máquina corre? Si ya funciona allí, la bóveda busca sus ficheros y eliges cuál importar.</p>
+{% if maquinas|length > 8 %}<label for="donde-q">Buscar una máquina</label>
+<input id="donde-q" type="search" data-filtra="donde" autocomplete="off" placeholder="Nombre o número">{% endif %}
+<div class="caja" id="donde"><ul class="filas elegir">{% for m in maquinas %}
+  <li data-buscar="{{ m.buscar }}"><a href="{{ url_for('maquina', destino=m.clave, anadir=1) }}#anadir">{{ icono("vm" if m.tipo == "VM" else ("ssh" if m.tipo == "Destino" else "caja")) }}<span class="crece"><strong>{{ m.texto }}</strong>{% if m.nombre %} {{ m.nombre }}{% endif %}<small>{{ m.programas|map(attribute="svc")|join(", ") or "sin servicios todavía" }}{% if m.nodo %} · en {{ m.nodo }}{% endif %}{% if m.encendida is false %} · apagada{% endif %}</small></span>{{ icono("sigue") }}</a></li>
+{% else %}<li><p class="vacio">Todavía no hay ninguna máquina. <a href="{{ url_for('conectar') }}" data-hoja>Conecta un equipo</a> primero.</p></li>{% endfor %}</ul>
+<p class="vacio" id="sin-resultados" hidden>Ninguna se llama así.</p></div>
+<p class="suave">¿No sale? <a href="{{ url_for('nuevo_programa', modo='mano') }}">Escribe su número y rellénalo todo a mano</a>.</p>
+{% endblock %}

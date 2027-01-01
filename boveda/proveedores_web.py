@@ -33,24 +33,8 @@ def para_la_ficha(nombre: str) -> dict:
 
 @bp.get("/proveedores")
 def pagina():
-    maquinas = A.arbol()["maquinas"]
-    topologia = INF.leer_topologia(A.cfg().datos)
-    programas = A.despliegues()
-    r = P.construir(A.secretos(), programas)
-
-    def sitio(x: dict) -> dict:
-        """Cómo se llama y a dónde lleva un servicio, o la máquina si el destino no es de ninguno."""
-        maquina = (maquinas.get(x["ct"]) or {}).get("texto") or (INF.etiqueta(x["ct"], topologia)[1] if x["ct"] else "—")
-        url = (url_for("ver_programa", svc=x["svc"]) if x["svc"] in programas
-               else url_for("maquina", destino=x["ct"]) if x["ct"] in maquinas else "")
-        return {"texto": x["svc"] or maquina, "maquina": maquina if x["svc"] else "", "url": url}
-
-    for t in r["temas"]:
-        for p in t["proveedores"]:
-            for c in p["claves"]:
-                c["sitios"] = [sitio(x) for x in c["usan"]]
-    vista = "servicio" if request.args.get("vista") == "servicio" else "proveedor"
-    return render_template("proveedores.html", r=r, vista=vista, servicios=[{**s, **sitio(s)} for s in r["servicios"]])
+    """0.18.0: ya no es otra página: es la lista de Secretos agrupada por quien da cada clave (boveda/agrupar.py)."""
+    return redirect(url_for("lista_secretos", por=None if request.args.get("vista") == "servicio" else "proveedor"))
 
 
 @bp.post("/secretos/<nombre>/proveedor")
