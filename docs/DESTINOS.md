@@ -115,6 +115,18 @@ services:
 cuyo authorized_keys…» del alta (o `--ssh-usuario` al instalar). Solo se tocan las líneas `boveda:*`; una clave que
 ya esté sin esa marca no se convierte.
 
+**Una clave por servicio (0.16.2).** En la ficha del servicio, «Nueva clave SSH para este servicio»: eliges el fichero y el usuario que la
+lee, y la bóveda la crea, la guarda y la escribe en la máquina. El fichero no puede existir aún (así no pisa la que esté en uso), su
+carpeta sí, y va fuera de `.ssh`, dentro de las carpetas que los límites dejan a la bóveda. No reinicia nada: ssh lee la clave en cada
+conexión. Para pasar un servicio a ella:
+
+1. Da de alta la pública que te enseña. En GitHub, repositorio → Settings → Deploy keys; sin «Allow write access» si solo descarga.
+2. Haz que el servicio use el fichero: `git config core.sshCommand "ssh -i /opt/claves/mi_servicio -o IdentitiesOnly=yes"`, o `IdentityFile`.
+3. Comprueba que funciona, y borra la clave que usaba: su pública donde estuviera dada de alta y su privada en la máquina.
+
+Si ninguna máquina de la bóveda tiene su pública en `authorized_keys`, es que está dada de alta fuera. Entonces «Rotar» va en dos pasos:
+enseña la pública nueva y, cuando confirmas que ya está puesta, escribe la privada.
+
 **Buscar copias** no encuentra una clave privada SSH copiada a mano: compara valores de una línea, y la clave son
 varias. **Rotar** una clave SSH no deja a nadie fuera: se añade la pública nueva a cada `authorized_keys`, se entregan las
 privadas, se reinicia, se quita la vieja y se verifica. La pública nueva se apunta en el mapa.

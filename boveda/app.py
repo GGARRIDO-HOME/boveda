@@ -829,6 +829,20 @@ def comprobar_entregadas(cts) -> list:
     return filas
 
 
+def clave_pegada(tipo: str, texto: str) -> bytearray:
+    try:
+        return bytearray(CL.normalizar(tipo, texto).encode())
+    except CL.ClaveNoValida as e:
+        raise S.EntradaInvalida(f"No es una {CL.NOMBRE_TIPO.get(tipo, tipo)} válida: {e}.") from None
+
+
+def publica_de(f: dict, valor) -> str:
+    """La pública de una clave, lista para darla de alta donde tenga que entrar. Vacío si el secreto no es una clave."""
+    if not f["tipo"]:
+        return ""
+    return CL.publica(f["tipo"], bytes(valor).decode(), f"boveda:{f['nombre']}" if f["tipo"] == "ssh" else "")
+
+
 def leer_valor(prefijo: str = "", seccion: str | None = None, tipo: str = "") -> bytearray:
     """El valor de un formulario de alta/rotación: pegado o generado. `seccion`,
     la de verdad cuando el secreto ya existe (no la que diga el formulario).
@@ -838,12 +852,11 @@ def leer_valor(prefijo: str = "", seccion: str | None = None, tipo: str = "") ->
     if tipo:
         if seccion != "services":
             raise S.EntradaInvalida("Una clave va en services: la bóveda la tiene que poder descifrar para entregarla.")
-        try:
-            if origen == "generado":
-                return bytearray(CL.generar(tipo).encode())
-            return bytearray(CL.normalizar(tipo, request.form.get(prefijo + "valor", "")).encode())
-        except CL.ClaveNoValida as e:
-            raise S.EntradaInvalida(f"No es una {CL.NOMBRE_TIPO.get(tipo, tipo)} válida: {e}.") from None
+        if tipo not in CL.TIPOS:
+            raise S.EntradaInvalida("Tipo de clave desconocido.")
+        if origen == "generado":
+            return bytearray(CL.generar(tipo).encode())
+        return clave_pegada(tipo, request.form.get(prefijo + "valor", ""))
     if origen == "generado":
         try:
             n = int(request.form.get(prefijo + "longitud", "32"))
@@ -1024,6 +1037,24 @@ def _nombres_secretos() -> list:
     return sorted(n for s in S.SECCIONES for n in (mapa.get(s) or {}))
 
 
+def _ensayo_formateado(nombre: str, i: int, d: dict) -> dict:
+    _, info = motor().ensayar_destino({k: d[k] for k in CAMPOS_ENSAYO_DESTINO if d.get(k) is not None})
+    return {"secreto": nombre, "indice": i, "formato": d["formato"], "fichero": d.get("fichero") or "—", "ct": d.get("ct"),
+            "info": info}
+
+
+def en_su_fichero(nombre: str) -> tuple:
+    """0.16.2: los destinos del secreto que no van en un .env -> ([(índice, destino)], [los que escribe una persona]). El
+    desplegador solo sabe de .env: un valor cambiado en la web se guardaba en el vault y estos seguían con el anterior.
+    authorized_keys va al final: la pública de antes no se quita hasta que las privadas son las nuevas."""
+    mapa = motor().mapa()
+    e = (mapa.get("services") or {}).get(nombre) or (mapa.get("infrastructure") or {}).get(nombre) or {}
+    todos = [(i, d) for i, d in enumerate(e.get("destinos") or []) if isinstance(d, dict)]
+    a_mano = [d for _, d in todos if str(d.get("escritura") or "").startswith("manual")]
+    return (sorted(((i, d) for i, d in todos if d.get("formato") and d not in a_mano),
+                   key=lambda x: x[1]["formato"] == "authorized_keys"), a_mano)
+
+
 def _ensayar_formateados(ct: int) -> list:
     """Los destinos de cualquier formato de este CT, ensayados (solo lectura). Va en la entrega."""
     out = []
@@ -1032,10 +1063,7 @@ def _ensayar_formateados(ct: int) -> list:
         for nombre, e in (mapa.get(seccion) or {}).items():
             for i, d in enumerate(((e or {}).get("destinos") or [])):
                 if isinstance(d, dict) and d.get("formato") and d.get("ct") == ct:
-                    destino = {k: d[k] for k in CAMPOS_ENSAYO_DESTINO if d.get(k) is not None}
-                    _, info = motor().ensayar_destino(destino)
-                    out.append({"secreto": nombre, "indice": i, "formato": d["formato"],
-                                "fichero": d.get("fichero") or "—", "info": info})
+                    out.append(_ensayo_formateado(nombre, i, d))
     return out
 
 
@@ -1241,6 +1269,10 @@ def flujo_de_rotacion(f: dict) -> tuple:
         return None, ("los secretos de infrastructure no se rotan desde la web: su rotación necesita la clave "
                       "«infra», que la bóveda no tiene")
     modo = f["modo"]
+    if modo == "interna" and f.get("tipo") == "ssh" and not any(d.get("formato") == "authorized_keys" for d in f["destinos"]):
+        # 0.16.2: ninguna máquina de la bóveda tiene su pública: está dada de alta fuera (GitHub…). Cambiarla de una vez
+        # dejaría al servicio sin entrar; primero se enseña la pública nueva, como con cualquier proveedor.
+        return "externa", ""
     if modo in ("interna", "externa", "postgres", "mysql"):
         return modo, ""
     if modo == "derivada":
@@ -1255,12 +1287,19 @@ def flujo_de_rotacion(f: dict) -> tuple:
     return None, f"el modo «{modo}» no se rota desde la web"
 
 
+# 0.16.2: ssh lee el fichero de la clave en cada conexión, y sshd su authorized_keys: no hay que reiniciar nada.
+SIN_REINICIO = ("clave_ssh", "authorized_keys")
+SSH_NO_REINICIA = ("No se ha reiniciado nada: ssh lee la clave en cada conexión. Si el servicio la guarda en memoria, reinícialo tú.")
+
+
 def cts_desplegables(f: dict) -> list:
     """Los destinos de `f` que son programas que el desplegador sabe escribir: los CTs y, desde la 0.4, las máquinas
     con nombre que son el `ct` de algún programa. Un nodo o un host sin programa no se despliega."""
     programas = {str(d.get("ct")) for d in despliegues().values() if isinstance(d, dict)}
     salida = set()
     for d in f["destinos"]:
+        if d.get("formato") in SIN_REINICIO:
+            continue
         ct = d.get("ct")
         if isinstance(ct, int) and not isinstance(ct, bool):
             salida.add(ct)
@@ -1292,7 +1331,9 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
         if r.rc == SE_PERDERIAN:
             raise Conflicto(f"No se ha cambiado nada, ni siquiera el vault: no se podría desplegar en {ct}. "
                             f"{r.texto.strip()[-400:]}")
-    op = ext("diario").abrir(tipo, nombre, [str(c) for c in p.datos["cts"]], por())
+    suyos, a_mano = en_su_fichero(nombre)
+    op = ext("diario").abrir(tipo, nombre, [*(str(c) for c in p.datos["cts"]),
+                                            *(f"{d.get('ct')}:{d.get('fichero', '')}" for _, d in suyos)], por())
     r = motor().poner(nombre, p.datos["seccion"], p.valor, clave)
     ok = r.ok
     resultados.append({"ct": "vault", "ok": r.ok, "texto": r.texto})
@@ -1304,9 +1345,29 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
             publica = CL.publica(tipo, bytes(p.valor).decode())
             motor().editar_mapa(lambda t: MT.marcar_campo(t, nombre, "publica", publica))
             ext("diario").paso(op, "publica", "apuntada")
+        # 0.16.2: la fecha del último cambio, como al rotar una interna. Sin ella salía «por revisar» recién cambiada.
+        hoy = datetime.date.today().isoformat()
+        try:
+            motor().editar_mapa(lambda t: MT.marcar_campo(t, nombre, "rotado", hoy))
+        except MT.EdicionImposible as e:                # el valor ya está en el vault: por una fecha no se deja a medias
+            avisos.append(f"La fecha del cambio no se ha apuntado en el mapa ({e}): ponla a mano en «rotado».")
         # Las huellas van ANTES de desplegar: el despliegue las lee tal como quedan.
         aviso = regenerar_huellas()
         avisos += [aviso] if aviso else []
+        for i, d in suyos:
+            if d["formato"] == "authorized_keys" and not ok:
+                continue                                # alguna privada sigue siendo la de antes: su pública no se quita
+            # Si uno falla se sigue con los demás: el valor de antes puede estar ya revocado.
+            rr = motor().entregar_destino(nombre, i, clave)
+            ext("diario").paso(op, f"{nombre}#{i}", "aplicado" if rr.ok else "fallo")
+            resultados.append({"etiqueta": f"{d.get('ct')} · {d.get('fichero') or d['formato']}", "ct": d.get("ct"), "ok": rr.ok,
+                               "texto": rr.texto})
+            ok &= rr.ok
+        if a_mano:
+            avisos.append("ESCRÍBELO TÚ, la bóveda no llega ahí: " + ", ".join(
+                f"{d.get('fichero') or d.get('var') or '—'} ({d.get('servicio') or d.get('ct')})" for d in a_mano) + ".")
+        if any(d["formato"] == "clave_ssh" for _, d in suyos):
+            avisos.append(SSH_NO_REINICIA)
         for ct in p.datos["cts"]:
             rr = motor().desplegar(ct, clave)
             ext("diario").paso(op, str(ct), "aplicado" if rr.ok else "fallo")
@@ -1333,7 +1394,8 @@ def los_reinicia_su_dueno(nombre: str) -> tuple:
     desp = despliegues(m)
     ent = (m.get("services") or {}).get(nombre) or (m.get("infrastructure") or {}).get(nombre) or {}
     destinos = [d for d in ent.get("destinos") or [] if isinstance(d, dict)]
-    suyos = [d for d in destinos if desp.get(str(d.get("servicio")), {}).get("reinicio") == "ninguno"]
+    suyos = [d for d in destinos if desp.get(str(d.get("servicio")), {}).get("reinicio") == "ninguno"
+             and d.get("formato") not in SIN_REINICIO]
     return sorted({f"{d['servicio']} en {d['ct']}" for d in suyos}), len(suyos) < len(destinos)
 
 
@@ -1843,8 +1905,7 @@ def _registrar(app: Flask) -> None:
             ("lista_programas", "verde", "rejilla", "Servicios",
              PEN.cuentas(servicios, lambda s: nv.get(f"svc:{s}", "ok"))),
             ("lista_secretos", "violeta", "llave", "Secretos", PEN.cuentas(lista, lambda s: PEN.nivel_secreto(s, hoy))),
-            ("vistas_web.claves_ssh", "naranja", "ssh", "Claves SSH",
-             PEN.cuentas(claves, lambda s: PEN.nivel_secreto(s, hoy))),
+            ("vistas_web.claves_ssh", "naranja", "ssh", "Claves SSH", VW.cifra_claves(claves, hoy)),
         ]
         # 0.8.14 (A4): «Poner al día» arriba cuando hay más de una cosa que la bóveda puede hacer sola.
         solas = {x["clave"] for x in todo} & {"aceptar", "huellas", "sin_simular", "verificacion", "diferencias"}
@@ -2654,7 +2715,38 @@ def _registrar(app: Flask) -> None:
         tipo = request.args.get("tipo", "")             # 0.8.14 (A12): «Nueva clave» llega con el tipo elegido
         from . import proveedores_web
         return render_template("nuevo_secreto.html", proveedores=proveedores_web.sugeridos(), modos=S.MODOS, alfabetos=sorted(S.ALFABETOS),
-                               tipos=CL.TIPOS, NOMBRE_TIPO=CL.NOMBRE_TIPO, tipo=tipo if tipo in CL.TIPOS else "")
+                               tipos=CL.TIPOS, NOMBRE_TIPO=CL.NOMBRE_TIPO, tipo=tipo if tipo in CL.TIPOS else "",
+                               servicios=_con_ficheros(), servicio=request.args.get("servicio", ""))
+
+    def _con_ficheros() -> list:
+        """Los servicios a los que se les puede dejar un fichero al lado: los de un Secret de Kubernetes no tienen."""
+        return [{"svc": n, "ct": d["ct"]} for n, d in sorted(despliegues().items())
+                if not str(d.get("env")).startswith(DESP.RAIZ_KUBERNETES)]
+
+    def _destino_de_clave_nueva() -> dict:
+        """0.16.2: una clave SSH creada para un servicio se escribe en su máquina en el mismo paso. Solo en un fichero que aún no
+        existe: así nunca pisa una clave que esté en uso, y nadie la usa todavía."""
+        svc = request.form.get("para_servicio", "")
+        d = next((x for x in _con_ficheros() if x["svc"] == svc), None)
+        if d is None:
+            raise S.EntradaInvalida("Ese servicio no está en el registro, o va en Kubernetes: ahí una clave no es un fichero.")
+        fichero, dueno = request.form.get("para_fichero", "").strip(), request.form.get("para_usuario", "").strip()
+        if not fichero:
+            raise S.EntradaInvalida("Di en qué fichero se escribe la clave.")
+        destino = {"ct": d["ct"], "servicio": svc, "formato": "clave_ssh", "fichero": S.validar_ruta(fichero), "modo": "0600"}
+        if "/.ssh/" in fichero:
+            raise S.EntradaInvalida("La bóveda no escribe en .ssh: pon el fichero en otra carpeta y dile a ssh que la use (IdentityFile, o ssh -i).")
+        if dueno:
+            if not DUENO_DESTINO.match(dueno):
+                raise S.EntradaInvalida("El usuario es uno del sistema (minúsculas, cifras, _ y -).")
+            destino["dueno"] = dueno
+        _, info = motor().ensayar_destino(destino)
+        if not info["ok"]:
+            raise S.EntradaInvalida(f"Ahí no se puede escribir: {info['motivo']}.")
+        if info["accion"] != "crear":
+            raise S.EntradaInvalida(f"Ya hay un fichero en {fichero}: elige otro nombre. Así la clave de ahora sigue valiendo hasta que "
+                                    "cambies el servicio a la nueva.")
+        return destino
 
     def _alta(nombre: str, seccion: str, modo: str, valor: bytearray, destinos: list, extra: dict) -> list:
         """Mapa + vault (+ huellas). Bajo el escritor. Devuelve avisos."""
@@ -2690,8 +2782,10 @@ def _registrar(app: Flask) -> None:
         tipo = request.form.get("tipo", "")
         if tipo and tipo not in CL.TIPOS:
             raise S.EntradaInvalida("Tipo de clave desconocido.")
+        destino = _destino_de_clave_nueva() if tipo == "ssh" and request.form.get("para_servicio") else None
         valor = leer_valor(tipo=tipo)
         g.sesion.recordar(valor)
+        escrito = None
         if tipo:
             # 0.7.3: la parte pública va al mapa (no es secreta): se enseña y con ella se comprueban los destinos.
             extra["tipo"] = tipo
@@ -2700,17 +2794,28 @@ def _registrar(app: Flask) -> None:
             with motor().escritor(f"web alta {nombre} ({por()})"):
                 op = ext("diario").abrir("alta", nombre, [], por())
                 try:
-                    avisos = _alta(nombre, seccion, modo, valor, [], extra)
+                    avisos = _alta(nombre, seccion, modo, valor, [destino] if destino else [], extra)
+                    if destino:
+                        escrito = motor().entregar_destino(nombre, 0, g.sesion.clave())
+                        ext("diario").paso(op, f"{nombre}#0", "aplicado" if escrito.ok else "fallo")
                 except Exception:
                     ext("diario").cerrar(op, "fallida")
                     raise
                 ext("diario").cerrar(op, "completada")
         finally:
             S.borrar(valor)
-        auditar("alta", secreto=nombre, seccion=seccion, modo=modo)
-        return render_template("resultado.html", titulo=f"Alta de {nombre}", ok=True, avisos=avisos,
-                               texto="Guardado en el vault y en el mapa. " + falta_publicar(),
-                               volver=url_for("ver_secreto", nombre=nombre))
+        auditar("alta", secreto=nombre, seccion=seccion, modo=modo, **({"escrita": "sí" if escrito.ok else "no"} if escrito else {}))
+        texto = "Guardado en el vault y en el mapa. " + falta_publicar()
+        if escrito is not None and escrito.ok:
+            texto = f"La clave ya está en {destino['fichero']} ({destino['servicio']}, {destino['ct']}). {texto}"
+        elif escrito is not None:
+            texto = (f"La clave está guardada, pero no se ha podido escribir en {destino['fichero']}: mira que la carpeta y el usuario "
+                     "existan en la máquina, y simula los cambios para escribirla.")
+        return render_template("resultado.html", titulo=f"Alta de {nombre}", ok=escrito is None or escrito.ok, avisos=avisos, texto=texto,
+                               resultados=[{"ct": destino["ct"], "ok": False, "texto": escrito.texto}] if escrito and not escrito.ok else [],
+                               entregar_ct=destino["ct"] if escrito and not escrito.ok else None,
+                               publica=f"{extra['publica']} boveda:{nombre}" if tipo == "ssh" else extra.get("publica"), tipo=tipo,
+                               para=destino, volver=url_for("ver_secreto", nombre=nombre))
 
     # ── Asignar y entregar ───────────────────────────────────────────────────
     @app.post("/programas/<svc>/asignar")
@@ -3248,18 +3353,23 @@ def _registrar(app: Flask) -> None:
                 from . import agentes_web as AGW
                 pro, valor = AGW.valor_para_rotar(nombre, request.form.get("propuesta", ""))
                 de, nota = {"propuesta": pro["id"], "lo_mando": pro["testigo"]["nombre"]}, AGW.nota_del_valor(pro, valor)
+                if f["tipo"]:
+                    valor = clave_pegada(f["tipo"], bytes(valor).decode("utf-8", "replace"))
+                    g.sesion.recordar(valor)
             else:
-                valor = leer_valor(seccion=f["seccion"])
+                valor = leer_valor(seccion=f["seccion"], tipo=f["tipo"])
                 g.sesion.recordar(valor)
             cts = cts_desplegables(f)
             bloques = []
             for ct in cts:
                 bloques += ensayar(ct)[1]
+            formateados = [_ensayo_formateado(nombre, i, d) for i, d in en_su_fichero(nombre)[0]]
             p = nuevo_pendiente("rotar", {"nombre": nombre, "modo": "externa", "seccion": f["seccion"], "cts": cts, **de},
                                 valor)
             auditar("rotar-ensayo", secreto=nombre, modo="externa")
             return render_template("rotar_confirmar.html", s=f, flujo=flujo, plan=plan_de_destinos(f), reinicios="",
-                                   pendiente=p.id, bloques=bloques, texto="", ruta=None, bd=[], nota=nota)
+                                   pendiente=p.id, bloques=bloques, texto="", ruta=None, bd=[], nota=nota, formateados=formateados,
+                                   publica=publica_de(f, valor), minutos=VIDA_PENDIENTE // 60)
         if flujo in ("postgres", "mysql"):
             r = motor().rotar_clave_bd(nombre, _rol_de(f), False, clave)
             if not r.ok:
@@ -3383,7 +3493,7 @@ def _registrar(app: Flask) -> None:
         conocidas = {_huella_del_valor_nuevo(x["op"]) for x in pendientes}
         resultados = [{**x, "texto": _sin_huella(x["texto"], conocidas)} for x in resultados]
         return render_template("resultado.html", titulo=f"Rotar {nombre}", ok=ok or bool(pendientes and rotado and not no_pasa),
-                               resultados=resultados, avisos=avisos, filas=filas, revocar=modo == "externa", s=f,
+                               resultados=resultados, avisos=avisos, filas=filas, revocar=modo == "externa", s=f, vieja=f["huella_publica"],
                                texto=_sin_huella(texto, conocidas), volver=url_for("ver_secreto", nombre=nombre),
                                bd_pendientes=pendientes, nombre=nombre)
 
@@ -3625,9 +3735,10 @@ def _registrar(app: Flask) -> None:
         bloques = []
         for ct in cts:
             bloques += ensayar(ct)[1]
+        formateados = [_ensayo_formateado(nombre, i, d) for i, d in en_su_fichero(nombre)[0]]
         p = nuevo_pendiente("valor", {"nombre": nombre, "seccion": f["seccion"], "cts": cts}, valor)
         auditar("valor-ensayo", secreto=nombre, destinos=len(cts))
-        return render_template("valor_confirmar.html", s=f, plan=plan_de_destinos(f), cts=cts, bloques=bloques,
+        return render_template("valor_confirmar.html", s=f, plan=plan_de_destinos(f), cts=cts, bloques=bloques, formateados=formateados,
                                pendiente=p.id, aviso=AVISO_VALOR.get(f["modo"], ""))
 
     @app.post("/secretos/<nombre>/valor/aplicar")

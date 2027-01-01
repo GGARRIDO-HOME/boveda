@@ -407,7 +407,7 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
         for d in formatos:
             ok = escritores.escribir(str(d["ct"]), d["formato"], d.get("fichero", ""), nuevo,
                                      clave=d.get("clave") or d.get("var"), dentro=d.get("dentro"),
-                                     seccion=d.get("seccion"))
+                                     seccion=d.get("seccion"), **escritores.permisos(d))
             if not ok:
                 print(f"  {ROJO}Falló CT{d['ct']} {d.get('fichero', '')}. La operación queda ABIERTA: "
                       f"`python3 ops/boveda.py reanudar` la completa con otro valor.{FIN}")

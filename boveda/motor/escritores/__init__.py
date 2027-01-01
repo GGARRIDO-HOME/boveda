@@ -218,10 +218,18 @@ def _postgres(conector, ct, base, valor, clave) -> Escrito:
     return Escrito(True, h(v))
 
 
-def escribir(ct, formato, ruta, valor, clave=None, dentro=None, seccion=None, conector=None, secreto=None) -> bool:
+def permisos(d: dict) -> dict:
+    """0.16.2: el modo y el dueño que declara el destino `d`, para pasárselos a `escribir`. Son los que lleva la configuración
+    firmada (`operaciones`): sin ellos, el receptor rechaza la escritura y una rotación se queda a medias, con el vault cambiado."""
+    f = d.get("formato")
+    return {k: d[k] for k, en in (("modo", formatos.FIJA_MODO), ("dueno", formatos.FICHERO_ENTERO)) if f in en and d.get(k)}
+
+
+def escribir(ct, formato, ruta, valor, clave=None, dentro=None, seccion=None, conector=None, secreto=None,
+             modo=None, dueno=None) -> bool:
     """La firma de siempre (`ops/boveda.py` la llama así): True si quedó escrito
     y releído con la huella esperada."""
-    return escribir_resultado(ct, formato, ruta, valor, clave, dentro, seccion, conector, secreto=secreto).ok
+    return escribir_resultado(ct, formato, ruta, valor, clave, dentro, seccion, conector, modo, dueno, secreto=secreto).ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -233,10 +241,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dentro", help="nombre del contenedor Docker, si la ruta vive dentro")
     ap.add_argument("--seccion", help="para yaml: parchear solo dentro de esta clave de primer nivel")
     ap.add_argument("--secreto", help="authorized_keys: el secreto (da el comentario boveda:<secreto>)")
+    ap.add_argument("--modo", help="en un fichero entero, su modo (0600 si no se dice)")
+    ap.add_argument("--dueno", help="en un fichero entero, su dueño")
     a = ap.parse_args(argv)
     if a.formato in NECESITAN_CLAVE and not a.clave:
         return print(f"  {ROJO}--clave es obligatoria para {a.formato}{FIN}") or 2
     valor = sys.stdin.read()
     if not valor:
         return print(f"  {ROJO}No llego ningun valor por stdin.{FIN}") or 2
-    return 0 if escribir(a.ct, a.formato, a.ruta, valor, a.clave, a.dentro, a.seccion, secreto=a.secreto) else 1
+    return 0 if escribir(a.ct, a.formato, a.ruta, valor, a.clave, a.dentro, a.seccion, secreto=a.secreto,
+                         modo=a.modo, dueno=a.dueno) else 1

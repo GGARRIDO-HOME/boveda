@@ -200,6 +200,14 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
                   "Van todavía por el SSH del sistema, que se retira: dalas de alta como destino con el mismo nombre.",
                   [_enlace(url_for("destinos_web.pagina") + "#por-migrar", "Darlas de alta")], clave="migrar")
 
+    # 7b. 0.16.2: nadie ha mirado nunca qué claves SSH abren las máquinas. No es un fallo: es lo que le falta a esa página.
+    if completo and abierta and any(n["conectado"] for n in a["nodos"]):
+        from . import quien_entra as QE
+        if not QE.cargar(A.cfg().estado)[0]:
+            poner("info", "Aún no se ha mirado qué claves SSH abren tus máquinas",
+                  "Cada máquina dice qué claves tiene y a cuáles deja entrar. Solo se leen sus huellas: no cambia nada.",
+                  [_form(url_for("vistas_web.claves_ssh_mirar"), "Mirar las claves", hoja=True)], clave="claves_sin_mirar")
+
     # 8. Propuestas de agentes y de personas.
     if abierta:
         from . import agentes_web as AW

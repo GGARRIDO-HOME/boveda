@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% set hoja = true %}
+{% from "_publica.html" import publica as ver_publica %}
 {% block titulo %}{{ titulo }}{% endblock %}
 {% block contenido %}
 <h1>{{ titulo }}</h1>
 <div class="aviso {{ 'exito' if ok else 'grave' }}" role="{{ 'status' if ok else 'alert' }}"><span class="{{ 'ok' if ok else 'mal' }}">{{ "Hecho" if ok else "Falló" }}.</span> {{ texto }}</div>
 {% for a in avisos or [] %}<div class="aviso">{{ a }}</div>{% endfor %}
-{% if revocar and s %}
+{% if publica %}<h2>Su parte pública (no es secreta)</h2>
+<p>Dala de alta donde tenga que entrar.{% if para %} Después, haz que {{ para.servicio }} use <code>{{ para.fichero }}</code> y comprueba que funciona antes de borrar la clave que usaba.{% endif %}</p>
+{{ ver_publica(publica, tipo) }}{% endif %}
+{% if revocar and s and s.tipo %}
+<div class="aviso grave">{% if ok %}Comprueba que el servicio entra con la nueva y borra la pública anterior donde la tenías{% else %}No borres todavía la pública anterior{% endif %}: <code>{{ vieja }}</code>{% if s.panel %} · <a href="{{ s.panel }}" rel="noopener noreferrer" target="_blank">{{ s.panel_texto or s.panel }}</a>{% endif %}</div>
+{% elif revocar and s %}
 <div class="aviso grave">Borrar o rotar NO revoca. Revoca el valor viejo en el proveedor:
   {% if s.panel %}<a href="{{ s.panel }}" rel="noopener noreferrer" target="_blank">{{ s.revocar or s.panel }}</a>{% else %}{{ s.revocar or "su panel" }}{% endif %}</div>
 {% elif s and ok %}

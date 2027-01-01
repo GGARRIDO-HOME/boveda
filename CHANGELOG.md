@@ -1,5 +1,22 @@
 # Cambios
 
+## 0.16.2
+Seguridad: no
+
+Una clave SSH por servicio, creada desde la bóveda. No cambia el receptor: no hay que volver a pegar nada en los nodos. La versión mínima
+sigue en v0.9.10.
+
+- **«Nueva clave SSH para este servicio».** La bóveda la crea, la guarda y la escribe en la máquina del servicio en un solo paso, sin reiniciar nada.
+  Después te enseña la pública, para darla de alta en GitHub o donde tenga que entrar. Nunca pisa un fichero que ya exista.
+- **Cambiarla no deja al servicio sin entrar.** Si la pública está dada de alta fuera, «Rotar» te la enseña antes de tocar nada; al confirmar
+  escribe la privada, y al final te dice cuál es la que tienes que borrar. Antes no se podía rotar.
+- **Cambiar un valor llega a todos sus destinos.** «Cambiar valor» y «Rotar» un valor de un proveedor solo escribían los `.env`: un fichero, una línea de
+  YAML o una fila de PostgreSQL seguían con el anterior. Lo que escribes tú a mano, ahora lo dice.
+- **Rotar un fichero con dueño o permisos propios** ya no lo rechaza la máquina a medio camino.
+- **Se puede simular un destino nuevo** de un fichero que la máquina aún no conocía.
+- **«Claves SSH» del Resumen** cuenta también las que se han visto en las máquinas, y dice «sin mirar» si nunca se ha mirado. Antes ponía «0 · al día».
+- **«Último cambio»** se apunta también al cambiar un valor de un proveedor: seguía saliendo «por revisar» recién cambiado.
+
 ## 0.16.1
 Seguridad: no
 

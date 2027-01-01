@@ -1,0 +1,6 @@
+{# 0.16.2: la pública de una clave, para copiarla y darla de alta donde tenga que entrar. No es secreta. #}
+{% macro publica(linea, tipo="ssh") %}
+<pre class="publica">{{ linea }}</pre>
+{% if tipo == "ssh" %}<p class="nota">En GitHub: el repositorio → Settings → Deploy keys → «Add deploy key». Deja sin marcar «Allow write access» si el servicio solo descarga. En otra máquina: una línea de su <code>authorized_keys</code>.</p>
+{% else %}<p class="nota">Va en el [Peer] de las otras máquinas.</p>{% endif %}
+{% endmacro %}

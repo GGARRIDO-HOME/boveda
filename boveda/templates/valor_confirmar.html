@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set hoja = true %}
-{% from "_plan.html" import destinos, veredictos, aplicar with context %}
+{% from "_plan.html" import destinos, veredictos, en_ficheros, aplicar with context %}
 {% block titulo %}Confirmar el valor nuevo{% endblock %}
 {% block contenido %}
 <h1>Confirmar: valor nuevo de {{ s.nombre }}</h1>
@@ -9,11 +9,13 @@
 <ol>
   <li>Se guarda el valor nuevo en el vault, cifrado.</li>
   {% if cts %}<li>Se escribe en {{ cts|length }} destino(s) y se reinician sus servicios: {{ cts|join(", ") }}.</li>
-  {% else %}<li>No hay programas que desplegar: solo cambia el vault.</li>{% endif %}
+  {% elif not formateados %}<li>No hay programas que desplegar: solo cambia el vault.</li>{% endif %}
+  {% if formateados %}<li>Se escribe en {{ formateados|length }} fichero(s) o base(s) que no son un .env.</li>{% endif %}
   <li>Se comprueba contra lo que hay en cada destino.</li>
 </ol>
 {{ destinos(plan) }}
 {{ veredictos(bloques, "Ensayo") }}
+{{ en_ficheros(formateados) }}
 {# 0.8.14 (A1): sin «¿Seguro?»: esta simulación ya es la confirmación. #}
 {{ aplicar(url_for('cambiar_valor_aplicar', nombre=s.nombre), pendiente, "Cambiar el valor", peligro=True,
            volver=url_for('ver_secreto', nombre=s.nombre), volver_texto="Volver sin cambiar nada") }}

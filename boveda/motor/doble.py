@@ -74,6 +74,7 @@ class MotorDoble(Motor):
         self.ocupado_por = None
         self.fallar = {}
         self.llamadas = []
+        self.en_disco = {}              # 0.16.2: {ruta: valor} los ficheros enteros que hay en las máquinas
         self.solo_ct = {201: ["VIEJA_SOLO_CT"]}
         self.cambiados = {}             # 0.9.8: {ct: {secreto: huella nueva}} lo que «comparar» ve cambiado
         self.sin_env = set()            # CT cuyo .env aún no existe: el ensayo dice NUEVO (capturas de la guía)
@@ -258,6 +259,13 @@ class MotorDoble(Motor):
         f = self._fallo("ensayar_destino")
         if f:
             return f, {"ok": False, "accion": None, "motivo": str(f.texto), "texto": f"no puede: {f.texto}"}
+        if destino.get("formato") in ("fichero", "pem", "clave_ssh"):
+            ruta = str(destino.get("fichero") or "")
+            hay = ruta in self.en_disco
+            texto = f"{ruta} se reemplaza entero." if hay else f"{ruta} no existe: se crea entero."
+            return Resultado(0, texto), {"ok": True, "accion": "reemplazar" if hay else "crear", "formato": destino["formato"],
+                                         "clave": None, "linea": None, "longitud": None, "unidad": None, "filas": None,
+                                         "modo_actual": None, "texto": texto, "motivo": ""}
         var = str(destino.get("var") or destino.get("clave") or "")
         if var.upper() in self.vault["services"] and destino.get("ct") is not None:
             n = len(self.vault["services"][var.upper()])
@@ -772,6 +780,9 @@ class MotorDoble(Motor):
         lista = destinos.get("destinos") or []
         if not isinstance(indice, int) or not 0 <= indice < len(lista):
             return Resultado(1, "no hay ese destino")
+        d = lista[indice]
+        if d.get("formato") in ("fichero", "pem", "clave_ssh"):
+            self.en_disco[str(d.get("fichero"))] = self.vault["services"].get(nombre.upper())
         return Resultado(0, f"entregado {nombre} en el destino {indice}")
 
     def buscar_copias(self, nombre, clave):

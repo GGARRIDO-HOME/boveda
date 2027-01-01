@@ -8,6 +8,9 @@ donde hace falta, como el usuario justo y, si se puede, con `from=` y `command=`
 Hace falta la 0.9.3 o posterior, con el nivel `root` en las máquinas que se tocan (desde su consola:
 `instalar_nodo.py --nivel OBJ=root`), una passkey de firma registrada en ellas y un canal de aviso comprobado.
 
+Si la clave es de un servicio que entra fuera (un repositorio de GitHub, por ejemplo), no hace falta nada de esto: la bóveda la crea, la guarda
+y la escribe en su máquina. Está en [`DESTINOS.md`](DESTINOS.md), «Una clave por servicio».
+
 ## 1. Ver dónde entra
 
 Claves SSH → **Quién entra dónde** → «Mirar las claves de las máquinas». Una clave que entra en tres máquinas o más

@@ -26,6 +26,12 @@
   {% if b.error %}<span class="mal"> · {{ b.error }}</span>{% endif %}</div>{% endfor %}
 {% endmacro %}
 
+{# 0.16.2: lo que pasaría en cada destino que no es una variable de un .env (un fichero, una fila, una línea). #}
+{% macro en_ficheros(lista) %}
+{% for f in lista or [] %}<div class="caja veredicto">{{ ("CT " ~ f.ct) if (f.ct|string).isdigit() else f.ct }} · <code>{{ f.fichero }}</code>:
+  <span class="{{ 'ok' if f.info.ok else 'mal' }}">{{ f.info.texto or f.info.motivo }}</span></div>{% endfor %}
+{% endmacro %}
+
 {# El botón de aplicar con su plan pendiente. confirmar: solo para lo irreversible (en una hoja, doble pulsación). #}
 {% macro aplicar(url, pendiente, texto="Aplicar cambios", peligro=False, confirmar=None, volver=None, volver_texto="Cancelar") %}
 <form method="post" action="{{ url }}" class="acciones"{% if confirmar %} data-confirmar="{{ confirmar }}"{% endif %}>

@@ -19,6 +19,7 @@
 <form method="post" action="{{ url_for('cambiar_valor_ensayo', nombre=s.nombre) }}" class="caja" autocomplete="off">
   <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="seccion" value="{{ s.seccion }}">
   {# 0.4.14: el mismo bloque que el alta: los cuatro alfabetos y 16-256 caracteres, como acepta el servidor #}
+  {% set generar = s.tipo != "" %}
   {% include "_valor.html" %}
   <button type="submit">Simular cambios</button>
 </form>

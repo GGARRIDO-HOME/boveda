@@ -10,10 +10,10 @@
 <section class="cifras caja" aria-label="Cifras">
 {% for endpoint, color, ic, texto, c in cifras %}
   {% set urgente = "grave" if c.grave else ("leve" if c.leve else None) %}
-  <a class="cifra" href="{{ url_for(endpoint, nivel=urgente) }}"><span class="cifra-ico {{ color }}">{{ icono(ic) }}</span><span>{{ texto }}<strong>{{ c[""] }}</strong>
+  <a class="cifra" href="{{ url_for(endpoint, _anchor=c.ir) if c.ir else url_for(endpoint, nivel=urgente) }}"><span class="cifra-ico {{ color }}">{{ icono(ic) }}</span><span>{{ texto }}<strong>{{ c[""] }}</strong>
     {% if c.grave or c.leve %}<small class="cifra-est">{% if c.grave %}<span class="punto p-grave" aria-hidden="true"></span>{{ c.grave }} actuar{% endif %}
       {% if c.leve %}<span class="punto p-leve" aria-hidden="true"></span>{{ c.leve }} revisar{% endif %}</small>
-    {% else %}<small class="cifra-est suave">al día</small>{% endif %}</span></a>
+    {% else %}<small class="cifra-est suave">{{ "sin mirar" if c.sin_mirar else "al día" }}</small>{% endif %}</span></a>
 {% endfor %}
 </section>
 {% if ocupado %}<div class="aviso" role="status">Operación en curso: {{ ocupado }}. Espera a que termine para empezar otra.</div>{% endif %}

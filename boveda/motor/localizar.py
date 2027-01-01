@@ -43,7 +43,7 @@ SERVICIO_OK = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 MODO_OK = re.compile(r"^0[0-7]{3}\Z")
 FORMULA_POSTGRES = re.compile(r"^[a-z_][a-z0-9_.]*\.[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*=[0-9]{1,18}\Z")
 ESTADOS_GUEST = frozenset({"ok", "no_existe", "dentro", "anadir", "ambiguo", "sin_clave", "sin_seccion",
-                           "formato", "error_guest"})
+                           "formato", "error_guest", "fuera"})
 LIMITES = {"LINEA": 10**9, "LONGITUD": 10**9, "FILAS": 10**9}
 
 
@@ -159,6 +159,7 @@ NO_PUEDE = {
     "sin_clave": "no hay la clave {nombre} en {ruta}",
     "sin_seccion": "no hay la sección {seccion} en {ruta}",
     "formato": "{ruta} no tiene el formato que espera {formato}",
+    "fuera": "{ruta} está fuera de las carpetas que esa máquina deja a la bóveda",
     "error_guest": "el guest no respondió como se esperaba (¿llega el CT? ¿está el servicio?)",
 }
 
@@ -225,6 +226,17 @@ def interpretar(d: Destino, lectura: dict) -> dict:
     return base
 
 
+def _leer(d: Destino, conector, lugar, _op) -> bytes:
+    """0.16.2: un destino que aún no está en el registro tampoco está en la configuración firmada del nodo, que rechaza leerlo:
+    no se podía simular ninguno nuevo. Entonces se lee como al importar: solo dentro de las carpetas de los límites."""
+    try:
+        return conector.leer(lugar, d.ruta, d.dentro or None)
+    except _op.OrdenRechazada:
+        if d.dentro or not hasattr(conector, "leer_adoptar"):
+            raise
+        return conector.leer_adoptar(lugar, d.ruta)
+
+
 def _lectura(d: Destino, conector) -> dict:
     """Lo que el destino dice, por operaciones de solo lectura. El fichero se lee entero (lo mismo que lee el
     escritor antes de parchear), se parsea AQUÍ con los mismos parsers de siempre, y solo salen metadatos:
@@ -261,12 +273,14 @@ def _lectura(d: Destino, conector) -> dict:
             salida["LONGITUD"] = longitud
         return salida
     try:
-        contenido = conector.leer(lugar, d.ruta, d.dentro or None)
+        contenido = _leer(d, conector, lugar, _op)
     except _op.NoExiste:
         # Un fichero entero se crea si no existe; los demás formatos necesitan que exista.
         return {"ESTADO": "ok" if d.formato in ("fichero", "pem", "clave_ssh") else "no_existe", "EXISTE": 0}
     except _op.ErrorConexion:
         raise
+    except _op.OrdenRechazada:
+        return {"ESTADO": "error_guest" if d.dentro or lugar.objetivo == "nodo" else "fuera"}
     except _op.ErrorOrden:
         return {"ESTADO": "error_guest"}
     salida = {"EXISTE": 1, "ESTADO": "ok"}

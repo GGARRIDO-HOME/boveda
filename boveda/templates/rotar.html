@@ -34,6 +34,13 @@
 {% endif %}
 {% elif flujo == "interna" %}
 <p>La bóveda genera el valor nuevo, reescribe la línea de cada destino (y escribe con el formato de los demás), recrea los servicios y comprueba contra el proceso vivo.</p>
+{% elif flujo == "externa" and s.tipo %}
+<ol>
+  <li>La bóveda genera la clave nueva y te enseña su parte pública. Todavía no cambia nada.</li>
+  <li>La das de alta donde esté la de ahora{% if s.panel %}: <a href="{{ s.panel }}" rel="noopener noreferrer" target="_blank">{{ s.panel_texto or s.panel }}</a>{% endif %}, sin borrar la anterior.</li>
+  <li>Confirmas, y la privada nueva se escribe en sus destinos.</li>
+  <li>Borras la pública anterior.</li>
+</ol>
 {% elif flujo == "externa" %}
 <ol>
   <li>Genera el valor nuevo en el panel:
@@ -60,11 +67,14 @@
   <fieldset class="segmentos"><legend>El valor nuevo</legend>
     <label><input type="radio" name="origen" value="enviado" checked data-muestra="origen"> El que manda «{{ enviado.testigo.nombre }}»</label>
     <label><input type="radio" name="origen" value="pegado" data-muestra="origen"> Otro</label></fieldset>
+  {% elif s.tipo %}<fieldset class="segmentos"><legend>La clave nueva</legend>
+    <label><input type="radio" name="origen" value="generado" checked data-muestra="origen"> Que la genere la bóveda</label>
+    <label><input type="radio" name="origen" value="pegado" data-muestra="origen"> Pegar una mía</label></fieldset>
   {% else %}<input type="hidden" name="origen" value="pegado">{% endif %}
-  <div{% if enviado %} data-grupo="origen" data-valor="pegado" hidden{% endif %}><label for="valor">Valor nuevo (no se vuelve a enseñar)</label>
-  <textarea id="valor" name="valor"{% if not enviado %} required{% endif %} autocomplete="off" spellcheck="false"></textarea></div>
+  <div{% if enviado or s.tipo %} data-grupo="origen" data-valor="pegado" hidden{% endif %}><label for="valor">Valor nuevo (no se vuelve a enseñar)</label>
+  <textarea id="valor" name="valor"{% if not enviado and not s.tipo %} required{% endif %} autocomplete="off" spellcheck="false"></textarea></div>
   {% endif %}
-  <button type="submit">{{ "Ensayar" if flujo == "externa" else "Simular la rotación" }}</button>
+  <button type="submit">{{ "Generar y ver la pública" if flujo == "externa" and s.tipo else ("Ensayar" if flujo == "externa" else "Simular la rotación") }}</button>
 </form>
 {% endif %}
 {% set pendientes = pendientes_bd %}{% include "_bd_pendientes.html" %}

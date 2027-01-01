@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 
 from .. import datos as _datos
 from ..lineas import lineas
-from .. import enlaces, entorno, registro
+from .. import enlaces, entorno, escritores, registro
 from ..contrato import NO_PASA, SE_PERDERIAN, SIN_COMPARAR
 from ..vault import cifrar as _cifrar
 from . import _orden
@@ -422,6 +422,8 @@ def _cmd_escritor(d):
         cmd += ["--clave", d["var"]]
     if d.get("dentro"):
         cmd += ["--dentro", d["dentro"]]
+    for k, v in escritores.permisos(d).items():
+        cmd += [f"--{k}", str(v)]
     return cmd
 
 

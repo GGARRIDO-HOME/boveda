@@ -275,6 +275,23 @@ def claves_ssh():
                            fuera=fuera)
 
 
+def cifra_claves(claves: list, hoy) -> dict:
+    """0.16.2: la cifra de «Claves SSH» del Resumen. Cuenta las que guarda la bóveda y las que se vieron en las máquinas (una vez
+    cada una, por su huella). `sin_mirar`: nadie lo ha mirado nunca, y «0 · al día» no era verdad. `ir`: a qué parte de la página
+    lleva, cuando lo que hay que ver está en «Quién entra dónde»."""
+    from . import pendiente as PEN
+    c = PEN.cuentas(claves, lambda s: PEN.nivel_secreto(s, hoy))
+    suyas = c["grave"] + c["leve"]
+    _, cruce = _quien_entra(claves, lambda k: k)
+    if cruce is None:
+        return {**c, "sin_mirar": True, "ir": "" if suyas else "quien-entra"}
+    for k in cruce["claves"]:
+        if not k["boveda"]:
+            c[""] += 1
+            c[k["est"]] += 1
+    return {**c, "ir": "" if suyas else "quien-entra"}
+
+
 def _quien_entra(claves: list, texto) -> tuple:
     """0.9.1: lo último que contestaron las máquinas (`claves_listar`), cruzado con las claves de la bóveda y con su
     clave de entrada. -> (cuándo, cruce) o ("", None) si no se ha mirado nunca."""

@@ -405,6 +405,12 @@ nuevo_secreto.seccion:
   que: "Una línea es un valor normal, como una contraseña. Varias líneas son certificados o ficheros enteros."
   cuidado: "Esta web solo cambia los de una línea."
 
+nuevo_secreto.para_servicio:
+  titulo: "Una clave SSH para un servicio"
+  que: "La bóveda crea la clave, la guarda y la escribe en la máquina del servicio. Después te enseña la pública, para darla de alta en GitHub o donde tenga que entrar."
+  dudas: "Una por servicio. El fichero va fuera de .ssh, en una carpeta que ya exista, y al servicio se le dice cuál es (IdentityFile o «ssh -i»)."
+  cuidado: "No quita la clave que use ahora: bórrala cuando funcione con la nueva."
+
 nuevo_secreto.tipo:
   titulo: "Una clave SSH o de WireGuard"
   que: "La bóveda puede generar la clave o guardar la que pegues. La privada va cifrada en el vault; la pública se guarda en el mapa y se enseña. Al rotarla, la bóveda genera otra del mismo tipo."
