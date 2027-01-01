@@ -402,7 +402,7 @@ def test_contrato_web_destino_php_alta_asignar_ensayo_entregar(propio):
     r = n.post("/programas/notas/destinos/aplicar", {"pendiente": _pendiente(html)})
     assert r.status_code == 200, r.get_data(as_text=True)
     html_e = n.post("/entregar/ensayo", {"ct": "202"}).get_data(as_text=True)
-    assert "Se entregaría" in html_e and "config.php" in html_e
+    assert "Se parchea" in html_e and "config.php" in html_e
     r = n.post("/entregar/aplicar", {"pendiente": _pendiente(html_e)})
     assert r.status_code == 200 and "Hecho" in r.get_data(as_text=True), r.get_data(as_text=True)
     assert f"'db_pass' => '{VALOR_PHP}'," in php.read_text()          # escrito por su escritor y releído
@@ -518,3 +518,56 @@ def test_contrato_entrega_caducada_se_destruye_con_el_motor_real(propio):
     assert not pathlib.Path(ruta).exists()
     assert not [o for o in app.extensions["boveda"]["diario"].abiertas().values() if o["tipo"] == "rotar-entrega"]
 
+
+
+# ── 0.17.0: «Comparar» y aplicar por servicio, con el motor de verdad ─────────
+@pytest.mark.lento
+def test_contrato_web_comparar_dice_quien_cambio(propio):
+    """Un cambio en la máquina, otro en el proceso y otro en la bóveda: cada uno por su nombre, y aplicar deja todo igual."""
+    info, m = propio
+    _, n = _web(info, m)
+    casa = info["raiz"] / "cts/202/opt/notas"
+    env, proceso = (casa / ".env").read_text(), (casa / ".proceso").read_text()
+    valor = next(l for l in env.splitlines() if l.startswith("NOTAS_KEY=")).partition("=")[2]
+    nuevo = "rotado en la boveda".replace(" ", "-")
+
+    def comparar():
+        r = n.post("/maquinas/202/comparar")
+        assert r.status_code == 302, r.get_data(as_text=True)[-800:]
+        return n.get("/maquinas/202").get_data(as_text=True)
+    assert "Todo coincide con la bóveda" in comparar()
+    (casa / ".env").write_text(env.replace(valor, "puesto-a-mano-en-la-maquina"))
+    html = comparar()
+    assert "notas_clave cambió en la máquina" in html and "puesto-a-mano" not in html and valor not in html
+    (casa / ".env").write_text(env)
+    (casa / ".proceso").write_text(proceso.replace(valor, "el-de-antes"))
+    assert "notas sigue usando el valor de antes (NOTAS_KEY)" in comparar()
+    (casa / ".proceso").write_text(proceso)
+    with m.escritor("prueba"):
+        assert m.poner("notas_clave", "services", nuevo.encode(), _clave(info)).ok
+        assert m.huellas_regenerar(_clave(info)).ok
+    assert "notas tiene cambios de la bóveda sin aplicar (NOTAS_KEY)" in comparar()
+    html = n.post("/entregar/ensayo", {"ct": "202", "servicio": "notas"}).get_data(as_text=True)
+    r = n.post("/entregar/aplicar", {"pendiente": _pendiente(html), "servicio": "notas"})
+    assert r.status_code == 200 and "Hecho" in r.get_data(as_text=True), r.get_data(as_text=True)[-1500:]
+    assert f"NOTAS_KEY={nuevo}" in (casa / ".env").read_text()
+    assert "Todo coincide con la bóveda" in n.get("/maquinas/202").get_data(as_text=True)
+    _sin_valor_en(info["estado"], nuevo)
+    _sin_valor_en(info["estado"], "puesto-a-mano")
+
+
+def test_contrato_los_filtros_del_desplegador(juguete):
+    info, m = juguete
+    r = m.previa(202, _clave(info), "notas_clave")
+    assert r.ok, r.texto
+    r, filas = m.verificar(ct=202)
+    assert r.ok and {f["ct"] for f in filas if f["tipo"] == "env"} == {"202"}
+
+
+@pytest.mark.lento
+def test_contrato_aplicar_solo_uno(propio):
+    info, m = propio
+    with m.escritor("prueba"):
+        r = m.desplegar(202, _clave(info), solo=["tienda"])
+        assert not r.ok and "no tiene el servicio tienda" in r.texto
+        assert m.desplegar(202, _clave(info), solo=["notas"]).ok and m.desplegar(202, _clave(info), de="notas_clave").ok

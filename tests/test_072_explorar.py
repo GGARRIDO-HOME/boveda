@@ -329,7 +329,7 @@ def con_destino(abierto, estado, doble):
 
 def test_explorar_un_destino(con_destino, doble):
     html = con_destino.get("/maquinas/vps-web").get_data(as_text=True)
-    assert "Explorar</button>" in html and "Máquina por SSH" in html
+    assert "Buscar en la máquina<small>" in html and "Máquina por SSH" in html
     r = con_destino.post("/maquinas/vps-web/explorar", {})
     html = r.get_data(as_text=True)
     assert r.status_code == 200 and ("nodo", "explorar", "vps-web") in doble.llamadas

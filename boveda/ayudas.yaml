@@ -276,10 +276,6 @@ programa.retirar:
   titulo: "Quitar el programa de la bóveda"
   que: "Lo saca de las entregas y de los destinos. No borra su fichero de la máquina ni sus secretos."
 
-programa.ensayar_entrega:
-  titulo: "Ver qué cambiaría la entrega"
-  que: "Revisa qué se escribiría en la máquina, sin tocarla. Si el resultado es correcto, puedes entregar."
-
 nuevo_programa.nombre:
   titulo: "Nombre del programa"
   que: "Un nombre corto en minúsculas, con cifras o guiones. Por ejemplo, mi-app."
@@ -335,7 +331,7 @@ secreto.seccion:
 
 secreto.destinos:
   titulo: "Dónde se usa"
-  que: "Lista cada máquina (CT), programa y variable que recibe este valor. «Estado» dice si coincide con la bóveda la última vez que se comprobó."
+  que: "Lista cada máquina (CT), programa y variable que recibe este valor. A la derecha, si coincidía con la bóveda la última vez que se comparó."
 
 secreto.rotar:
   titulo: "Cambiar el valor y propagarlo"
@@ -449,13 +445,8 @@ rotar.ensayar:
   que: "Calcula qué cambiaría y en qué sitios, sin escribir nada. Nada cambia hasta que confirmes en la siguiente pantalla."
 
 ensayo.que_es:
-  titulo: "Qué es un ensayo"
-  que: "Una simulación: la bóveda lee lo que hay en la máquina y dice qué cambiaría, sin escribir nada. Solo después puedes confirmar el cambio."
-
-ensayo.veredictos:
-  titulo: "Resultados del ensayo"
-  que: "Sin cambios (IDENTICO). Solo cambia el orden o el formato, no los valores (EQUIVALENTE). Algunas variables cambian (PARCIAL). El fichero no existe y se creará (NUEVO). Cambian variables (DIFF). No se puede leer o escribir (ERROR)."
-  cuidado: "Con ERROR no se puede entregar."
+  titulo: "Qué cambiaría"
+  que: "La bóveda ha leído lo que hay en la máquina y dice qué escribiría en cada servicio, sin tocar nada todavía. Al aplicar se escribe y se reinicia solo lo que está marcado."
 
 salud.motor:
   titulo: "Versión aprobada"
@@ -475,10 +466,6 @@ nodos.inventario:
   titulo: "Actualizar la lista de CT y VM"
   que: "Vuelve a preguntar al nodo qué CT y VM tiene, para que el árbol de Infraestructura enseñe los nuevos y deje de enseñar los que ya no están. Solo lee; no cambia nada en el nodo."
 
-salud.simular_pendientes:
-  titulo: "Simular los pendientes"
-  que: "Hace la simulación de cada máquina con programas que nunca se han simulado o cuya última simulación no salió alineada (una simulación vieja, de antes de adoptar o de entregar), una tras otra. «Volver a simular todas» las repasa todas. Solo lee los ficheros de las máquinas: no cambia nada. Después, lo que no cuadre sale en el Resumen, en Pendiente."
-
 salud.regenerar_huellas:
   titulo: "Regenerar las huellas"
   que: "Vuelve a calcular las huellas de los secretos con el vault de ahora. Hace falta cuando el vault cambió fuera de la bóveda (un commit desde otra máquina). No cambia ningún valor ni toca ninguna máquina; el fichero de huellas queda para «Publicar»."
@@ -486,10 +473,6 @@ salud.regenerar_huellas:
 salud.coherencia:
   titulo: "Comprobación de coherencia"
   que: "Revisa que la lista de secretos, la bóveda y las plantillas digan lo mismo. Si falla, hay que corregirlo antes de entregar."
-
-salud.verificar:
-  titulo: "Comprobar que todo coincide"
-  que: "Mira en cada máquina (CT) si el valor que usa el programa es el que tiene la bóveda. No cambia nada. Es la forma de saber si un cambio llegó a todas partes."
 
 salud.deriva:
   titulo: "Diferencias por máquina"
@@ -624,22 +607,13 @@ infra.sin_nodo:
   dudas: "Conecta el nodo en «Nodos». Si tienes varios, apunta en boveda.yaml qué CT vive en cuál."
   cuidado: "Hasta que se sepa el nodo, entregar a estas máquinas falla."
 
-maquina.estado:
-  titulo: "Estado de la máquina"
-  que: "Lo que dijo la última simulación de cambios: «Al día» si la máquina ya tiene lo que guarda la bóveda; «Diferencias detectadas» si no coincide; «Sin comprobar» si nunca se miró; «Sin servicios» si la bóveda aún no lleva nada en ella."
-  dudas: "Pulsa «Simular cambios» para saber cómo está ahora."
-
-maquina.entregar:
-  titulo: "Simular los cambios de esta máquina"
-  que: "Mira qué se escribiría en los ficheros de todos los servicios de esta máquina, sin tocar nada. Después decides si los aplicas con «Aplicar cambios»."
-
 maquina.anadir:
   titulo: "Añadir un servicio aquí"
   que: "Da de alta un servicio nuevo que corre en esta máquina, con sus secretos."
 
 # 0.5: buscar, adoptar un fichero y las VM por el agente de QEMU.
 maquina.buscar:
-  titulo: "Explorar la máquina"
+  titulo: "Buscar en la máquina"
   que: "Pregunta qué servicios corren (docker compose y systemd) y qué ficheros suelen tener secretos (.env, compose, claves) en las carpetas permitidas. De cada .env trae solo los nombres de sus variables: ningún valor sale de la máquina."
   dudas: "Si falta uno, puede estar fuera de las carpetas permitidas: las del alta del destino, o /opt y /srv en un nodo. En modo libre se mira en /opt, /srv, /home, /root y /var/www."
 
@@ -655,6 +629,17 @@ maquina.cambiados:
   dudas: "Si el bueno es el de la máquina, márcalo y la bóveda se queda con él. Si es el de la bóveda, no marques nada."
   cuidado: "Mientras no lo decidas, aplicar cambios en esa máquina pisa el valor nuevo con el de la bóveda."
 
+comparar.que_es:
+  titulo: "Comparar"
+  que: "La bóveda lee lo que hay en la máquina (sus ficheros y lo que usa cada servicio en marcha) y mira si es lo que tiene guardado. No cambia nada y ningún valor sale de la máquina: solo se comparan huellas."
+  dudas: "Si algo no coincide, te dice quién cambió, la máquina o la bóveda, y eliges cuál es el bueno."
+
+claves.que_son:
+  titulo: "Claves SSH"
+  que: "Una clave SSH tiene dos partes: la privada, que se queda donde se usa, y la pública, que se pone en cada máquina en la que puede entrar. La bóveda compara las dos por su huella para decirte quién entra dónde."
+  dudas: "«Es mía» solo apunta aquí que conoces esa clave (la de tu portátil, por ejemplo): no cambia nada en ninguna máquina."
+  cuidado: "Quitar de una máquina una clave que alguien usa le deja sin entrar. Míralo antes dos veces."
+
 claves.por_uso:
   titulo: "Una clave por uso"
   que: "Una clave que entra en muchas máquinas las abre todas a quien la tenga. Mejor una por uso, generada en la máquina que la usa y autorizada solo donde hace falta."
@@ -663,7 +648,7 @@ claves.por_uso:
 
 maquina.adoptar_fichero:
   titulo: "Llevar un fichero que ya existe"
-  que: "Crea un servicio cuyo fichero es ese. No añadas variables: después, «Simular cambios» enseña las que ya hay en la máquina e «Importar secretos detectados» las mete en la bóveda sin cambiar su valor."
+  que: "Crea un servicio cuyo fichero es ese. No añadas variables: después, «Comparar ahora» enseña las que ya hay en la máquina y «Guardarlas en la bóveda» las mete sin cambiar su valor."
   cuidado: "No apliques cambios antes de importar: el fichero se escribiría solo con lo que tenga la bóveda."
 
 # 0.7.2: importar un .env que ya funciona.

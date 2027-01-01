@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.17.0
+Seguridad: no
+
+Las fichas, por pestañas y con menos botones, y un solo «Comparar». No cambia el receptor: no hay que volver a pegar nada en los nodos.
+La versión mínima sigue en v0.9.10.
+
+- **«Claves SSH» dice cómo se llama cada clave** y deja de aconsejar que quites las que no reconoce: podía ser la de tu portátil. Ahora pulsas «Es mía»
+  y queda apuntada. Cómo quitar una sale con el aviso por delante.
+- **Un solo «Comparar»** donde había cuatro botones («Simular cambios», «Simular los pendientes», «Comprobar si alguno cambió» y «Comprobar los destinos
+  ahora»). Mira los ficheros y lo que usa cada servicio en marcha, y deja una lista de lo que hay que decidir. El resultado ya no se pierde al
+  reiniciar la bóveda.
+- **Te dice quién cambió,** la máquina o la bóveda, y eliges cuál es el bueno con un botón. Antes, tras rotar desde la bóveda, decía que había cambiado la
+  máquina.
+- **Aplicar va por servicio.** Solo se escribe y se reinicia lo que cambia; antes se reiniciaban todos los servicios de la máquina. Al rotar o cambiar un
+  valor, solo los que lo usan.
+- **Fichas por pestañas.** Máquina: servicios, secretos (ya se pueden abrir) y acceso. Servicio: secretos, configuración, claves y ficheros, y ajustes; cada
+  variable tiene su «Cambiar». Secreto: dónde se usa, datos e historia. El mapa sigue ahí, en «Ver como mapa».
+- **Panel, proveedor y nota** de un secreto se cambian desde su ficha. No admite el valor de un secreto: van en claro.
+- **Las páginas abren mucho más rápido:** el registro se leía entero varias veces en cada una.
+- **Volver atrás** (`--rollback`) devuelve los ficheros de todos los servicios que cambió ese despliegue. Antes, solo el del principal.
+- **Un segundo servicio de systemd que no arranca** ya no pasa por bueno al aplicar.
+
 ## 0.16.2
 Seguridad: no
 

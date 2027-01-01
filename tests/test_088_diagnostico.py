@@ -79,36 +79,28 @@ def test_el_ensayo_de_un_programa_retirado_no_cuenta(abierto, app):
 
 def test_los_programas_sin_simular_salen_como_pendientes(abierto):
     html = abierto.get("/").get_data(as_text=True)
-    assert "2 servicio(s) sin simular nunca" in html and "tienda (201)" in html and "notas (202)" in html
+    assert "2 servicio(s) sin comparar nunca" in html and "tienda (201)" in html and "notas (202)" in html
     abierto.post("/entregar/ensayo", {"ct": "201"})
     abierto.post("/entregar/ensayo", {"ct": "202"})
     html = abierto.get("/").get_data(as_text=True)
-    assert "sin simular nunca" not in html
+    assert "sin comparar nunca" not in html
 
 
 # ── 0.8.10 ─────────────────────────────────────────────────────────────────────────────────────
 
-def test_simular_los_pendientes_de_una_vez(abierto, doble):
-    html = abierto.get("/").get_data(as_text=True)
-    assert "Simular los pendientes</button>" in html
-    r = abierto.post("/salud/simular", {})
+def test_comparar_todas_de_una_vez(abierto, doble):
+    assert "Comparar todas</button>" in abierto.get("/").get_data(as_text=True)
+    r = abierto.post("/salud/simular", {})                 # las rutas de antes llevan a lo mismo
     assert r.status_code == 302 and r.headers["Location"].endswith("/#pendiente")
     assert ("ensayo", 201) in doble.llamadas and ("ensayo", 202) in doble.llamadas
-    assert "sin simular nunca" not in abierto.get("/").get_data(as_text=True)
+    assert "sin comparar nunca" not in abierto.get("/").get_data(as_text=True)
 
 
-def test_simular_los_pendientes_no_repite_los_ya_simulados(abierto, doble):
-    doble.solo_ct = {}                   # 0.8.12: uno que no salió alineado sí se repite (test_0812_pendientes)
-    abierto.post("/entregar/ensayo", {"ct": "201"})
-    antes = doble.llamadas.count(("ensayo", 201))
-    abierto.post("/salud/simular", {})
-    assert doble.llamadas.count(("ensayo", 201)) == antes and ("ensayo", 202) in doble.llamadas
-
-
-def test_simular_los_pendientes_sin_desbloquear_no_llama_al_motor(nav, doble):
+def test_comparar_sin_desbloquear_solo_mira_por_huellas(nav, doble):
     nav.get("/salud")
-    r = nav.post("/salud/simular", {})
-    assert r.status_code in (302, 403) and not [x for x in doble.llamadas if x[0] == "ensayo"]
+    assert nav.post("/comparar", {}).status_code == 302
+    assert not [x for x in doble.llamadas if x[0] == "ensayo"] and ("verificar", None) in doble.llamadas
+    assert "Las máquinas tienen lo que dice la bóveda" in nav.get("/").get_data(as_text=True)
 
 
 def test_el_nodo_tiene_el_boton_del_inventario(abierto, estado, doble):

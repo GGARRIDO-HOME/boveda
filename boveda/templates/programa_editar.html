@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% set hoja = true %}
+{% block titulo %}{{ "Mover" if mover else "Ajustes de" }} {{ svc }}{% endblock %}
+{% block contenido %}
+<h1>{{ "Mover" if mover else "Ajustes de" }} {{ svc }}</h1>
+{% if mover %}
+<form method="post" action="{{ url_for('programa_mover_ensayo', svc=svc) }}" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <p class="suave">Ahora está en {{ donde }}. Cambia dónde lo entrega la bóveda: no copia el servicio de una máquina a otra.</p>
+  <label for="ct_nuevo">A qué máquina{{ ayuda("programa.mover") }}</label><input id="ct_nuevo" name="ct" required list="maquinas" placeholder="CT (número) o máquina de boveda.yaml" autocomplete="off">
+  <datalist id="maquinas">{% for m in maquinas %}<option value="{{ m }}">{% endfor %}</datalist>
+  <button type="submit">Ver qué cambia</button>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('programa_datos_ensayo', svc=svc) }}" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="ruta">Fichero .env en la máquina{{ ayuda("programa.fichero") }}</label><input id="ruta" type="text" name="ruta" value="{{ d.env }}" required>
+  <label for="reinicio">Qué reiniciar después de escribirlo{{ ayuda("programa.reinicio") }}</label>
+  <select id="reinicio" name="reinicio">{% for r in reinicios %}<option value="{{ r }}" {{ 'selected' if r == reinicio }}>{{ NOMBRE_REINICIO.get(r, r) }}</option>{% endfor %}</select>
+  <label for="unidad">Nombre del servicio en la máquina, si no es «{{ svc }}»{{ ayuda("programa.unidad") }}</label>
+  <input id="unidad" type="text" name="unidad" value="{{ d.unidad or '' }}">
+  <label for="prueba_url">Dirección que tiene que contestar si funciona, en la propia máquina (vacío = ninguna){{ ayuda("programa.prueba_funcional") }}</label>
+  <input id="prueba_url" type="text" name="prueba_url" value="{{ prueba.url or '' }}" placeholder="127.0.0.1:8080/salud">
+  <label for="prueba_espera">Código HTTP que tiene que dar</label>
+  <input id="prueba_espera" type="number" name="prueba_espera" min="100" max="599" value="{{ prueba.espera or 200 }}">
+  <button type="submit">Ver qué cambia</button>
+</form>
+{% endif %}
+{% endblock %}

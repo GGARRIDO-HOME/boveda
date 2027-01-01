@@ -1,29 +1,22 @@
 {% extends "base.html" %}
 {% from "_iconos.html" import icono %}
 {% from "_root.html" import seccion as root_firmado, renuncia with context %}
+{% from "_apartados.html" import apartados, linea_estado %}
+{% from "_cosas.html" import cosas, boton_comparar with context %}
+{% from "_pendiente.html" import lista as lista_pendiente with context %}
 {% block titulo %}{{ m.texto }}{% endblock %}
 {% block contenido %}
-{% set est = ESTADOS[m.estado] %}
-<h1>{{ m.texto }} <span class="etiqueta {{ est[1] }}">{{ est[0] }}</span>{{ ayuda("maquina.estado") }}</h1>
+{# 0.17.0: una línea con el estado y un solo botón («Comparar ahora»), lo que haya que decidir, y tres apartados: servicios, secretos
+   y acceso. Antes: cuatro botones de comparar con nombres distintos, los 15 secretos sin poder abrirlos y el formulario de acceso
+   directo siempre a la vista. #}
+<h1>{{ m.texto }}{% if m.nombre %} <span class="suave">{{ m.nombre }}</span>{% endif %}</h1>
+<p class="suave">{% if m.tipo == "CT" %}Contenedor de Proxmox{{ ayuda("glosario.ct") }}{% elif m.tipo == "VM" %}Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{% elif m.tipo == "Destino" %}Máquina por SSH{{ ayuda("destinos.que_es") }} ({{ m.host }}){% else %}{{ m.tipo }} declarada en boveda.yaml{{ ayuda("infra.otras") }}{% endif %}
+  {%- if m.nodo %} en el nodo {{ m.nodo }}{% endif %}{% if m.encendida is false %} · <span class="ojo">apagada</span>{% endif %}{% if m.modo == "libre" %} · <span class="etiqueta mal">modo libre</span>{% endif %}.</p>
 {% if hecho %}<div class="aviso exito" role="status" id="hecho"><span class="ok">Hecho.</span> {{ hecho.texto }} La máquina se
-  ha vuelto a simular: lo de abajo ya lo tiene en cuenta.</div>
+  ha vuelto a comparar: lo de abajo ya lo tiene en cuenta.</div>
 {% for a in hecho.avisos %}<div class="aviso">{{ a }}</div>{% endfor %}
 {% if hecho.salida %}<details class="mas"><summary>Lo que dijo el motor</summary><pre>{{ hecho.salida }}</pre></details>{% endif %}
 {% endif %}
-{% set donde %}{% if m.nombre %} «{{ m.nombre }}»{% endif %}{% if m.nodo %} en el nodo {{ m.nodo }}{% endif %}{% if m.encendida is false %} · apagada{% endif %}{% endset %}
-{% if m.tipo == "CT" %}<p class="suave">Contenedor de Proxmox{{ ayuda("glosario.ct") }}{{ donde }}.</p>
-{% elif m.tipo == "VM" %}<p class="suave">Máquina virtual de Proxmox{{ ayuda("glosario.vm") }}{{ donde }}.</p>
-{% elif m.tipo == "Destino" %}<p class="suave">Máquina por SSH{{ ayuda("destinos.que_es") }} ({{ m.host }}){% if m.modo == "libre" %} · <span class="etiqueta mal">modo libre</span>{% endif %}.</p>
-{% else %}<p class="suave">{{ m.tipo }} declarada en boveda.yaml{{ ayuda("infra.otras") }}.</p>{% endif %}
-{% if nivel %}
-<div id="nivel">Nivel de la bóveda aquí: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">· puede {{ nivel_que[nivel] }}.</span>
-  <details><summary>Cambiar el nivel</summary><p class="suave">Solo desde la consola de {{ "esta máquina" if m.tipo == "Destino" else "su nodo" }}, como root (la bóveda no puede subirse el nivel):</p>
-  {% for n in ["lectura", "secretos", "root"] if n != nivel %}<pre><code>{{ orden_nivel(n) }}</code></pre>{% endfor %}
-  {% if m.modo != "libre" %}<p class="suave">Bajarlo sí puede la bóveda, por su cuenta: va en la configuración firmada.</p>{{ renuncia("maquina", m.clave, nivel) }}{% endif %}</details></div>
-{% if sin_canal %}<div class="aviso ojo" id="nivel-sin-canal">Esta máquina está en <strong>root</strong> y no hay ningún canal de aviso comprobado: no te enterarías de lo que se hiciera aquí. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
-{% if nivel == "root" and desbloqueada and m.modo != "libre" %}{{ root_firmado("maquina", m.clave, sin_canal) }}{% endif %}
-{% endif %}
-
 {% if m.tipo == "VM" and m.agente and m.agente != "responde" %}
 <div class="aviso ojo"><strong>La bóveda aún no puede entrar en esta VM.</strong> Le falta el agente de QEMU{{ ayuda("maquina.agente") }}.
   <ol>
@@ -35,62 +28,40 @@
 </div>
 {% endif %}
 {% if m.alcanzable is false %}<p class="aviso">Este {{ m.tipo }} está excluido en el nodo: la bóveda no entra en él.</p>{% endif %}
+{% if sin_canal %}<div class="aviso ojo" id="nivel-sin-canal">Esta máquina está en <strong>root</strong> y no hay ningún canal de aviso comprobado: no te enterarías de lo que se hiciera aquí. <a href="{{ url_for('avisos_web.pagina') }}">Añade un canal</a>.</div>{% endif %}
 {% if fallo_busqueda %}<div class="aviso grave" role="alert">No se pudo buscar: {{ fallo_busqueda }}</div>{% endif %}
 
-{% if desbloqueada %}
-<div class="caja acciones">
-  {% if m.programas %}<form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea" data-hoja>
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ m.clave }}">
-    <button type="submit">Simular cambios</button>{{ ayuda("maquina.entregar") }}
-  </form>{% endif %}
-  <a class="boton{{ ' secundario' if m.programas }}" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Añadir servicio aquí</a>{{ ayuda("maquina.anadir") }}
-  {% if (m.nodo and m.clave|int(0) and m.alcanzable is not false) or m.tipo == "Destino" %}
-  <form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}" class="enlinea">
-    <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button type="submit" class="secundario">{{ "Volver a explorar" if explorado else "Explorar" }}</button>{{ ayuda("maquina.buscar") }}
-  </form>{% endif %}
-</div>
-{% if m.tipo == "Destino" %}
-<div class="caja acciones" id="acciones-destino">
-  <form method="post" action="{{ url_for('destinos_web.comprobar', nombre=m.clave) }}" class="enlinea" data-hoja>
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="maquina">
-    <button type="submit" class="secundario">Comprobar</button></form>
-  {% if m.modo != "libre" %}<form method="post" action="{{ url_for('destinos_web.configurar', nombre=m.clave) }}" class="enlinea" data-hoja>
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="maquina">
-    <button type="submit" class="secundario">Enviar configuración</button></form>{% endif %}
-  <form method="post" action="{{ url_for('destinos_web.quitar', nombre=m.clave) }}" class="enlinea" data-confirmar="¿Quitar {{ m.clave }}? La bóveda deja de escribir en esa máquina.">
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button></form>
-</div>
+{% if m.programas %}
+{% call linea_estado(est.nivel, est.titulo, "comparado " ~ (est.cuando|hace) if est.cuando else ("" if desbloqueada else "desbloquea la bóveda para comparar")) %}{{ boton_comparar(m.clave, est.cuando) }}{% endcall %}
+{% if est.cosas %}<section class="caja" aria-label="Por decidir">{{ cosas(m.clave, est.cosas) }}</section>{% endif %}
 {% endif %}
-{% endif %}
-{% if pendientes %}{% from "_pendiente.html" import lista with context %}
-<section class="caja" aria-labelledby="pend-maquina"><h2 id="pend-maquina">Pendiente en {{ m.texto }}</h2>{{ lista(pendientes) }}</section>
-{% endif %}
+{% if pendientes %}<section class="caja" aria-labelledby="pend-maquina"><h2 id="pend-maquina">Pendiente en {{ m.texto }}</h2>{{ lista_pendiente(pendientes) }}</section>{% endif %}
 
-{% if capturados %}
-<section id="cambiados" aria-labelledby="cambiados-t">
-<h2 id="cambiados-t">Secretos que cambiaron en la máquina{{ ayuda("maquina.cambiados") }}</h2>
-<p>La bóveda guarda {{ capturados }} secreto(s) de esta máquina. Si alguien los cambió allí, aplicar cambios pisaría el valor nuevo con el suyo.
-  <a class="boton secundario" href="{{ url_for('cambiados', destino=m.clave) }}">Comprobar si alguno cambió</a></p>
-</section>
-{% endif %}
+{{ apartados("maquina", {"destino": m.clave}, ver, [("servicios", "Servicios", m.programas|length), ("secretos", "Secretos", secretos|length), ("acceso", "Acceso y SSH", none)]) }}
 
-{% if encontrados is defined or solo_maquina %}
+{% if ver == "servicios" %}
+<section id="servicios">
+<div class="sobre-lista"><p class="suave">{{ "Pulsa uno para ver sus variables y ajustes." if m.programas else "Ninguno todavía." }}</p></div>
+{% if m.programas %}<div class="caja"><ul class="filas">{% for p in m.programas %}{% set e = de_svc.get(p.svc) or ESTADOS[p.estado] %}
+  <li><a href="{{ url_for('ver_programa', svc=p.svc) }}"><span class="crece"><strong>{{ p.svc }}</strong><small><code>{{ p.env }}</code></small></span>
+    <span class="estado-fila">{{ p.secretos|length }} {{ "secreto" if p.secretos|length == 1 else "secretos" }} · <span class="{{ e[1] }}">{{ e[0] }}</span></span></a></li>{% endfor %}</ul></div>{% endif %}
+{% if desbloqueada and m.alcanzable is not false %}
+<details class="opcion" id="anadir"{% if encontrados is defined and not m.programas or buscado %} open{% endif %}><summary>Añadir servicio{{ ayuda("maquina.anadir") }}</summary>
+<div class="opciones-grandes">
+  {% if (m.nodo and m.clave|int(0)) or m.tipo == "Destino" %}<form method="post" action="{{ url_for('maquina_buscar', destino=m.clave) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">{{ "Buscar otra vez en la máquina" if explorado else "Buscar en la máquina" }}<small>Encuentra sus ficheros y eliges cuál importar.</small></button></form>{% endif %}
+  <a class="boton secundario" href="{{ url_for('nuevo_programa', ct=m.clave) }}">Escribirlo a mano<small>Cuando su fichero aún no existe.</small></a>
+</div>
+{% if encontrados is defined %}
 <section id="importar" aria-labelledby="importar-t">
-<h2 id="importar-t">Importar de {{ m.texto }}{{ ayuda("adoptar.que_es") }}</h2>
-{% if explorado %}<p class="suave">Explorado {{ explorado|fecha }}. Nombres, tamaño, fecha y, de cada .env, los nombres de sus variables: la bóveda no enseña ningún valor.{{ ayuda("maquina.adoptar_fichero") }}</p>{% endif %}
+<h2 id="importar-t">Lo que hay en {{ m.texto }}{{ ayuda("adoptar.que_es") }}</h2>
+{% if explorado %}<p class="suave">Buscado {{ explorado|hace }}. Nombres, tamaño, fecha y, de cada .env, los nombres de sus variables: la bóveda no enseña ningún valor.{{ ayuda("maquina.adoptar_fichero") }}</p>{% endif %}
 {% for a in avisos_exploracion or [] %}<p class="aviso">{{ a }}</p>{% endfor %}
 {% set ficheros = (encontrados or []) | rejectattr("ruta", "in", usados) | list %}
-{% if ficheros or solo_maquina %}
+{% if ficheros %}
 <div class="tabla"><table><caption class="solo-lector">Lo que se puede importar de {{ m.texto }}</caption>
 <thead><tr><th scope="col">Fichero</th><th scope="col">Qué hay</th><th scope="col">Cambiado</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
 <tbody>
-{% for s in solo_maquina %}
-<tr data-tipo="solo-maquina"><td><code>{{ s.ruta }}</code> <span class="suave">de {{ s.servicio }}</span></td>
-  <td>{{ s.variables|length }} solo en la máquina: {% for v in s.variables[:6] %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if s.variables|length > 6 %}…{% endif %}</td>
-  <td><span class="suave">última simulación</span></td>
-  <td><a class="boton" href="{{ url_for('adoptar', ct=m.clave) }}">Importar</a></td></tr>
-{% endfor %}
 {% for f in ficheros %}
 <tr data-tipo="fichero"><td><code>{{ f.ruta }}</code> <span class="suave">{{ (f.tam / 1024)|round(1) }} KB</span></td>
   <td>{% if f.variables is none %}<span class="suave">—</span>{% else %}{{ f.variables|length }}{% if f.secretas %}: {% for s in f.secretas[:6] %}<code>{{ s }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.secretas|length > 6 %}…{% endif %}{% endif %}{% endif %}</td>
@@ -99,8 +70,7 @@
       {% else %}<a href="{{ url_for('nuevo_programa', ct=m.clave, ruta=f.ruta) }}">Crear un servicio con este fichero</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody></table></div>
-{% elif encontrados is defined %}<p class="suave">Nada que importar: ningún fichero con aspecto de secretos fuera de los servicios, y ninguna variable solo en la máquina.</p>{% endif %}
-{% if encontrados is defined %}
+{% else %}<p class="suave">Nada que importar: ningún fichero con aspecto de secretos fuera de los servicios.</p>{% endif %}
 <details class="mas"><summary>Servicios que corren en la máquina</summary>
 {% if compose or systemd %}
 {% if compose %}<div class="tabla"><table><caption class="solo-lector">Proyectos de docker compose en {{ m.texto }}</caption>
@@ -110,49 +80,66 @@
 {% if systemd %}<p>{% for u in systemd %}<code>{{ u }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 {% else %}<p class="suave">Ni proyectos de docker compose ni servicios de systemd a la vista.</p>{% endif %}
 </details>
-{% endif %}
 </section>
 {% endif %}
+</details>
+{% endif %}
+</section>
 
-<h2>Servicios</h2>
-{% if not m.programas %}<p class="suave">Ninguno todavía.{% if desbloqueada %} Añade uno, o busca sus ficheros con secretos y crea el programa con uno de ellos.{% endif %}</p>{% else %}
-<div class="tabla"><table><caption class="solo-lector">Programas de {{ m.texto }}</caption>
-<thead><tr><th scope="col">Servicio</th><th scope="col">Fichero</th><th scope="col">Secretos</th><th scope="col">Última simulación</th></tr></thead>
-<tbody>
-{% for p in m.programas %}{% set e = ESTADOS[p.estado] %}
-<tr><td><a href="{{ url_for('ver_programa', svc=p.svc) }}">{{ p.svc }}</a>{% if p.secundario %} <span class="suave">(secundario)</span>{% endif %}</td>
-  <td><code>{{ p.env }}</code></td>
-  <td>{% for s in p.secretos %}<a href="{{ url_for('ver_secreto', nombre=s) }}">{{ s }}</a>{% if not loop.last %}, {% endif %}{% else %}<span class="suave">ninguno</span>{% endfor %}</td>
-  <td><span class="etiqueta {{ e[1] }}">{{ e[0] }}</span></td></tr>
-{% endfor %}
-</tbody></table></div>{% endif %}
-{% if m.cuando %}<p class="suave">Última simulación: {{ m.cuando|fecha }}.</p>{% endif %}
-
+{% elif ver == "secretos" %}
+<section id="secretos">
+{% if not secretos %}<p class="vacio">La bóveda no lleva ningún secreto a esta máquina.</p>
+{% else %}<div class="sobre-lista"><p class="suave">Los que la bóveda lleva a esta máquina. Pulsa uno para rotarlo, cambiarlo o verlo.</p></div>
+<div class="caja"><ul class="filas">{% for s in secretos %}
+  <li><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}"><span class="crece"><strong>{{ s.nombre }}</strong><small>{{ s.donde|join(", ") }}</small></span>
+    <span class="estado-fila"><span class="{{ s.est[1] }}">{{ s.est[0] }}</span></span></a></li>{% endfor %}</ul></div>{% endif %}
 {% if enteros %}
 <h2 id="ficheros-enteros">Ficheros guardados enteros{{ ayuda("maquina.enteros") }}</h2>
 <p class="suave">Copia cifrada de ficheros de esta máquina, por si se pierde. No son servicios: no se entregan ni se rotan.</p>
-<ul class="filas">{% for r in enteros %}<li><span class="fila"><code class="crece">{{ r }}</code>
-  {% if desbloqueada and enteros_abre %}<a class="boton secundario" href="{{ url_for('revelar_entorno', ruta=r, maquina=m.clave) }}">Revelar</a>{% endif %}</span></li>{% endfor %}</ul>
+<div class="caja"><ul class="filas">{% for r in enteros %}<li><span class="fila"><code class="crece">{{ r }}</code>
+  {% if desbloqueada and enteros_abre %}<a class="boton secundario" href="{{ url_for('revelar_entorno', ruta=r, maquina=m.clave) }}">Revelar</a>{% endif %}</span></li>{% endfor %}</ul></div>
 {% endif %}
+</section>
 
-{# 0.9.1: lo que dijo la máquina la última vez que se miraron las claves (Claves SSH › Quién entra dónde). #}
-{% if claves_maquina %}
-<h2 id="claves-maquina">Claves SSH de esta máquina</h2>
-{% if not claves_maquina.ok %}<p class="aviso">No contestó la última vez ({{ claves_cuando[:16]|replace("T", " ") }}): {{ claves_maquina.motivo }}</p>
 {% else %}
-<p class="suave">Mirado el {{ claves_cuando[:16]|replace("T", " ") }}. Solo huellas: el contenido de una clave no sale de la máquina. <a href="{{ url_for('vistas_web.claves_ssh') }}#quien-entra">Quién entra dónde</a></p>
-<ul class="filas">
-  {% for p in claves_maquina.privadas %}<li>{{ icono("llave") }}<span class="crece">Privada de <strong>{{ p.usuario }}</strong> en <code>{{ p.ruta }}</code><small>{% if p.huella %}<code>{{ p.huella }}</code>{% else %}sin huella (falta su .pub y ssh-keygen){% endif %}</small></span></li>{% endfor %}
-  {% for a in claves_maquina.autorizadas %}<li>{{ icono("ssh") }}<span class="crece">Entra como <strong>{{ a.usuario }}</strong> <code>{{ a.huella }}</code><small>{% if a.comentario %}{{ a.comentario }}{% endif %}{% if a.desde %} · solo desde {{ a.desde }}{% endif %}{% if a.command %} · con una orden fija{% endif %}</small></span></li>{% endfor %}
-  {% if not claves_maquina.privadas and not claves_maquina.autorizadas %}<li class="vacio">Ninguna clave SSH.</li>{% endif %}
-</ul>
-{% endif %}
+{# 0.9.1: lo que dijo la máquina la última vez que se miraron las claves (Claves SSH). #}
+<section id="acceso">
+<h2 id="claves-maquina">Claves SSH que entran aquí</h2>
+{% if not claves_maquina %}<p class="suave">Todavía no se ha mirado. <a href="{{ url_for('vistas_web.claves_ssh') }}">Claves SSH</a> lo mira en todas las máquinas a la vez.</p>
+{% elif not claves_maquina.ok %}<p class="aviso">No contestó la última vez ({{ claves_cuando|hace }}): {{ claves_maquina.motivo }}</p>
+{% else %}
+<div class="caja"><ul class="filas">{% for c in entran_aqui %}{% for e in c.aqui %}
+  <li><div class="fila"><span class="punto p-{{ 'leve' if c.sin_origen else 'ok' }}" aria-hidden="true"></span><span class="crece"><strong>{{ c.nombre or "Clave sin nombre" }}</strong>{% if c.conocida %} <span class="etiqueta ok">tuya</span>{% endif %}<small>{% if e.desde %}solo desde {{ e.desde }} · {% endif %}{% if e.command %}con una orden fija · {% endif %}<code>{{ c.huella }}</code></small></span><span class="estado-fila">como {{ e.usuario }}</span></div></li>
+  {%- endfor %}{% else %}<li><p class="vacio">Ninguna.</p></li>{% endfor %}</ul></div>
+<p class="suave">Mirado {{ claves_cuando|hace }}. <a href="{{ url_for('vistas_web.claves_ssh') }}">Ver dónde entra cada una y cómo quitarla</a></p>
+{% if claves_maquina.privadas %}<h2>Claves privadas que hay en ella</h2>
+<div class="caja"><ul class="filas">{% for p in claves_maquina.privadas %}<li><div class="fila">{{ icono("llave") }}<span class="crece"><code>{{ p.ruta }}</code><small>de {{ p.usuario }}{% if p.huella %} · <code>{{ p.huella }}</code>{% else %} · sin huella (falta su .pub y ssh-keygen){% endif %}</small></span></div></li>{% endfor %}</ul></div>{% endif %}
 {% endif %}
 
+{% if nivel or m.tipo == "Destino" or (m.tipo == "CT" and m.nodo and desbloqueada and m.alcanzable is not false) %}<h2>Cómo entra la bóveda</h2>{% endif %}
+{% if nivel %}
+<details class="opcion" id="nivel"><summary>Permiso: <span class="etiqueta{{ ' mal' if nivel == 'root' }}">{{ nivel }}</span> <span class="suave">puede {{ nivel_que[nivel] }}</span></summary>
+  <p class="suave">Para cambiarlo, en la consola de {{ "esta máquina" if m.tipo == "Destino" else "su nodo" }}, como root (la bóveda no puede subirse el permiso):</p>
+  {% for n in ["lectura", "secretos", "root"] if n != nivel %}<pre><code>{{ orden_nivel(n) }}</code></pre>{% endfor %}
+  {% if m.modo != "libre" %}<p class="suave">Bajarlo sí puede la bóveda, por su cuenta: va en la configuración firmada.</p>{{ renuncia("maquina", m.clave, nivel) }}{% endif %}</details>
+{% if nivel == "root" and desbloqueada and m.modo != "libre" %}{{ root_firmado("maquina", m.clave, sin_canal) }}{% endif %}
+{% endif %}
+{% if m.tipo == "Destino" and desbloqueada %}
+<div class="caja acciones" id="acciones-destino">
+  <form method="post" action="{{ url_for('destinos_web.comprobar', nombre=m.clave) }}" class="enlinea" data-hoja>
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="maquina">
+    <button type="submit" class="secundario">Comprobar la conexión</button></form>
+  {% if m.modo != "libre" %}<form method="post" action="{{ url_for('destinos_web.configurar', nombre=m.clave) }}" class="enlinea" data-hoja>
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="volver" value="maquina">
+    <button type="submit" class="secundario">Enviar configuración</button></form>{% endif %}
+  <form method="post" action="{{ url_for('destinos_web.quitar', nombre=m.clave) }}" class="enlinea" data-confirmar="¿Quitar {{ m.clave }}? La bóveda deja de escribir en esa máquina.">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="peligro">Quitar</button></form>
+</div>
+{% endif %}
 {% if m.tipo == "CT" and m.nodo and desbloqueada and m.alcanzable is not false %}
-<h2 id="acceso-directo">Darle acceso directo{{ ayuda("maquina.acceso_directo") }}</h2>
-<p class="suave">Para un CT que vas a sacar del nodo: el nodo le instala el receptor y la bóveda entra en él por SSH,
-como en un destino. Necesita <code>sshd</code> y <code>python3</code> en el CT, y que la bóveda llegue a él por red.</p>
+<details class="opcion" id="acceso-directo"><summary>Entrar directo por SSH, sin pasar por el nodo{{ ayuda("maquina.acceso_directo") }}</summary>
+<p class="suave">Solo hace falta para un CT que vas a sacar del nodo {{ m.nodo }}. El nodo le instala el receptor y la bóveda entra en él por SSH.
+Necesita <code>sshd</code> y <code>python3</code> en el CT, y que la bóveda llegue a él por red.</p>
 <form method="post" action="{{ url_for('destinos_web.acceso_directo') }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <input type="hidden" name="guest" value="{{ m.clave }}">
@@ -164,5 +151,8 @@ como en un destino. Necesita <code>sshd</code> y <code>python3</code> en el CT, 
   <input id="acceso-puerto" type="number" name="puerto" value="22" min="1" max="65535">
   <button type="submit" class="secundario">Darle acceso directo</button>
 </form>
+</details>
+{% endif %}
+</section>
 {% endif %}
 {% endblock %}

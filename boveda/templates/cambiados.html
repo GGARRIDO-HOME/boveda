@@ -39,6 +39,7 @@
     <td class="sin-cortar"><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}"><code>{{ s.nombre }}</code></a></td>
     <td>{% if s.var %}<code>{{ s.var }}</code> <span class="suave">en {{ s.ruta }}</span>{% elif s.ruta %}<span class="suave">{{ s.ruta }}</span>{% else %}<span class="suave">{{ s.tipo }}</span>{% endif %}</td>
     <td>{% if s.estado == "igual" %}<span class="ok">igual</span>
+        {% elif s.estado == "sin_aplicar" %}<span class="ojo">sigue con el anterior: falta aplicar el de la bóveda</span>
         {% elif s.estado == "distinta" %}<span class="ojo">cambió en la máquina</span>{% if s.huella_nueva %} <span class="suave">huella nueva <code>{{ s.huella_nueva }}</code></span>{% endif %}
         {% elif s.estado == "sin_huella" %}<span class="suave">sin huella en el registro: no se puede comparar</span>{% if s.huella_nueva %} <span class="suave">la de la máquina <code>{{ s.huella_nueva }}</code></span>{% endif %}
         {% else %}<span class="mal">no se pudo leer</span> <span class="suave">{{ s.motivo }}</span>{% endif %}</td>

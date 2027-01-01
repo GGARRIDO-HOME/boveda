@@ -186,7 +186,7 @@ def detalle_caja(arbol: dict, sel: str, nv: dict, todo: list) -> dict | None:
         ct = str(A.despliegues()[clave]["ct"])
         m = arbol["maquinas"].get(ct) or {}
         return {"titulo": clave, "est": nv.get(sel, "ok"), "estado": f"en {m.get('texto', ct)}",
-                "pend": PEN.visibles(items) + [x for x in items if x["clave"] == "svc_sin_simular"],
+                "pend": PEN.visibles(items) + [x for x in items if x["clave"] == "svc_sin_comparar"],
                 "abrir": url_for("ver_programa", svc=clave), "abrir_texto": "Abrir el servicio",
                 "dentro": [{"t": n, "url": url_for("ver_secreto", nombre=n), "est": "ok"}
                            for p in m.get("programas", []) if p["svc"] == clave for n in p["secretos"]]}
@@ -230,10 +230,10 @@ def buscar():
 
 @bp.get("/claves-ssh")
 def claves_ssh():
-    """Las claves que guarda la bóveda (SSH y WireGuard). 0.8.14 (I2): como Infraestructura, con las pestañas de
-    estado y «Ver como lista / mapa». La lista va por la máquina en la que entra cada clave (o donde está su privada);
-    el mapa es: dónde está la privada → clave → dónde entra y como quién. La clave de entrada de la bóveda tiene su
-    página (destinos_web.clave_entrada_pagina)."""
+    """0.17.0: tres apartados (`ver`). «Quién entra» (el de entrada): cada clave que dejan entrar las máquinas, por su nombre.
+    «De los servicios»: las que guarda la bóveda (SSH y WireGuard), como en la 0.8.14 (por máquina, con las pestañas de
+    estado, o en mapa), y las privadas que están en las máquinas y la bóveda no guarda. «La de la bóveda»: con la que entra
+    ella (destinos_web.clave_entrada_pagina la rota)."""
     import datetime
     from . import pendiente as PEN
     hoy = datetime.date.fromtimestamp(A.ahora())
@@ -242,6 +242,9 @@ def claves_ssh():
     nivel = PEN.estado_valido(request.args.get("nivel", ""))
     vista = "mapa" if request.args.get("vista") == "mapa" else "lista"
     sel = request.args.get("sel", "")[:120]
+    ver = A.apartado(("entra", "servicios", "boveda"))
+    if nivel or vista == "mapa":                    # los enlaces de antes (y los del Resumen) filtran las que guarda la bóveda
+        ver = "servicios"
     cuentas = PEN.cuentas(claves, lambda s: nv[s["nombre"]])
     vis = [s for s in claves if not nivel or nv[s["nombre"]] == nivel]
     maquinas = A.arbol()["maquinas"]
@@ -270,26 +273,67 @@ def claves_ssh():
     from . import claves_fuera as CF
     fuera = [{**c, "texto": f"el nodo {c['lugar'][5:]}" if c["lugar"].startswith("nodo:") else texto(c["lugar"])}
              for c in CF.cargar(A.cfg().estado)]
-    return render_template("claves_ssh.html", claves=claves, lista=lista, sin=sin, nivel=nivel, vista=vista,
+    todas = [_para_ver(c) for c in (cruce or {}).get("claves", [])]
+    sueltas = [c for c in todas if c["privadas"] and not (c["boveda"] or c["es_entrada"] or c["fuera"])]
+    for c in sueltas:
+        c["servicios"] = sorted({p["svc"] for x in c["privadas"] if x["lugar"] in maquinas
+                                 for p in maquinas[x["lugar"]]["programas"]})[:3]
+    return render_template("claves_ssh.html", claves=claves, lista=lista, sin=sin, nivel=nivel, vista=vista, ver=ver,
                            cuentas=cuentas, mapa=mapa, detalle=detalle, sel=sel, cruce=cruce, cruce_cuando=cuando,
-                           fuera=fuera)
+                           fuera=fuera, entran=[c for c in todas if c["entra"]], sueltas=sueltas,
+                           de_la_boveda=[c for c in todas if c["es_entrada"]])
+
+
+def que_entran_en(lugar: str) -> list:
+    """0.17.0: las claves que dejan entrar en una máquina, con su nombre, y cómo entran (`aqui`)."""
+    claves = [s for s in A.secretos() if s["tipo"] in TIPOS_CLAVE]
+    _, cruce = _quien_entra(claves, lambda k: k)
+    out = [{**c, "aqui": [e for e in c["entra"] if e["lugar"] == lugar]} for c in (cruce or {}).get("claves", [])]
+    return [c for c in out if c["aqui"]]
+
+
+def _para_ver(c: dict) -> dict:
+    return {**c, "sitios": len({e["lugar"] for e in c["entra"]}), "usuarios": sorted({e["usuario"] for e in c["entra"]})}
+
+
+@bp.post("/claves-ssh/conocida")
+@A.requiere_desbloqueo
+def clave_conocida():
+    """0.17.0: «Es mía» (o «Ya no es mía»): apunta en el estado de la bóveda que esa huella se conoce. No toca ninguna máquina. Solo
+    vale para una clave de las que se vieron: no se apunta una huella cualquiera que venga en el formulario."""
+    import datetime
+    from . import claves_conocidas as CC
+    huella = request.form.get("huella", "")
+    claves = [s for s in A.secretos() if s["tipo"] in TIPOS_CLAVE]
+    c = next((x for x in (_quien_entra(claves, lambda k: k)[1] or {}).get("claves", []) if x["huella"] == huella), None)
+    if c is None or not c["entra"]:
+        raise A.S.EntradaInvalida("Esa clave no está entre las que se vieron la última vez: vuelve a mirar.")
+    if request.form.get("es_mia") == "1":
+        nombre = CC.nombre_limpio(request.form.get("nombre", "")) or c["nombre"]
+        if not nombre:
+            raise A.S.EntradaInvalida("Ponle un nombre (hasta 60 caracteres): es como la verás a partir de ahora.")
+        CC.marcar(A.cfg().estado, huella, nombre, datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), A.por())
+        A.auditar("clave-conocida", huella=huella, nombre=nombre)
+    elif CC.olvidar(A.cfg().estado, huella):
+        A.auditar("clave-desconocida", huella=huella)
+    return redirect(url_for("vistas_web.claves_ssh"))
 
 
 def cifra_claves(claves: list, hoy) -> dict:
     """0.16.2: la cifra de «Claves SSH» del Resumen. Cuenta las que guarda la bóveda y las que se vieron en las máquinas (una vez
-    cada una, por su huella). `sin_mirar`: nadie lo ha mirado nunca, y «0 · al día» no era verdad. `ir`: a qué parte de la página
-    lleva, cuando lo que hay que ver está en «Quién entra dónde»."""
+    cada una, por su huella). `sin_mirar`: nadie lo ha mirado nunca, y «0 · al día» no era verdad. `sin_nivel`: lo que hay
+    que ver está en «Quién entra», así que el enlace no filtra por estado (eso es de las que guarda la bóveda)."""
     from . import pendiente as PEN
     c = PEN.cuentas(claves, lambda s: PEN.nivel_secreto(s, hoy))
     suyas = c["grave"] + c["leve"]
     _, cruce = _quien_entra(claves, lambda k: k)
     if cruce is None:
-        return {**c, "sin_mirar": True, "ir": "" if suyas else "quien-entra"}
+        return {**c, "sin_mirar": True, "sin_nivel": not suyas}
     for k in cruce["claves"]:
         if not k["boveda"]:
             c[""] += 1
             c[k["est"]] += 1
-    return {**c, "ir": "" if suyas else "quien-entra"}
+    return {**c, "sin_nivel": not suyas}
 
 
 def _quien_entra(claves: list, texto) -> tuple:
@@ -307,8 +351,10 @@ def _quien_entra(claves: list, texto) -> tuple:
     pub = NC.publica(A.cfg().estado)
     entrada = {NC.huella(pub.split()[1])} if pub else set()
     nombres = lambda k: (f"el nodo {k[5:]}" if k.startswith("nodo:") else texto(k))      # noqa: E731
+    from . import claves_conocidas as CC
     from . import claves_fuera as CF
-    return cuando, QE.cruzar(lugares, secretos, entrada, nombres, CF.por_huella(CF.cargar(A.cfg().estado)))
+    return cuando, QE.cruzar(lugares, secretos, entrada, nombres, CF.por_huella(CF.cargar(A.cfg().estado)),
+                             CC.cargar(A.cfg().estado))
 
 
 @bp.post("/claves-ssh/mirar")
@@ -330,13 +376,9 @@ def claves_ssh_mirar():
                                 datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
             A.anotar_niveles({k: v.get("nivel") for k, v in limpio.items()})
             A.auditar("claves-mirar", lugares=str(len(limpio)))
-            fallan = sum(1 for v in limpio.values() if not v["ok"])
-            texto = f"Miradas {len(limpio) - fallan} máquinas" + (f"; {fallan} no contestaron" if fallan else "")
-            return render_template("resultado.html", titulo="Quién entra dónde", ok=True, texto=texto,
-                                   volver=url_for("vistas_web.claves_ssh") + "#quien-entra")
-    return render_template("resultado.html", titulo="Quién entra dónde", ok=False,
-                           texto=(r.texto or "el motor no contestó")[-300:],
-                           volver=url_for("vistas_web.claves_ssh") + "#quien-entra"), 502
+            return redirect(url_for("vistas_web.claves_ssh"))       # 0.17.0: a la lista, que ya dice quién no contestó
+    return render_template("resultado.html", titulo="Mirar las claves", ok=False,
+                           texto=(r.texto or "el motor no contestó")[-300:], volver=url_for("vistas_web.claves_ssh")), 502
 
 
 PRIVADA = ("clave_ssh", "wireguard")

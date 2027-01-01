@@ -25,6 +25,11 @@ prueba no existe. `ninguno` salta el reinicio y el healthcheck; la prueba no adm
     python -m boveda.motor.desplegador 118 --rollback 20260822-153000 --aplicar
     python -m boveda.motor.desplegador 118 --reiniciar [--servicio X] --aplicar
     python -m boveda.motor.desplegador 118 --ct-destino 121 --aplicar   # el programa de 118, en el CT 121
+    python -m boveda.motor.desplegador 917 --solo scraper --aplicar     # de ese CT, solo ese programa (se puede repetir)
+    python -m boveda.motor.desplegador 917 --de app_token --aplicar     # de ese CT, solo los que usan ese secreto
+
+`--solo` y `--de` (0.17.0): sin ellos se escriben y reinician TODOS los programas del CT, aunque solo cambie uno. Los que
+no se eligen ni se leen: lo que les pase no para a los demás.
 
 `--ct-destino N` (2026-11-16, para redesplegar un .env en un CT restaurado con otro ID): despliega el programa
 del CT de origen en el CT N. Solo con `--aplicar`, nunca con --rollback ni --reiniciar. N tiene que ser un guest
@@ -100,6 +105,8 @@ def _sano(e) -> bool:
 # el .env de ese programa.
 VAR_ENV = re.compile(r"(?:[a-z0-9][a-z0-9-]{0,63}:)?(?=.{1,128}\Z)[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*")
 AJENO = re.compile(r"[a-z0-9][a-z0-9-]{0,63}:[A-Z0-9_]{1,64}")
+PROGRAMA = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+SECRETO = re.compile(r"[a-z0-9_]{1,64}")
 EXPORT = re.compile(r"\Aexport[ \t]+")
 
 
@@ -127,6 +134,7 @@ class Desplegador:
         self.viejas: dict = {}         # ruta -> ¿hay pods que siguen con el Secret de antes?
         self.por_mirar: list = []      # [(servicio, ruta)] de lo reiniciado, para la salud
         self.quitar: set = set()       # 0.9.9: las de esas que la persona ha confirmado que sobran (--quitar VAR)
+        self.solo: set = set()         # 0.17.0: los únicos programas que se tocan (--solo, --de); vacío, todos
 
     # ── lugares ──────────────────────────────────────────────────────────────
     def _ct(self):
@@ -137,6 +145,17 @@ class Desplegador:
 
     def modo_de(self, svc: str) -> str:
         return self.reinicios.get(svc, "compose")
+
+    def elegidos(self) -> list:
+        """[(programa, ruta)] de lo que se toca: el principal del CT y sus secundarios, o los de --solo y --de."""
+        return [(s, r) for s, r in [(self.svc, self.ruta), *self.secundarios] if not self.solo or s in self.solo]
+
+    def sanos(self, servicios: list) -> bool:
+        """La salud después de reiniciar. Con docker, mirar uno ya mira todos los contenedores del CT; una unidad de systemd hay que
+        mirarla por su nombre (0.17.0: antes solo se miraba el principal, y otro que no arrancaba pasaba por bueno)."""
+        mirar = [s for s in servicios if self.modo_de(s) not in ("ninguno", "kubernetes")]
+        return all(self.healthcheck(self.ct, s) for i, s in enumerate(mirar or servicios[:1])
+                   if not i or self.modo_de(s) == "systemd") and (not self.por_mirar or self.salud_kubernetes())
 
     # ── cerrojo ──────────────────────────────────────────────────────────────
     # El cerrojo es un fichero creado con noclobber en el nodo: atómico, y se sostiene hasta que el despliegue
@@ -359,7 +378,7 @@ class Desplegador:
     def tomar_referencia(self, ct: str) -> None:
         """Foto de lo que YA estaba roto: la pregunta no es «está todo perfecto»
         sino «lo he roto yo»."""
-        if all(self.modo_de(s) == "kubernetes" for s in [self.svc, *(s for s, _ in self.secundarios)]):
+        if all(self.modo_de(s) == "kubernetes" for s, _ in self.elegidos()):
             return
         try:
             self.fallos_previos = [u for u in self.c.en_fallo(self._ct()) if u]
@@ -480,15 +499,14 @@ class Desplegador:
         lugar = self._ct()
         # ANTES el código de salida no se miraba y con el CT caído se imprimía
         # «Rollback completo». Mentir en un rollback es lo peor que puede hacer.
-        # 0.15.0: en Kubernetes cada Secret que cambió aquel despliegue tiene su copia, y vuelven todos.
+        # 0.15.0: en Kubernetes cada Secret que cambió aquel despliegue tiene su copia, y vuelven todos. 0.17.0: los .env
+        # también: un despliegue puede haber escrito solo el de un secundario (--solo), o los de todos.
         copias = []
-        for svc, ruta in [(self.svc, self.ruta), *((s, r) for s, r in self.secundarios if _k8s(r))]:
+        for svc, ruta in self.elegidos():
             try:
                 copias.append((svc, ruta, self.c.leer(lugar, ruta + ".bak-" + sello)))
             except _op.NoExiste:
-                if not _k8s(ruta):
-                    copias = []
-                    break
+                pass
             except _op.ErrorOrden:
                 err(f"{ROJO}ROLLBACK FALLIDO. NADA se ha restaurado.{FIN}")
                 return 1
@@ -514,7 +532,7 @@ class Desplegador:
             if not self.restart_service(self.ct, svc, ruta, forzar=True):
                 err(f"{ROJO}El .env se restauro pero el servicio NO reinicio.{FIN}")
                 return 1
-        if not self.healthcheck(self.ct, self.svc) or self.por_mirar and not self.salud_kubernetes():
+        if not self.sanos([svc for svc, _, _ in copias]):
             err(f"{ROJO}Restaurado y reiniciado, pero el healthcheck falla.{FIN}")
             return 1
         out(f"{VERDE}Rollback completo. Estado anterior en .bak-{self.ts}{FIN}")
@@ -545,7 +563,7 @@ class Desplegador:
                 err(f"{ROJO}{s} NO reinició.{FIN}")
                 return 1
         out(f"\n{GRIS}Healthcheck...{FIN}")
-        if not self.healthcheck(self.ct, self.svc) or self.por_mirar and not self.salud_kubernetes():
+        if not self.sanos([s for s, _ in elegidos]):
             err(f"{ROJO}Reiniciado, pero el healthcheck falla.{FIN}")
             return 1
         out(f"\n{VERDE}✓ Reiniciado sin tocar el .env{FIN}")
@@ -559,24 +577,18 @@ class Desplegador:
         if aplicar and self.origen:
             _diario.anotar({"evento": "redespliegue", "origen": self.origen, "destino": self.ct,
                             "programa": self.svc})
-        out(f"\n{VERDE}═══ CT{self.ct} · {self.svc} · {self.ruta}{FIN}")
-        if self.origen:
-            out(f"{GRIS}Programa de CT{self.origen}, desplegado en CT{self.ct} (--ct-destino){FIN}")
-        texto = self.render_env(self.svc)
-        if texto is None:
-            return 1
-        out(f"\n{GRIS}Comparación con producción:{FIN}")
-        if not self.diff_envs(texto, self.ct, self.ruta):
-            return 1                                                 # set -e
-        if _k8s(self.ruta) and not self.mirar_kubernetes(self.svc, self.ruta, texto):
-            return 1
-        for svc2, ruta2 in self.secundarios:       # 0.8.7: todos se comparan antes de escribir ninguno
-            out(f"\n{VERDE}═══ CT{self.ct} · {svc2} · {ruta2}{FIN}")
-            texto2 = self.render_env(svc2)
-            if texto2 is None or not self.diff_envs(texto2, self.ct, ruta2):
+        pares, textos = self.elegidos(), {}
+        for n, (svc, ruta) in enumerate(pares):    # 0.8.7: todos se comparan antes de escribir ninguno
+            out(f"\n{VERDE}═══ CT{self.ct} · {svc} · {ruta}{FIN}")
+            if self.origen and not n:
+                out(f"{GRIS}Programa de CT{self.origen}, desplegado en CT{self.ct} (--ct-destino){FIN}")
+            textos[svc] = self.render_env(svc)
+            if textos[svc] is None:
                 return 1
-            if _k8s(ruta2) and not self.mirar_kubernetes(svc2, ruta2, texto2):
-                return 1
+            if not n:
+                out(f"\n{GRIS}Comparación con producción:{FIN}")
+            if not self.diff_envs(textos[svc], self.ct, ruta) or _k8s(ruta) and not self.mirar_kubernetes(svc, ruta, textos[svc]):
+                return 1                                             # set -e
         if not aplicar and not previa:
             out(f"\n{GRIS}Dry-run. Añade --aplicar para desplegar.{FIN}")
             return 0
@@ -620,12 +632,13 @@ class Desplegador:
 
         out(f"\n{AMAR}Desplegando...{FIN}")
         self.tomar_referencia(self.ct)
-        if self.toca(self.ruta):
-            if not self.escribir_env(self.ct, self.ruta, texto):
+        principal = pares[0]                       # el del CT, o el primero de los elegidos: se escribe antes y se reinicia el último
+        if self.toca(principal[1]):
+            if not self.escribir_env(self.ct, principal[1], textos[principal[0]]):
                 return 1                                             # set -e
-            out(f"  {VERDE}desplegado{FIN} {self.ruta}")
+            out(f"  {VERDE}desplegado{FIN} {principal[1]}")
 
-        for svc2, ruta2 in self.secundarios:
+        for svc2, ruta2 in pares[1:]:
             # ANTES, si el render fallaba aquí, se desplegaba un .env VACÍO al
             # segundo servicio del contenedor.
             texto2 = self.render_env(svc2)
@@ -639,22 +652,21 @@ class Desplegador:
                 err(f"  {ROJO}El .env de {svc2} se desplego pero el servicio NO reinicio.{FIN}")
                 return 1
 
-        out(f"\n{GRIS}Reiniciando {self.svc}...{FIN}")
-        if not self.restart_service(self.ct, self.svc, self.ruta):
+        out(f"\n{GRIS}Reiniciando {principal[0]}...{FIN}")
+        if not self.restart_service(self.ct, *principal):
             return 1                                                 # set -e
         out(f"\n{GRIS}Healthcheck...{FIN}")
-        pruebas = [self.svc] + [s for s, _ in self.secundarios]
-        if self.healthcheck(self.ct, self.svc) and (not self.por_mirar or self.salud_kubernetes()) \
-                and all(self.prueba(self.ct, s) for s in pruebas):
+        nombres = [s for s, _ in pares]
+        if self.sanos(nombres) and all(self.prueba(self.ct, s) for s in nombres):
             if self.origen:
                 out(f"\n{VERDE}✓ Despliegue completo en CT{self.ct}. Sin --rollback para un destino: la copia previa "
-                    f"es {self.ruta}.bak-{self.ts} en CT{self.ct}.{FIN}")
+                    f"es {principal[1]}.bak-{self.ts} en CT{self.ct}.{FIN}")
             else:
                 out(f"\n{VERDE}✓ Despliegue completo. Rollback: {self.programa} {self.ct} --rollback {self.ts}{FIN}")
             return 0
         out(f"\n{ROJO}✗ FAILED — ROLLBACK AVAILABLE{FIN}")
         if self.origen:
-            out(f"  {AMAR}copia previa: {self.ruta}.bak-{self.ts} en CT{self.ct} (--rollback no admite un destino){FIN}")
+            out(f"  {AMAR}copia previa: {principal[1]}.bak-{self.ts} en CT{self.ct} (--rollback no admite un destino){FIN}")
         else:
             out(f"  {AMAR}{self.programa} {self.ct} --rollback {self.ts}{FIN}")
         return 1
@@ -741,7 +753,7 @@ def _motivo_no_destino(ct: str, nodo: str) -> str:
 
 def _argumentos(argv: list[str]) -> dict:
     a = {"ct": argv[0] if argv else "", "aplicar": False, "rollback": "", "desatendido": False,
-         "reiniciar": False, "servicio": "", "ct_destino": "", "quitar": set(), "ajenos": set(), "previa": False}
+         "reiniciar": False, "servicio": "", "ct_destino": "", "quitar": set(), "ajenos": set(), "previa": False, "solo": set(), "de": ""}
     resto = argv[1:]
     i = 0
     while i < len(resto):
@@ -756,6 +768,16 @@ def _argumentos(argv: list[str]) -> dict:
             i += 1
         elif x == "--previa":
             a["previa"] = True
+        elif x in ("--solo", "--de"):
+            # Un filtro que no se entiende NO se ignora: sin él se tocaría todo el CT.
+            if i + 1 >= len(resto) or not (PROGRAMA if x == "--solo" else SECRETO).fullmatch(resto[i + 1]):
+                err(f"desplegar: {x}: hace falta el nombre de {'un programa' if x == '--solo' else 'un secreto'}")
+                raise Salir(2)
+            if x == "--solo":
+                a["solo"].add(resto[i + 1])
+            else:
+                a["de"] = resto[i + 1]
+            i += 1
         elif x == "--desatendido":
             a["desatendido"] = True
         elif x in ("--rollback", "--servicio"):
@@ -814,7 +836,7 @@ def _con_destino(a: dict, dep: "Desplegador", origen: str, programa: str) -> int
     nuevo.nodo = nodo
     nuevo.svc, nuevo.ruta, nuevo.secundarios = dep.svc, dep.ruta, list(dep.secundarios)
     nuevo.unidades, nuevo.reinicios, nuevo.pruebas = dep.unidades, dep.reinicios, dep.pruebas
-    nuevo.origen = origen
+    nuevo.origen, nuevo.solo = origen, set(dep.solo)
     nuevo.quitar, nuevo.ajenos_si = set(a["quitar"]), set(a["ajenos"])
     try:
         return nuevo.desplegar(a["aplicar"], a["desatendido"])
@@ -830,7 +852,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         a = _argumentos(argv)
         if not a["ct"]:
-            out(f"Uso: {programa} <CT> [--aplicar] [--rollback <ts>] [--desatendido] [--quitar VAR]...")
+            out(f"Uso: {programa} <CT> [--aplicar] [--rollback <ts>] [--desatendido] [--quitar VAR]... [--solo PROGRAMA]... [--de SECRETO]")
             return 1
         # Las tablas salen del registro y fallan CERRADO: una tabla a medias
         # desplegaría a medias.
@@ -864,6 +886,11 @@ def main(argv: list[str] | None = None) -> int:
             dep.reinicios[nombre] = e["reinicio"]
             if e["prueba"]:
                 dep.pruebas[nombre] = e["prueba"]
+        nombres = [dep.svc, *(s for s, _ in dep.secundarios)]
+        if a["solo"] - set(nombres):
+            err(f"ERROR: el CT {ct} no tiene el servicio {', '.join(sorted(a['solo'] - set(nombres)))}")
+            return 1
+        dep.solo = a["solo"] or (render.lo_usan(a["de"], nombres, ct, dep.d) if a["de"] else set())
         if a["ct_destino"]:
             return _con_destino(a, dep, ct, programa)
         if a["rollback"]:

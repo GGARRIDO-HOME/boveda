@@ -703,7 +703,7 @@ def test_alta_de_una_clave_ssh_generada(abierto, doble):
     e = yaml.safe_load(doble.texto_mapa)["services"]["deploy"]
     v = doble.vault["services"]["DEPLOY"]
     assert e["tipo"] == "ssh" and e["publica"] == C.publica("ssh", v) and "\n" not in v
-    html = abierto.get("/secretos/deploy").get_data(as_text=True)
+    html = abierto.get("/secretos/deploy?ver=datos").get_data(as_text=True)
     assert C.huella("ssh", e["publica"]) in html and e["publica"].split()[1] in html and "PRIVATE" not in html
 
 
@@ -1100,7 +1100,7 @@ def test_la_web_rota_la_clave_de_entrada(abierto, doble, estado):
     (estado / NC.CLAVE).with_suffix(".pub").write_text(_linea(C.generar("ssh")) + " boveda\n")
     html = abierto.get("/claves-ssh/entrada").get_data(as_text=True)        # 0.8.14: bajo Claves SSH
     assert "Rotar la clave de entrada" in html and 'action="/destinos/clave-entrada/empezar"' in html
-    assert 'href="/claves-ssh/entrada"' in abierto.get("/claves-ssh").get_data(as_text=True)
+    assert 'href="/claves-ssh/entrada"' in abierto.get("/claves-ssh?ver=boveda").get_data(as_text=True)
     assert 'action="/destinos/clave-entrada/empezar"' not in abierto.get("/destinos").get_data(as_text=True)
     doble.sitios_clave = [{"nombre": "vps-web", "clase": "restringido", "estado": "error", "motivo": "no contesta"}]
     r = abierto.post("/destinos/clave-entrada/empezar", {})

@@ -20,7 +20,7 @@ Con varios servidores de k3s, da de alta uno: los `Secret` son del clúster. Si 
 
 ## Importar lo que ya hay
 
-En la página de la máquina, **Explorar** enseña los `Secret` de esos espacios, con los nombres de sus claves y sin ningún valor.
+En la página de la máquina, **Añadir servicio › Buscar en la máquina** enseña los `Secret` de esos espacios, con los nombres de sus claves y sin ningún valor.
 **Importar** los guarda cifrados. Todas las claves vienen marcadas como secreto. No cambia nada en el clúster: al acabar enseña lo que
 escribiría una entrega, que tiene que salir sin cambios.
 

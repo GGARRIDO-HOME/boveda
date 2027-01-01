@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% set hoja = true %}
+{% block titulo %}{{ var or ("Nuevo valor" if clase == "valor" else "Nueva variable") }}{% endblock %}
+{% block contenido %}
+{# 0.17.0: una sola variable, con lo que se puede hacer con ella. Se abre la opción que toca; las otras, plegadas. #}
+<h1>{{ var or ("Nuevo valor" if clase == "valor" else "Nueva variable") }} en {{ svc }}</h1>
+{% set patron = '[A-Za-z_][A-Za-z0-9_.\\-]*' if en_kubernetes else '[A-Z][A-Z0-9_]*' %}
+{% macro nombre(id) %}{% if var %}<input type="hidden" name="var" value="{{ var }}">{% else %}<label for="{{ id }}">Nombre de la variable{{ ayuda("programa.nueva_variable") }}</label><input id="{{ id }}" type="text" name="var" required pattern="{{ patron }}" autocomplete="off" spellcheck="false">{% endif %}{% endmacro %}
+{% if secretos %}<p>Ahora la rellena {% for n in secretos %}<a href="{{ url_for('ver_secreto', nombre=n) }}" data-fuera><strong>{{ n }}</strong></a>{% if not loop.last %} y {% endif %}{% endfor %}.</p>
+{% if secretos|length == 1 %}<div class="acciones"><a class="boton" href="{{ url_for('cambiar_valor', nombre=secretos[0]) }}" data-hoja>Cambiar el valor</a> <a class="boton secundario" href="{{ url_for('rotar', nombre=secretos[0]) }}" data-hoja>Rotar</a></div>{% endif %}
+{% if compuesta %}<p class="aviso">Esta variable es un texto con el secreto dentro (como una dirección con su contraseña). Si eliges otro aquí, la línea entera pasa a ser solo ese secreto.</p>{% endif %}{% endif %}
+
+{% if valor is not none or not var %}
+<details class="opcion" id="valor-plano"{% if clase == "valor" %} open{% endif %}><summary>{{ "Cambiar su valor" if var else "Un valor que no es secreto" }}</summary>
+{% if not comprobable or not tiene_plantilla %}<p class="suave">{{ "Sin la pimienta de las huellas no se guardan valores: no se puede comprobar que no sean secretos." if not comprobable else "Añade antes una variable con un secreto: este servicio aún no tiene plantilla." }}</p>
+{% else %}<form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="fijar">
+  {{ nombre("vvar") }}
+  <label for="vval">Valor</label><input id="vval" type="text" name="valor" required maxlength="512" spellcheck="false" value="{{ valor or '' }}">
+  <button type="submit">Ver qué cambia</button>
+</form>{% endif %}
+</details>
+{% endif %}
+
+<details class="opcion" id="otro-secreto"{% if clase == "secreto" and not secretos %} open{% endif %}><summary>{{ "Rellenarla con otro secreto de la bóveda" if secretos else "Un secreto que ya está en la bóveda" }}</summary>
+<form method="post" action="{{ url_for('asignar', svc=svc) }}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {{ nombre("avar") }}
+  <label for="asec">Secreto{{ ayuda("programa.asignar") }}</label>
+  <select id="asec" name="secreto" required><option value="" disabled selected>— elige un secreto —</option>
+    {% for n in nombres if n not in secretos %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
+  <button type="submit">Guardar</button>
+</form></details>
+
+<details class="opcion" id="secreto-nuevo"><summary>Un secreto nuevo</summary>
+<form method="post" action="{{ url_for('asignar', svc=svc) }}" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="secreto" value="__nuevo__">
+  {{ nombre("var") }}
+  {% include "_valor.html" %}
+  <label for="modo">Cómo se cambia en el futuro{{ ayuda("secreto.modo") }}</label><select id="modo" name="modo">{% for m, t in MODOS_SECRETO %}<option value="{{ m }}">{{ t }}</option>{% endfor %}</select>
+  <label for="nn">Nombre del secreto (vacío: {% if propuesto %}<code>{{ propuesto }}</code>{% else %}<code>{{ svc|lower|replace("-", "_") }}_</code> y la variable en minúsculas; si ya empieza así, no se repite{% endif %})</label><input id="nn" type="text" name="nuevo_nombre" pattern="[a-z0-9_]+">
+  <button type="submit">Crear y guardar</button>
+</form></details>
+
+{% if valor is not none and comprobable %}
+<form method="post" action="{{ url_for('programa_valor_ensayo', svc=svc) }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="quitar"><input type="hidden" name="var" value="{{ var }}">
+  <button type="submit" class="secundario">Quitar esta variable</button></form>
+{% endif %}
+{% endblock %}

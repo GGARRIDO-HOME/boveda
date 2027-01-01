@@ -31,7 +31,12 @@
   <input id="md" type="text" name="modo" value="{{ v.get('modo', '') }}" placeholder="0600" spellcheck="false">
   <label for="du">Dueño del fichero entero (fichero, pem o clave_ssh)</label>
   <input id="du" type="text" name="dueno" value="{{ v.get('dueno', '') }}" spellcheck="false">
-  <button type="submit" class="secundario">Simular cambios</button>
-  <a class="boton secundario" href="{{ url_for('ver_programa', svc=svc) }}">Cancelar</a>
+  <button type="submit">Ver qué cambia</button>
+  <a class="boton secundario" href="{{ url_for('ver_programa', svc=svc, ver='ficheros') }}">Cancelar</a>
 </form>
+{% if accion == 'editar' %}<form method="post" action="{{ url_for('programa_destino_ensayo', svc=svc) }}" data-hoja>
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="accion" value="quitar">
+  <input type="hidden" name="secreto" value="{{ secreto }}"><input type="hidden" name="indice" value="{{ indice }}">
+  <button type="submit" class="secundario">Dejar de llevarlo ahí</button>
+</form>{% endif %}
 {% endblock %}

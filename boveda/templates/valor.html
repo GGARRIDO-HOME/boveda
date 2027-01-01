@@ -21,7 +21,7 @@
   {# 0.4.14: el mismo bloque que el alta: los cuatro alfabetos y 16-256 caracteres, como acepta el servidor #}
   {% set generar = s.tipo != "" %}
   {% include "_valor.html" %}
-  <button type="submit">Simular cambios</button>
+  <button type="submit">Ver qué cambia</button>
 </form>
 {% endif %}
 <p><a href="{{ url_for('ver_secreto', nombre=s.nombre) }}">Volver</a></p>

@@ -251,7 +251,7 @@ def _firmar(nav):
 
 def test_la_web_da_acceso_directo_y_lo_da_de_alta(tmp_path, estado, doble, reloj, desbloqueo_simulado):
     nav = _con_firma(tmp_path, estado, doble, reloj)
-    html = nav.get("/maquinas/205").get_data(as_text=True)
+    html = nav.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     assert "Darle acceso directo" in html and 'name="guest" value="205"' in html
     r = nav.post("/destinos/acceso-directo", {"guest": "205", "nombre": "web-ct205", "host": "192.0.2.205",
                                               "puerto": "22"})

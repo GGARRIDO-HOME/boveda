@@ -313,8 +313,11 @@ def test_reinicio_ninguno_escribe_el_env_y_no_toca_el_servicio(datos, monkeypatc
         "app: {ct: 201, env: /opt/app/.env, reinicio: ninguno}"))
     d = sin_fallos_al_arrancar(Destino())
     assert correr(datos, ["201", "--aplicar", "--desatendido"], d, monkeypatch) == 0
-    assert "escribir" in d.operaciones() and "contenedores" not in d.operaciones()
+    assert "escribir" in d.operaciones()
     assert [a for o, a, _ in d.llamadas if o == "reiniciar"] == [["app-worker"]]   # app no se reinicia (ninguno)
+    d = sin_fallos_al_arrancar(Destino())                  # 0.17.0: la salud, del que sí se reinició; de app, ninguna
+    assert correr(datos, ["201", "--aplicar", "--desatendido", "--solo", "app"], d, monkeypatch) == 0
+    assert "escribir" in d.operaciones() and "contenedores" not in d.operaciones()
 
 
 def test_rollback_solo_admite_un_sello(datos, monkeypatch, capsys):

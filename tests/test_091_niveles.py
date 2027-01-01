@@ -281,7 +281,7 @@ def test_el_inventario_apunta_el_nivel_y_avisa_si_cambia(tmp_path, estado, doble
                         [{**g, "nivel": "lectura" if g["id"] == "205" else "secretos"} for g in doble.inventario_nodo])
     nav.post("/nodos/nodo5/inventario", {})
     assert NV.nivel(estado, "205") == "lectura" and NV.nivel(estado, "nodo:nodo5") == "secretos"
-    html = nav.get("/maquinas/205").get_data(as_text=True)
+    html = nav.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     assert 'id="nivel"' in html and "lectura" in html and "instalar_nodo.py --nivel 205=secretos" in html
     assert 'id="nivel-sin-canal"' not in html
     html = nav.get("/nodos/nodo5").get_data(as_text=True)
@@ -336,15 +336,14 @@ def test_mirar_las_claves_desde_la_web(abierto, doble, estado, monkeypatch):
     lugares, (hb, hs, hx, hy) = _lugares()
     doble.respuesta_quien_entra = {"lugares": lugares}
     r = abierto.post("/claves-ssh/mirar", {})
-    assert r.status_code == 200 and "3 máquinas" in r.get_data(as_text=True) and "1 no contestaron" in r.get_data(
-        as_text=True)
+    assert r.status_code == 302 and r.headers["Location"].endswith("/claves-ssh")     # 0.17.0: a la lista
     assert ("quien_entra",) in doble.llamadas
     assert NV.nivel(estado, "201") == "lectura"
     guardado = (estado / QE.FICHERO).read_text()
     assert hx in guardado and "<b>" not in guardado
     html = abierto.get("/claves-ssh").get_data(as_text=True)
-    assert hx in html and "Nadie conocido tiene la privada" in html and "mejor una clave por uso" in html
-    assert "/home/deploy/.ssh/id_ed25519" in html and "no contestó" in html
+    assert hx in html and "No sabemos de quién es" in html and "mejor una por uso" in html and "no contestó" in html
+    assert "/home/deploy/.ssh/id_ed25519" in abierto.get("/claves-ssh?ver=servicios").get_data(as_text=True)
 
 
 def test_mirar_las_claves_pide_la_sesion(nav):
@@ -418,7 +417,7 @@ def test_la_huella_de_la_entrada_es_la_de_la_bóveda(abierto, doble, estado):
                                                        "autorizadas": [{"usuario": "root", "huella": h, "desde": "",
                                                                         "command": True, "comentario": ""}]}}}
     abierto.post("/claves-ssh/mirar", {})
-    assert "la clave de entrada de la bóveda" in abierto.get("/claves-ssh").get_data(as_text=True)
+    assert "la usa la bóveda" in abierto.get("/claves-ssh").get_data(as_text=True)
 
 
 def test_el_guion_no_lee_privadas_fuera_de_ssh(tmp_path):
@@ -433,7 +432,7 @@ def test_la_maquina_ensena_sus_claves(abierto, doble):
     lugares, (hb, hs, hx, hy) = _lugares()
     doble.respuesta_quien_entra = {"lugares": lugares}
     abierto.post("/claves-ssh/mirar", {})
-    html = abierto.get("/maquinas/201").get_data(as_text=True)
+    html = abierto.get("/maquinas/201?ver=acceso").get_data(as_text=True)
     assert 'id="claves-maquina"' in html and "/home/deploy/.ssh/id_ed25519" in html and hx in html
     assert 'id="nivel"' in html and "lectura" in html
 

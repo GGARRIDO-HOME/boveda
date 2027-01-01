@@ -51,6 +51,9 @@ NOMBRE_ACCION = {
     "propuesta-aprobar": "Aprobó una propuesta", "propuesta-rechazar": "Rechazó una propuesta",
     "propuesta-retirar": "Retiró su propuesta", "propuesta-cerrar": "Cerró una propuesta", "propuesta-aplicar": "Aplicó una propuesta",
     "propuesta-ensayo": "Ensayó una propuesta", "propuesta-recaida": "Propuesta retenida",
+    "comparar": "Comparó con las máquinas", "secreto-ficha": "Cambió los datos de un secreto",
+    "claves-mirar": "Miró las claves SSH de las máquinas", "clave-conocida": "Reconoció una clave SSH como suya",
+    "clave-desconocida": "Dijo que una clave SSH ya no es suya",
     "versiones-actualizar": "Buscó versiones nuevas", "arranque": "Creó la bóveda",
     "arranque-ancla": "Ancló la bóveda recién creada", "arranque-rechazado": "Creación rechazada",
     "instalar-paso": "Paso de la instalación", "instalar-codigo-ok": "Código de instalación aceptado",
@@ -118,6 +121,24 @@ def fecha(valor) -> Markup:
         return Markup("{}").format(valor or "")
     return Markup('<time datetime="{iso}" data-local="fecha">{txt}</time>').format(
         iso=d.isoformat(timespec="seconds"), txt=fecha_texto(d))
+
+
+def hace(valor) -> Markup:
+    """0.17.0: cuánto hace de una fecha con hora («hace 5 min», «hace 3 h», «hace 2 días»); al pasar por encima, la fecha."""
+    d = _a_fecha(valor) if valor else None
+    if d is None:
+        return Markup("")
+    s = max(0, (datetime.datetime.now(datetime.timezone.utc) - d).total_seconds())
+    if s < 60:
+        txt = "hace un momento"
+    elif s < 3600:
+        txt = f"hace {int(s // 60)} min"
+    elif s < 86400:
+        txt = f"hace {int(s // 3600)} h"
+    else:
+        txt = f"hace {int(s // 86400)} día{'s' if s >= 172800 else ''}"
+    return Markup('<time datetime="{iso}" title="{f}">{txt}</time>').format(iso=d.isoformat(timespec="seconds"),
+                                                                             f=fecha_texto(d), txt=txt)
 
 
 def hora(valor) -> Markup:
@@ -211,4 +232,5 @@ def fecha_epoch(segundos) -> Markup:
 
 
 def registrar(app) -> None:
-    app.jinja_env.filters.update(fecha=fecha, hora=hora, fecha_texto=fecha_texto, fecha_epoch=fecha_epoch, dia=dia)
+    app.jinja_env.filters.update(fecha=fecha, hora=hora, fecha_texto=fecha_texto, fecha_epoch=fecha_epoch, dia=dia,
+                                 hace=hace)

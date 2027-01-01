@@ -149,7 +149,7 @@ def test_el_formato_por_maquina_se_lee_sin_descifrar():
 
 def test_la_ficha_de_la_maquina_los_lista_y_los_revela(abierto, doble, monkeypatch):
     _por_maquina(doble, monkeypatch)
-    html = abierto.get("/maquinas/201").get_data(as_text=True)
+    html = abierto.get("/maquinas/201?ver=secretos").get_data(as_text=True)
     sec = html.split('id="ficheros-enteros"', 1)[1]
     assert "development/panel/.env" in sec and "valor-entero-de-prueba-789" not in html
     assert 'href="/entornos/revelar?ruta=development/panel/.env&amp;maquina=201"' in sec

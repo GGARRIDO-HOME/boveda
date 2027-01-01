@@ -24,7 +24,6 @@ log = logging.getLogger("boveda.pendiente")
 
 ORDEN = {"grave": 0, "leve": 1, "info": 2}
 PEOR = {"grave": 3, "leve": 2, "info": 1, "ok": 0}
-ALINEADOS = ("IDENTICO", "EQUIVALENTE")
 
 
 def _enlace(url, texto, hoja=False, secundario=False):
@@ -105,77 +104,61 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
             if huellas is not None and not huellas.get("ok"):
                 problemas = "; ".join(str(p) for p in (huellas.get("problemas") or [])[:3]) or "no están al día"
                 poner("leve", "Las huellas no están al día",
-                      f"Sin ellas «Comprobar los destinos» no puede dar veredicto: {problemas}.",
+                      f"Sin ellas no se puede comparar lo que usa cada servicio: {problemas}.",
                       [_form(url_for("regenerar_huellas_post"), "Regenerar las huellas")] if abierta else [],
                       clave="huellas")
         except Exception:                               # noqa: BLE001
             log.exception("huellas")
 
-    # 4. Máquinas cuya última simulación no cuadró, y servicios que nunca se han simulado.
+    # 4. 0.17.0: lo que no cuadra, máquina por máquina (boveda/comparar.py): una cosa por máquina y su ficha para decidirla. Antes
+    # eran tres listas (la simulación, lo que solo tiene la máquina y la comprobación de los destinos), a veces con lo mismo.
     try:
-        vigentes = {(str(d["ct"]), n) for n, d in A.despliegues().items()}
+        desp = A.despliegues()
     except Exception:                                   # noqa: BLE001
-        vigentes = set()
-    ensayos = A.ext("ensayos").leer()
-    simulados = set()
-    for ct, d in sorted(ensayos.items()):
-        malos = []
-        for b in d.get("bloques", []):
-            if (str(ct), b.get("servicio")) not in vigentes:
-                continue
-            simulados.add((str(ct), b.get("servicio")))
-            if b.get("veredicto") not in ALINEADOS:
-                malos.append(b)
-        mq = a["maquinas"].get(str(ct))
-        texto = mq["texto"] if mq else str(ct)
-        if malos and not d.get("entregado"):
-            error = any(b.get("veredicto") == "ERROR" or b.get("error") for b in malos)
-            poner("grave" if error else "leve",
-                  f"{texto}: {'errores' if error else 'cambios sin aplicar'} en {', '.join(b.get('servicio', '?') for b in malos)}",
-                  "La última simulación no coincide con lo que hay en la máquina: revísala y aplica.",
-                  [_form(url_for("entregar_ensayo"), "Simular cambios", {"ct": str(ct)}, hoja=True)],
-                  en=f"maq:{ct}", clave="diferencias")
-        elif malos:
-            poner("leve", f"{texto}: aplicado después de simular",
-                  "Se entregó después de la última simulación: simula otra vez para confirmar que ya coincide.",
-                  [_form(url_for("entregar_ensayo"), "Simular cambios", {"ct": str(ct)}, hoja=True)],
-                  en=f"maq:{ct}", clave="entregado")
-        solo = sorted({v for b in d.get("bloques", []) for v in (b.get("solo_ct") or [])
-                       if (str(ct), b.get("servicio")) in vigentes})
-        if solo and abierta:
-            poner("leve", f"{texto}: {len(solo)} variable(s) solo en la máquina",
-                  "La bóveda no las conoce y la próxima entrega las quitaría: impórtalas o quítalas de la máquina.",
-                  [_enlace(url_for("adoptar", ct=str(ct)), "Importarlas")], en=f"maq:{ct}", clave="importar")
-    nunca = sorted(vigentes - simulados, key=lambda x: (len(x[0]), x[0], x[1]))
+        desp = {}
+    from . import comparar as CMP
+    ensayos, visto = A.ext("ensayos").leer(), A.ext("verificacion").leer()
+    mapa = m.mapa() if desp else {}
+    for ct in sorted({str(d["ct"]) for d in desp.values()}, key=lambda x: (len(x), x)):
+        cosas = CMP.hallazgos(ct, ensayos.get(ct) or {}, visto["lugares"].get(ct) or {}, mapa)
+        if not cosas:
+            continue
+        mq = a["maquinas"].get(ct)
+        texto = (mq["texto"] + (f" · {mq['nombre']}" if mq.get("nombre") else "")) if mq else ct
+        frases = [CMP.frase(x) for x in cosas]
+        uno = cosas[0] if len(cosas) == 1 else {}
+        acc = [_enlace(url_for("maquina", destino=ct), "Ver y decidir", secundario=uno.get("tipo") == "aplicar" and abierta)]
+        if uno.get("tipo") == "aplicar" and abierta:        # solo hay una cosa y se sabe cuál: sin pasar por la ficha
+            acc.insert(0, _form(url_for("entregar_ensayo"), "Ver y aplicar", {"ct": ct, "servicio": uno["svc"]}, hoja=True))
+        poner("grave" if any(x["g"] == "grave" for x in cosas) else "leve",
+              f"{texto}: {frases[0][0].lower() + frases[0][1:]}" if uno else f"{texto}: {len(cosas)} cosas por decidir",
+              "" if uno else ". ".join(frases[:4]) + ("…" if len(frases) > 4 else "."), acc, en=f"maq:{ct}", clave="diferencias")
+    simulados = {(str(ct), b.get("servicio")) for ct, d in ensayos.items() for b in d.get("bloques", [])}
+    nunca = sorted({(str(d["ct"]), n) for n, d in desp.items()} - simulados, key=lambda x: (len(x[0]), x[0], x[1]))
     if nunca:
-        poner("leve", f"{len(nunca)} servicio(s) sin simular nunca",
-              "No se sabe si su fichero en la máquina coincide con lo que entregaría la bóveda: "
+        poner("leve", f"{len(nunca)} servicio(s) sin comparar nunca",
+              "No se sabe si su fichero en la máquina coincide con lo que dice la bóveda: "
               + ", ".join(f"{svc} ({ct})" for ct, svc in nunca[:6]) + ("…" if len(nunca) > 6 else "") + ".",
-              [_form(url_for("simular_pendientes"), "Simular los pendientes")] if abierta else [], clave="sin_simular")
+              [_form(url_for("comparar_todas"), "Comparar todas")] if abierta else [], clave="sin_comparar")
         for ct, svc in nunca:
-            poner("info", f"{svc}: sin simular", "", [], en=f"svc:{svc}", clave="svc_sin_simular")
+            poner("info", f"{svc}: sin comparar", "", [], en=f"svc:{svc}", clave="svc_sin_comparar")
 
-    # 5. La última comprobación de los destinos.
+    # 5. Lo de los sitios que no tienen servicios (un nodo, otra máquina) y una pasada entera que no terminó bien.
     v = A.ext("verificacion").get("todo")
-    if v and (v.get("graves") or v.get("rara")):
-        # 0.9.12: solo lo que no coincide de verdad. Lo que no se puede comprobar desde aquí no es una diferencia.
-        malas = v.get("graves") or []
-        poner("grave", "La última comprobación de los destinos encontró diferencias",
-              (", ".join(f"{f.get('ct')} · {f.get('var')}: {f.get('estado')}" for f in malas[:5])
-               + ("…" if len(malas) > 5 else "") + ".") if malas
-              else "La comprobación no terminó bien y no dice en qué destino: vuelve a lanzarla.",
-              [_form(url_for("verificar"), "Comprobar los destinos ahora")], clave="verificacion")
-        for ct in sorted({str(f.get("ct")) for f in malas}):
-            if ct in a["maquinas"]:
-                poner("info", "Diferencias en la comprobación", "", [], en=f"maq:{ct}", clave="maq_verificacion")
-    if v and v.get("sin_respuesta"):
-        cts = sorted({str(f.get("ct")) for f in v["sin_respuesta"]})
-        poner("leve", f"{len(cts)} máquina(s) no respondieron a la comprobación",
-              ", ".join(cts) + ": sus destinos quedan sin comprobar. Si está apagada a propósito, no hay nada que hacer.",
-              [_form(url_for("verificar"), "Comprobar los destinos ahora")], clave="verificacion_sin_respuesta")
-        for ct in cts:
-            if ct in a["maquinas"]:
-                poner("info", "No respondió a la comprobación", "", [], en=f"maq:{ct}", clave="maq_verificacion")
+    con = {str(d["ct"]) for d in desp.values()}
+    malas = [f for f in (v or {}).get("graves") or [] if str(f.get("ct")) not in con]
+    if malas:
+        poner("grave", f"{len(malas)} destino(s) no tienen lo que dice la bóveda",
+              ", ".join(f"{f.get('ct')} · {f.get('var')}" for f in malas[:5]) + ("…" if len(malas) > 5 else "")
+              + ". Abre cada secreto: al rotarlo o cambiar su valor se vuelve a escribir.", [_form(url_for("comparar_todas"), "Comparar todas")], clave="destinos_distintos")
+    callan = sorted({str(f.get("ct")) for f in (v or {}).get("sin_respuesta") or []} - con)
+    if callan:
+        poner("leve", f"{len(callan)} máquina(s) no respondieron al comparar",
+              ", ".join(callan) + ": sus destinos quedan sin mirar. Si está apagada a propósito, no hay nada que hacer.",
+              [_form(url_for("comparar_todas"), "Comparar todas")], clave="sin_respuesta")
+    if v and v.get("rara"):
+        poner("leve", "La última comparación no terminó bien", "No dice en qué sitio: vuelve a lanzarla.",
+              [_form(url_for("comparar_todas"), "Comparar todas")], clave="comparacion_rara")
 
     # 6. Valores del vault sin secreto en el mapa.
     try:
@@ -206,7 +189,7 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
         if not QE.cargar(A.cfg().estado)[0]:
             poner("info", "Aún no se ha mirado qué claves SSH abren tus máquinas",
                   "Cada máquina dice qué claves tiene y a cuáles deja entrar. Solo se leen sus huellas: no cambia nada.",
-                  [_form(url_for("vistas_web.claves_ssh_mirar"), "Mirar las claves", hoja=True)], clave="claves_sin_mirar")
+                  [_form(url_for("vistas_web.claves_ssh_mirar"), "Mirar las claves")], clave="claves_sin_mirar")
 
     # 8. Propuestas de agentes y de personas.
     if abierta:

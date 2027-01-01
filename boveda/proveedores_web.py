@@ -58,10 +58,41 @@ def pagina():
 @A.escritura()
 def poner(nombre):
     ficha, _ = A.buscar_secreto(nombre)
-    nuevo = leer(request.form.get("proveedor"))
-    if nuevo != ficha["proveedor"]:
-        with A.motor().escritor(f"web proveedor {nombre} ({A.por()})"):
-            A.motor().editar_mapa(lambda t: MT.marcar_campo(t, nombre, "proveedor", nuevo) if nuevo
-                                  else MT.quitar_campo(t, nombre, "proveedor"))
-        A.auditar("proveedor", secreto=nombre, proveedor=nuevo or "(lo deduce la bóveda)")
-    return redirect(url_for("ver_secreto", nombre=nombre))
+    cambios = {}
+    if "proveedor" in request.form:
+        cambios["proveedor"] = (ficha["proveedor"], leer(request.form.get("proveedor")))
+    for campo, hoy in (("panel", ficha["panel_texto"]), ("nota", ficha["nota"])):       # 0.17.0
+        if campo in request.form:
+            cambios[campo] = (hoy, texto_de_ficha(request.form.get(campo, "")))
+    cambios = {c: nuevo for c, (hoy, nuevo) in cambios.items() if nuevo != " ".join(hoy.split())}
+    if cambios:
+        def editar(t):
+            for c, v in cambios.items():
+                t = MT.marcar_campo(t, nombre, c, v) if v else MT.quitar_campo(t, nombre, c)
+            return t
+        with A.motor().escritor(f"web ficha {nombre} ({A.por()})"):
+            A.motor().editar_mapa(editar)
+        if "proveedor" in cambios:
+            A.auditar("proveedor", secreto=nombre, proveedor=cambios["proveedor"] or "(lo deduce la bóveda)")
+        if cambios.keys() - {"proveedor"}:
+            A.auditar("secreto-ficha", secreto=nombre, campos=sorted(cambios.keys() - {"proveedor"}))
+    return redirect(url_for("ver_secreto", nombre=nombre, ver="datos"))
+
+
+def texto_de_ficha(v: str) -> str:
+    """El panel o la nota de un secreto: una línea de texto que va EN CLARO en el mapa. No puede llevar un valor de la bóveda."""
+    v = " ".join(v.split())
+    if len(v) > 300 or any(ord(c) < 32 or ord(c) == 127 for c in v):
+        raise A.S.EntradaInvalida("Hasta 300 caracteres, en una línea.")
+    if v and A.coincidencias_con_vault(v):
+        raise A.S.EntradaInvalida("Ese texto lleva el valor de un secreto: aquí va en claro. No se guarda.")
+    return v
+
+
+@bp.get("/secretos/<nombre>/datos")
+@A.requiere_desbloqueo
+def editar(nombre):
+    """0.17.0: proveedor, panel y nota, juntos en una hoja. Ni el valor ni los servicios."""
+    ficha, _ = A.buscar_secreto(nombre)
+    return render_template("secreto_datos.html", s=ficha, **para_la_ficha(nombre),
+                           migas=[("Secretos", url_for("lista_secretos")), (nombre, url_for("ver_secreto", nombre=nombre, ver="datos"))])

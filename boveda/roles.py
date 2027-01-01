@@ -36,13 +36,13 @@ def _tabla() -> dict:
               "acceso.entrar", "acceso.entrar_post", "acceso.enlace", "acceso.enlace_post", "acceso.passkey_opciones_entrada",
               "acceso.passkey_entrar"):
         t[v] = PROPONER
-    for v in ("inicio", "actividad", "salud", "verificar", "regenerar_huellas_post", "simular_pendientes", "buscar_novedades",
+    for v in ("inicio", "actividad", "salud", "verificar", "regenerar_huellas_post", "simular_pendientes", "buscar_novedades", "comparar_una", "comparar_todas",
               "acceso.frase", "desbloquear", "desbloquear_post",
               "lista_secretos", "ver_secreto", "nuevo_secreto", "nuevo_secreto_post", "copias", "bd_marcar",
               "cambiar_valor", "cambiar_valor_ensayo", "cambiar_valor_aplicar", "revelar", "revelar_post",
               "rotar", "rotar_ensayo", "rotar_entregar", "rotar_aplicar", "rotar_cancelar", "retirar", "retirar_ensayo", "retirar_aplicar",
               "vault_sobrantes", "duplicados_ensayo", "duplicados_aplicar", "sobrante_ensayo", "sobrante_aplicar",
-              "lista_programas", "ver_programa", "nuevo_programa", "nuevo_programa_post", "asignar",
+              "lista_programas", "ver_programa", "nuevo_programa", "nuevo_programa_post", "asignar", "variable", "variable_nueva", "programa_editar", "programa_mover",
               "programa_datos_ensayo", "programa_datos_aplicar", "programa_destino_nuevo", "programa_destino_editar",
               "programa_destino_ensayo", "programa_destino_aplicar", "programa_mover_ensayo", "programa_mover_aplicar",
               "programa_retirar_ensayo", "programa_retirar_aplicar", "programa_valor_ensayo", "programa_valores_aplicar",
@@ -53,8 +53,8 @@ def _tabla() -> dict:
               "agentes_web.propuestas_lista", "agentes_web.propuesta_ver", "agentes_web.propuesta_aprobar",
               "agentes_web.propuesta_rechazar", "agentes_web.propuesta_ensayo", "agentes_web.propuesta_aplicar",
               "agentes_web.propuesta_cerrar_rotacion", "agentes_web.propuesta_valor", "agentes_web.propuesta_valor_post",
-              "vistas_web.buscar", "vistas_web.claves_ssh", "vistas_web.claves_ssh_mirar", "vistas_web.configuracion",
-              "proveedores_web.pagina", "proveedores_web.poner",
+              "vistas_web.buscar", "vistas_web.claves_ssh", "vistas_web.claves_ssh_mirar", "vistas_web.clave_conocida", "vistas_web.configuracion",
+              "proveedores_web.pagina", "proveedores_web.poner", "proveedores_web.editar",
               "vistas_web.dependencias", "vistas_web.miembros", "vistas_web.operaciones", "nodos_web.nodo"):
         t[v] = APROBAR
     for v in ("aceptar", "aceptar_motor", "arranque", "arranque_post", "conectar",

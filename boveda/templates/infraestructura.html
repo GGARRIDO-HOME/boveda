@@ -41,13 +41,9 @@
 
 {% set sin_ensayar = arbol.maquinas.values()|selectattr("estado", "equalto", "sin_ensayar")|list|length %}
 {% if desbloqueada and arbol.maquinas %}
-<div class="acciones" id="simular-todas">
-  {% if sin_ensayar %}<form method="post" action="{{ url_for('simular_pendientes') }}" class="enlinea">
-    <span>{{ sin_ensayar }} máquina(s) con servicios sin comprobar.</span>
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit" class="secundario">Simular los pendientes</button></form>{% endif %}
-  <form method="post" action="{{ url_for('simular_pendientes') }}" class="enlinea">
-    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="todo" value="1">
-    <button type="submit" class="secundario">Volver a simular todas</button>{{ ayuda("salud.simular_pendientes") }}</form>
+<div class="acciones" id="comparar-todas">
+  <form method="post" action="{{ url_for('comparar_todas') }}" class="enlinea"><input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button type="submit" class="secundario">Comparar todas</button>{{ ayuda("comparar.que_es") }}{% if sin_ensayar %} <span class="suave">{{ sin_ensayar }} sin comparar todavía.</span>{% endif %}</form>
 </div>
 {% endif %}
 

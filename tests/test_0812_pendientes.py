@@ -27,29 +27,19 @@ def test_una_subclave_de_un_secreto_del_mapa_no_sobra(abierto, doble):
     assert "suelta__dos" in filas                     # su base no está en el mapa: esa sí sobra
 
 
-# ── Simular los pendientes ─────────────────────────────────────────────────────────────────────────────────────────
+# ── Comparar todas ─────────────────────────────────────────────────────────────────────────────────────────
 
-def test_simular_los_pendientes_repite_las_que_no_salieron_alineadas(abierto, doble):
+def test_comparar_todas_las_repite_todas(abierto, doble):
+    """0.17.0: un solo botón. Las que ya coincidían también se miran: pueden haber cambiado desde entonces."""
     doble.solo_ct[201] = ["SOLO_AQUI"]
-    abierto.post("/entregar/ensayo", {"ct": "201"})
-    abierto.post("/entregar/ensayo", {"ct": "202"})
-    html = abierto.get("/infraestructura").get_data(as_text=True)
+    for ct in ("201", "202"):
+        abierto.post("/entregar/ensayo", {"ct": ct})
     assert 'data-clave="diferencias"' in abierto.get("/").get_data(as_text=True)   # 201 salió PARCIAL
-    antes201, antes202 = doble.llamadas.count(("ensayo", 201)), doble.llamadas.count(("ensayo", 202))
-    abierto.post("/salud/simular", {})
-    assert doble.llamadas.count(("ensayo", 201)) == antes201 + 1
-    assert doble.llamadas.count(("ensayo", 202)) == antes202   # 202 salió IDENTICO: no se repite
-
-
-def test_volver_a_simular_todas(abierto, doble):
-    doble.solo_ct = {}
-    abierto.post("/entregar/ensayo", {"ct": "201"})
-    abierto.post("/entregar/ensayo", {"ct": "202"})
-    html = abierto.get("/infraestructura").get_data(as_text=True)          # 0.8.14: en Infraestructura
-    assert 'name="todo" value="1"' in html and "Simular los pendientes</button>" not in html
-    antes = doble.llamadas.count(("ensayo", 202))
-    abierto.post("/salud/simular", {"todo": "1"})
-    assert doble.llamadas.count(("ensayo", 202)) == antes + 1
+    assert "Comparar todas</button>" in abierto.get("/infraestructura").get_data(as_text=True)
+    antes = {ct: doble.llamadas.count(("ensayo", ct)) for ct in (201, 202)}
+    assert abierto.post("/comparar", {}).status_code == 302
+    assert {ct: doble.llamadas.count(("ensayo", ct)) for ct in (201, 202)} == {ct: n + 1 for ct, n in antes.items()}
+    assert ("verificar", None) in doble.llamadas
 
 
 def test_una_entrega_posterior_se_dice_en_la_tabla(abierto, doble):

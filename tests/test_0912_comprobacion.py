@@ -64,14 +64,17 @@ def test_el_veredicto_separa_diferencias_de_lo_que_no_se_puede_mirar():
 
 
 def _veredicto(html, clase=None):
-    m = re.search(r'id="verificacion-veredicto" class="([a-z]+)">(.*?)</p>', html, re.S)
-    assert m, "sin el párrafo de la última comprobación"
+    """La línea de estado del Resumen y su detalle."""
+    m = re.search(r'<div class="caja linea-estado est-([a-z]+)" id="estado">(.*?)</strong>', html, re.S)
+    assert m, "sin la línea de estado"
     assert clase is None or m.group(1) == clase, m.group(1)
-    return re.sub(r"<[^>]+>", "", m.group(2))
+    d = re.search(r'id="comparado-detalle">(.*?)</p>', html, re.S)
+    return re.sub(r"<[^>]+>", "", m.group(2) + (d.group(1) if d else ""))
 
 
 def _con(doble, monkeypatch, ok, filas):
-    monkeypatch.setattr(doble, "verificar", lambda secreto=None, recien=False: (Resultado(0 if ok else 1, ""), filas))
+    monkeypatch.setattr(doble, "verificar", lambda secreto=None, recien=False, ct=None: (
+        Resultado(0 if ok else 1, ""), [f for f in filas if ct is None or f["ct"] == str(ct)]))
 
 
 ND = [{"ct": "201", "var": "API_TOKEN", "estado": "OK", "tipo": "env"},
@@ -81,48 +84,45 @@ ND = [{"ct": "201", "var": "API_TOKEN", "estado": "OK", "tipo": "env"},
 
 def test_lo_que_no_se_puede_comprobar_no_es_una_diferencia(abierto, doble, monkeypatch):
     _con(doble, monkeypatch, True, ND)
-    equipos = lambda h: re.search(r"Equipos.*?</a>", h, re.S).group(0)    # noqa: E731
-    antes = equipos(abierto.get("/").get_data(as_text=True))
+    doble.solo_ct = {}
     abierto.post("/salud/verificar")
     html = abierto.get("/").get_data(as_text=True)
-    assert "encontró diferencias" not in html and "Diferencias en la comprobación" not in html
+    assert "por decidir" not in html and "tiene otro valor" not in html
     p = _veredicto(html, "ok")
-    assert "cuadró: 1 de 3 bien" in p and "2 no se pueden comprobar desde aquí" in p
+    assert "tienen lo que dice la bóveda" in p and "1 de 3 destinos, bien" in p and "2 no se pueden mirar desde aquí" in p
     assert 'data-ayuda="ayuda-inicio-no-comprobables"' in html
-    assert equipos(html) == antes, "ninguna máquina pasa a «revisar» por lo que no se puede comprobar"
+    assert "revisar" not in re.search(r"Equipos.*?</a>", html, re.S).group(0), "ninguna máquina pasa a «revisar» por lo que no se puede comprobar"
 
 
 def test_un_fichero_distinto_sale_en_el_resumen(abierto, doble, monkeypatch):
     _con(doble, monkeypatch, False, ND + [{"ct": "202", "var": "ci_token", "estado": "DISTINTO", "tipo": "fichero"}])
+    doble.solo_ct = {}
     abierto.post("/salud/verificar")
     html = abierto.get("/").get_data(as_text=True)
-    assert "La última comprobación de los destinos encontró diferencias" in html
-    assert "202 · ci_token: DISTINTO" in html and "DB_PASSWORD: n/d" not in html and "cert_key: BLOQUEADO" not in html
-    assert 'id="verificacion-veredicto" class="mal"' in html and "encontró 1 diferencia(s)" in html
+    assert "CT 202: el fichero de ci_token tiene otro valor" in html and "cert_key" not in html
+    assert "1 máquina con algo por decidir" in _veredicto(html, "grave")
+    assert "El fichero de ci_token tiene otro valor" in abierto.get("/maquinas/202").get_data(as_text=True)
 
 
 def test_una_maquina_que_no_responde_es_un_aviso_leve(abierto, doble, monkeypatch):
     _con(doble, monkeypatch, False, ND + [{"ct": "202", "var": "—", "estado": "SIN RESPUESTA", "tipo": "env"}])
     abierto.post("/salud/verificar")
     html = abierto.get("/").get_data(as_text=True)
-    assert "encontró diferencias" not in html
-    assert "1 máquina(s) no respondieron a la comprobación" in html
-    assert 'id="verificacion-veredicto" class="ojo"' in html and "1 sin respuesta de su máquina" in html
+    assert "CT 202: no contestó al mirar lo que usan sus servicios" in html
+    assert "1 sin respuesta de su máquina" in _veredicto(html, "leve")
 
 
 def test_si_sale_mal_sin_decir_donde_no_se_da_por_buena(abierto, doble, monkeypatch):
     _con(doble, monkeypatch, False, ND)
     abierto.post("/salud/verificar")
     html = abierto.get("/").get_data(as_text=True)
-    assert "La comprobación no terminó bien y no dice en qué destino" in html
-    assert "no terminó bien" in _veredicto(html, "mal")
+    assert "La última comparación no terminó bien" in _veredicto(html, "leve") and 'data-clave="comparacion_rara"' in html
 
 
 def test_poner_al_dia_cuenta_cada_cosa_por_su_nombre(abierto, doble, monkeypatch):
     _con(doble, monkeypatch, False, ND + [{"ct": "202", "var": "—", "estado": "SIN RESPUESTA", "tipo": "env"}])
     html = abierto.post("/poner-al-dia").get_data(as_text=True)
-    assert "4 destino(s): 1 bien, 1 sin respuesta de su máquina, 2 que no se pueden comprobar desde aquí." in html
-    assert "distinto(s)" not in html
+    assert "2 máquina(s): 2 con algo por decidir (en el Resumen); 2 destino(s) no se pueden mirar desde aquí." in html
 
 
 def test_el_informe_tecnico_no_llama_diferencias_a_lo_no_comprobable(abierto, doble, monkeypatch):

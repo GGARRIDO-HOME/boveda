@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_iconos.html" import icono %}
 {% from "_pendiente.html" import lista with context %}
+{% from "_apartados.html" import linea_estado %}
 {% block titulo %}Resumen{% endblock %}
 {% block contenido %}
 {# 0.8.14 (I2 de docs/INTERFAZ-0.9.md): el Resumen absorbe Operaciones. Las cifras, con su estado (pulsarlas abre la
@@ -10,15 +11,21 @@
 <section class="cifras caja" aria-label="Cifras">
 {% for endpoint, color, ic, texto, c in cifras %}
   {% set urgente = "grave" if c.grave else ("leve" if c.leve else None) %}
-  <a class="cifra" href="{{ url_for(endpoint, _anchor=c.ir) if c.ir else url_for(endpoint, nivel=urgente) }}"><span class="cifra-ico {{ color }}">{{ icono(ic) }}</span><span>{{ texto }}<strong>{{ c[""] }}</strong>
+  <a class="cifra" href="{{ url_for(endpoint, nivel=none if c.sin_nivel else urgente) }}"><span class="cifra-ico {{ color }}">{{ icono(ic) }}</span><span>{{ texto }}<strong>{{ c[""] }}</strong>
     {% if c.grave or c.leve %}<small class="cifra-est">{% if c.grave %}<span class="punto p-grave" aria-hidden="true"></span>{{ c.grave }} actuar{% endif %}
       {% if c.leve %}<span class="punto p-leve" aria-hidden="true"></span>{{ c.leve }} revisar{% endif %}</small>
     {% else %}<small class="cifra-est suave">{{ "sin mirar" if c.sin_mirar else "al día" }}</small>{% endif %}</span></a>
 {% endfor %}
 </section>
 {% if ocupado %}<div class="aviso" role="status">Operación en curso: {{ ocupado }}. Espera a que termine para empezar otra.</div>{% endif %}
+{# 0.17.0: un solo «Comparar» para todas las máquinas; el resultado, en Pendiente. Con la bóveda cerrada mira solo lo que tienen. #}
+{% if arbol.maquinas %}{% set v = comparado.v %}
+{% call linea_estado(comparado.nivel, comparado.titulo, ("comparado " ~ (comparado.cuando|hace)) if comparado.cuando else "") %}
+<form method="post" action="{{ url_for('comparar_todas') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit"{% if v %} class="secundario"{% endif %}>Comparar todas</button></form>{{ ayuda("comparar.que_es") }}{% endcall %}
+{% if v and (v.sin_respuesta or v.no_comprobables) %}<p class="suave" id="comparado-detalle">{{ v.bien }} de {{ v.filas|length }} destinos, bien{% if v.sin_respuesta %} · {{ v.sin_respuesta|length }} sin respuesta de su máquina{% endif %}{% if v.no_comprobables %} · {{ v.no_comprobables }} no se pueden mirar desde aquí{{ ayuda("inicio.no_comprobables") }}{% endif %}</p>{% endif %}
+{% endif %}
 {% if al_dia and desbloqueada %}<p id="poner-al-dia" class="caja"><a class="boton" href="{{ url_for('poner_al_dia') }}" data-hoja>Poner al día</a>
-  <span class="suave">Acepta, regenera las huellas, simula todas, comprueba los destinos y los nodos, de una vez.</span></p>{% endif %}
+  <span class="suave">Acepta, regenera las huellas, compara todas las máquinas y actualiza los nodos, de una vez.</span></p>{% endif %}
 <h2 id="pendiente">Pendiente <span class="chip{{ ' mal' if pendientes|selectattr('g', 'equalto', 'grave')|list }}">{{ pendientes|length }}</span></h2>
 <section class="caja" aria-labelledby="pendiente">{{ lista(pendientes) }}</section>
 <section class="caja" id="novedades">
@@ -32,15 +39,6 @@
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <button type="submit" class="secundario">Buscar novedades</button>
   </form>{% endif %}
-</section>
-<section class="caja" id="comprobacion">
-  <h2>Comprobación de los destinos{{ ayuda("salud.verificar") }}</h2>
-  {% if verificacion %}<p id="verificacion-veredicto" class="{{ 'mal' if verificacion.graves or verificacion.rara else ('ojo' if verificacion.sin_respuesta else 'ok') }}">La última ({{ verificacion.cuando|fecha }}) {% if verificacion.graves %}encontró {{ verificacion.graves|length }} diferencia(s){% elif verificacion.rara %}no terminó bien{% else %}cuadró{% endif %}{% if verificacion.filas %}: {{ verificacion.bien }} de {{ verificacion.filas|length }} bien{% endif %}{% if verificacion.sin_respuesta %}; {{ verificacion.sin_respuesta|length }} sin respuesta de su máquina{% endif %}{% if verificacion.no_comprobables %}; {{ verificacion.no_comprobables }} no se pueden comprobar desde aquí{{ ayuda("inicio.no_comprobables") }}{% endif %}.</p>
-  {% else %}<p class="suave">Aún no se ha comprobado.</p>{% endif %}
-  <form method="post" action="{{ url_for('verificar') }}" class="acciones">
-    <input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button type="submit" class="secundario">Comprobar los destinos ahora</button>
-  </form>
 </section>
 {% if not arbol.maquinas %}
 <div class="caja"><p>Todavía no hay nada. Empieza por {% if desbloqueada %}<a href="{{ url_for('nodos_web.pagina') }}">conectar un nodo</a> y después <a href="{{ url_for('nuevo_programa') }}">añadir un servicio</a>{% else %}<a href="{{ url_for('desbloquear') }}">desbloquear la sesión</a>{% endif %}.</p></div>

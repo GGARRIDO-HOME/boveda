@@ -356,8 +356,8 @@ def test_un_servicio_nuevo_en_un_secret(web, doble, reinicio, queda):
                                       "v0_var": "db-password", "v0_origen": "generado"})
     assert r.status_code == 200, r.get_data(as_text=True)[-900:]
     assert doble.mapa()["despliegues"]["blog"] == {"ct": NOMBRE, "env": "/kubernetes/tienda/blog", "reinicio": queda}
-    html = web.get("/programas/blog").get_data(as_text=True)
-    assert "lo que use ese Secret de Kubernetes" in html and "db-password" in html
+    assert "db-password" in web.get("/programas/blog").get_data(as_text=True)
+    assert "lo que use ese Secret de Kubernetes" in web.get("/programas/blog/editar").get_data(as_text=True)
 
 
 @pytest.mark.parametrize("datos, dice", [({"ruta": "/srv/.env", "reinicio": "kubernetes"}, "/kubernetes/ESPACIO/SECRET"),

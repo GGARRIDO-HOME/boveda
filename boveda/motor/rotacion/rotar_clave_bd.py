@@ -158,10 +158,10 @@ def cual_vale(probar, vieja: str, nueva: str) -> str:
     return ""
 
 
-def se_podra_desplegar(ct) -> bool:
+def se_podra_desplegar(ct, nombre: str) -> bool:
     """Antes de tocar el vault o la base (auditoría 2026-12, R2-02): el desplegador se niega si la máquina tiene variables
     que la plantilla no tiene, y enterarse con la contraseña ya cambiada dejaba la aplicación un rato sin entrar."""
-    r = correr(_orden.desplegador(ct, "--previa"))
+    r = correr(_orden.desplegador(ct, "--previa", "--de", nombre))
     if r.returncode != 0:
         print(f"  {ROJO}No se rota: no se podría desplegar el .env del CT{ct}. No se ha tocado nada.{FIN}")
         print(f"  {AMAR}{_orden.motivo(r)}{FIN}")
@@ -433,7 +433,7 @@ def main() -> int:
     def probar(clave):
         return comprobar_conexion(rol_real, base, clave, ct_bd, contenedor)
 
-    if not _punto_de_partida(probar, vieja) or not se_podra_desplegar(ct):
+    if not _punto_de_partida(probar, vieja) or not se_podra_desplegar(ct, clave_vault.lower()):
         return 1
 
     if not a.aplicar:
@@ -456,7 +456,7 @@ def main() -> int:
         return 1
 
     print(f"  3/4 desplegando al CT{ct}...")
-    r = correr(_orden.desplegador(ct, "--aplicar", "--desatendido"))
+    r = correr(_orden.desplegador(ct, "--aplicar", "--desatendido", "--de", clave_vault.lower()))
     ok_deploy = r.returncode == 0
     sin_escribir = r.returncode == SE_PERDERIAN
     if not ok_deploy:
@@ -508,7 +508,7 @@ def main() -> int:
         # Se negó antes de escribir: volver a pedírselo daría lo mismo, y decir que «sigue con la NUEVA» era mentira.
         print(f"  {VERDE}✓{FIN} el .env del CT{ct} no se llegó a tocar: sigue con la contraseña anterior")
         return _fin_de_la_vuelta(op, pendientes)
-    r = correr(_orden.desplegador(ct, "--aplicar", "--desatendido"))
+    r = correr(_orden.desplegador(ct, "--aplicar", "--desatendido", "--de", clave_vault.lower()))
     if r.returncode != 0:
         pendientes.append(f"no se pudo volver a desplegar el CT{ct}, y su .env puede tener la NUEVA "
                           f"({_orden.motivo(r)}): ./ops/desplegar-secretos.sh {ct} --aplicar")

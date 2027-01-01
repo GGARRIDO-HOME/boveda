@@ -89,8 +89,26 @@ def cargar(estado) -> tuple[str, dict]:
     return str(d.get("cuando") or "")[:40], limpiar(d.get("lugares"))
 
 
-def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k, fuera: dict | None = None) -> dict:
-    """-> {"claves": [{huella, est, privadas, boveda, es_entrada, entra}], "fallos": [...]}.
+def _nombre(c: dict) -> str:
+    """0.17.0: cómo se llama una clave, para no enseñar solo su huella: el nombre que le puso quien la reconoció, el del secreto
+    de la bóveda, o el comentario que lleva en los `authorized_keys` (el más repetido). «» si no tiene ninguno."""
+    if c["conocida"] and c["conocida"]["nombre"]:
+        return c["conocida"]["nombre"]
+    if c["boveda"]:
+        return c["boveda"][0]
+    if c["es_entrada"]:
+        return "La de la bóveda"
+    if c["fuera"]:
+        return c["fuera"][0]["nombre"]
+    comentarios = [e["comentario"] for e in c["entra"] if e["comentario"]]
+    if comentarios:
+        return min(set(comentarios), key=lambda x: (-comentarios.count(x), x))
+    return c["privadas"][0]["ruta"].rsplit("/", 1)[-1] if c["privadas"] else ""
+
+
+def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k, fuera: dict | None = None,
+           conocidas: dict | None = None) -> dict:
+    """-> {"claves": [{huella, nombre, est, privadas, boveda, es_entrada, entra}], "fallos": [...]}.
 
     `secretos`: {huella: [nombre]} de las claves que guarda la bóveda; `entrada`: las huellas de la clave con la que
     entra la propia bóveda; `texto(clave)` el nombre de una máquina para enseñarlo. Cada clave, con:
@@ -98,7 +116,9 @@ def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k, fuera
       - boveda: los secretos de la bóveda que son esa clave;
       - entra: dónde está autorizada [{lugar, texto, usuario, desde, command, comentario}];
       - fuera: (0.9.3) si la generó la bóveda en una máquina (`fuera`: {huella: [clave de fuera]}, claves_fuera.py);
-      - est: «leve» si entra y nadie conocido tiene su privada, o si entra en EN_TODO máquinas o más; si no, «ok».
+      - conocida: (0.17.0) lo que apuntó quien la reconoció como suya (`conocidas`, claves_conocidas.py), o None;
+      - est: «leve» si entra y nadie conocido tiene su privada, o si entra en EN_TODO máquinas o más; si no, «ok». Una
+        reconocida es «ok»: la de un portátil entra en muchas y su privada no se puede ver desde aquí.
     """
     por: dict = {}
 
@@ -125,10 +145,12 @@ def cruzar(lugares: dict, secretos: dict, entrada: set, texto=lambda k: k, fuera
         c["fuera"] = [{"lugar": f["lugar"], "texto": texto(f["lugar"]), "usuario": f["usuario"], "nombre": f["nombre"]}
                       for f in (fuera or {}).get(h, [])]
         c["es_entrada"] = h in entrada
+        c["conocida"] = (conocidas or {}).get(h)
+        c["nombre"] = _nombre(c)
         maquinas = {e["lugar"] for e in c["entra"]}
-        c["sin_origen"] = bool(c["entra"]) and not (c["privadas"] or c["boveda"] or c["es_entrada"] or c["fuera"])
-        c["en_todo"] = len(maquinas) >= EN_TODO and not c["es_entrada"]
+        c["sin_origen"] = bool(c["entra"]) and not (c["privadas"] or c["boveda"] or c["es_entrada"] or c["fuera"] or c["conocida"])
+        c["en_todo"] = len(maquinas) >= EN_TODO and not (c["es_entrada"] or c["conocida"])
         c["est"] = "leve" if c["sin_origen"] or c["en_todo"] else "ok"
         claves.append(c)
-    claves.sort(key=lambda c: (c["est"] != "leve", not c["entra"], c["huella"]))
+    claves.sort(key=lambda c: (c["est"] != "leve", not c["entra"], c["nombre"].lower() or "~", c["huella"]))
     return {"claves": claves, "fallos": fallos}

@@ -126,8 +126,8 @@ def test_el_resumen(abierto, doble):
     cifras = dict(re.findall(r'<span>([A-Za-zé ]+)<strong>(\d+)</strong>', html))
     assert cifras == {"Equipos": "2", "Servicios": "2", "Secretos": "4", "Claves SSH": "0"}
     assert 'href="/infraestructura?nivel=leve"' in html                # la cifra abre su lista por lo más urgente
-    assert '<h2 id="pendiente">' in html and 'data-clave="sin_simular"' in html and "Simular los pendientes</button>" in html
-    assert "/dependencias" not in html and 'action="/salud/verificar"' in html
+    assert '<h2 id="pendiente">' in html and 'data-clave="sin_comparar"' in html and "Comparar todas</button>" in html
+    assert "/dependencias" not in html and 'action="/comparar"' in html
 
 
 def test_el_resumen_avisa_y_los_errores_van_primero(abierto, app, doble):
@@ -145,7 +145,7 @@ def test_el_resumen_avisa_y_los_errores_van_primero(abierto, app, doble):
 def test_resumen_vacio(abierto, doble):
     doble.texto_mapa = "services: {}\ninfrastructure: {}\ndespliegues: {}\n"
     html = abierto.get("/").get_data(as_text=True)
-    assert "Todavía no hay nada" in html and 'data-clave="sin_simular"' not in html
+    assert "Todavía no hay nada" in html and 'data-clave="sin_comparar"' not in html
 
 
 # ── Servicios ─────────────────────────────────────────────────────────────────
@@ -219,14 +219,14 @@ def test_claves_ssh(abierto, doble):
       ruta: /home/deploy/.ssh/id_deploy
 infrastructure:
 """)
-    html = abierto.get("/claves-ssh").get_data(as_text=True)
+    html = abierto.get("/claves-ssh?ver=servicios").get_data(as_text=True)
     assert 'href="/secretos/deploy_key"' in html and CL.huella("ssh", publica) in html
     # 0.8.14 (I2): la lista va por la máquina en la que entra cada clave (o donde está su privada)
     grupos = re.findall(r'<h2><a href="/maquinas/(\d+)">', html)
     assert grupos == ["201", "202"]
     assert "autoriza la pública a deploy" in html and "la privada en /home/deploy/.ssh/id_deploy" in html
     assert privada not in html and "PRIVATE KEY" not in html
-    assert 'href="/claves-ssh/entrada"' in html
+    assert 'href="/claves-ssh/entrada"' in abierto.get("/claves-ssh?ver=boveda").get_data(as_text=True)
     mapa = abierto.get("/claves-ssh?vista=mapa").get_data(as_text=True)
     assert "Dónde está la privada" in mapa and mapa.split('<g class="cables">', 1)[1].split("</g>", 1)[0].count("<path") == 2
     detalle = abierto.get("/claves-ssh?vista=mapa&sel=clave:deploy_key").get_data(as_text=True)
@@ -235,7 +235,7 @@ infrastructure:
 
 
 def test_claves_ssh_vacio(abierto):
-    assert "Ninguna todavía" in abierto.get("/claves-ssh").get_data(as_text=True)
+    assert "Ninguna todavía" in abierto.get("/claves-ssh?ver=servicios").get_data(as_text=True)
 
 
 # ── Dependencias ──────────────────────────────────────────────────────────────
@@ -277,10 +277,12 @@ def test_dependencias_lleva_a_la_ficha_del_secreto(abierto, doble):
 
 def test_el_secreto_lleva_su_mapa(abierto, doble):
     doble.texto_mapa = MAPA_COMPARTIDO
-    html = abierto.get("/secretos/api_token").get_data(as_text=True)
+    lista = abierto.get("/secretos/api_token").get_data(as_text=True)
+    assert 'href="/secretos/api_token?vista=mapa"' in lista and '<g class="cables">' not in lista      # 0.17.0: si se pide
+    html = abierto.get("/secretos/api_token?vista=mapa").get_data(as_text=True)
     cables = html.split('<g class="cables">', 1)[1].split("</g>", 1)[0]
     assert "A dónde va api_token" in html and cables.count('<path d="M') == 6
-    assert '<g class="cables">' not in abierto.get("/secretos/libre_jwt").get_data(as_text=True)   # sin destinos
+    assert '<g class="cables">' not in abierto.get("/secretos/libre_jwt?vista=mapa").get_data(as_text=True)   # sin destinos
 
 
 # ── Operaciones, ya en el Resumen ─────────────────────────────────────────────

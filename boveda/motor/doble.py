@@ -22,7 +22,7 @@ import yaml
 
 from .. import mapa_texto
 from .contrato import (SIN_COMPARAR, CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
-                       Resultado)
+                       Resultado, leer_mapa)
 
 MAPA_DOBLE = """# Mapa del doble. Este comentario tiene que sobrevivir a las ediciones.
 services:
@@ -115,7 +115,7 @@ class MotorDoble(Motor):
 
     # ── datos ────────────────────────────────────────────────────────────────
     def mapa(self):
-        return yaml.safe_load(self.texto_mapa) or {}
+        return leer_mapa(self.texto_mapa)
 
     def mapa_texto(self):
         return self.texto_mapa
@@ -237,9 +237,9 @@ class MotorDoble(Motor):
                 for d in (e or {}).get("destinos") or []:
                     yield n, d
 
-    def verificar(self, secreto=None, recien=False):
+    def verificar(self, secreto=None, recien=False, ct=None):
         self._exigir_anclado()
-        self._anotar("verificar", secreto)
+        self._anotar("verificar", secreto, *([ct] if ct is not None else []))
         f = self._fallo("verificar")
         filas = [{"ct": str(d["ct"]), "var": d.get("var", "—"), "estado": "OK" if not f else "DISTINTO"}
                  for _, d in self._destinos(secreto)]
@@ -248,6 +248,8 @@ class MotorDoble(Motor):
         for fila, (_, d) in zip(filas, self._destinos(secreto)):
             if recien and not f and (desp.get(d.get("servicio")) or {}).get("reinicio") == "ninguno":
                 fila["estado"] = "PENDIENTE"
+        if ct is not None:
+            filas = [x for x in filas if x["ct"] == str(ct)]
         if any(x["estado"] == "PENDIENTE" for x in filas):
             return Resultado(SIN_COMPARAR, "SIN VERIFICAR"), filas
         return (f or Resultado(0, "Todo coincide")), filas
@@ -307,13 +309,13 @@ class MotorDoble(Motor):
                                 "solo_tpl": [], "error": ""})
         return Resultado(0, "ensayo del doble"), bloques
 
-    def previa(self, ct, clave):
+    def previa(self, ct, clave, de=""):
         self._exigir_anclado()
         self._exigir_clave(clave)
         self._anotar("previa", ct)
         return self._fallo("previa") or Resultado(0, "")
 
-    def desplegar(self, ct, clave, quitar=None, ajenos=None):
+    def desplegar(self, ct, clave, quitar=None, ajenos=None, solo=None, de=""):
         self._exigir_anclado()
         self._exigir_escritor()
         self._exigir_clave(clave)
@@ -322,6 +324,10 @@ class MotorDoble(Motor):
             self._anotar("desplegar-ajenos", ct, *sorted(ajenos))
         if quitar:
             self._anotar("desplegar-quitando", ct, *sorted(quitar))
+        if solo:
+            self._anotar("desplegar-solo", ct, *sorted(solo))
+        if de:
+            self._anotar("desplegar-de", ct, de)
         return self._fallo("desplegar") or Resultado(0, "✓ Despliegue completo")
 
     def poner(self, nombre, seccion, valor, clave):

@@ -13,20 +13,22 @@ y la escribe en su máquina. Está en [`DESTINOS.md`](DESTINOS.md), «Una clave 
 
 ## 1. Ver dónde entra
 
-Claves SSH → **Quién entra dónde** → «Mirar las claves de las máquinas». Una clave que entra en tres máquinas o más
-sale en amarillo («Entra en N máquinas: mejor una clave por uso»). Su fila dice:
+Claves SSH → **Quién entra** → «Mirar las claves de las máquinas». Una clave que entra en tres máquinas o más
+sale en amarillo («si es de un servicio, mejor una por uso»). Si es la de tu portátil o la de un equipo tuyo, pulsa «Es mía»: ahí está bien así. Su
+fila dice:
 
-- dónde está su privada (qué máquina, qué usuario, qué fichero), o que nadie conocido la tiene;
+- dónde está su privada (qué máquina y qué usuario), o que la bóveda no sabe de quién es;
 - dónde entra, como qué usuario, y si lleva `from=` o `command=`.
 
 Apunta cada **uso**: «la máquina A entra en B como `copias` para las copias», «A entra en C como root para
-desplegar»… Cada línea de «Entra en» que alguien usa es un uso; las que nadie usa se quitan sin más (paso 4).
+desplegar»… Cada línea de «Dónde entra» que alguien usa es un uso. Las que nadie use se quitan (paso 4), pero compruébalo antes: la bóveda no ve si alguien
+entra con ella.
 
 ## 2. Una clave nueva por uso, en la máquina que la usa
 
 En la ficha de la máquina A → **Root (firmado)** → «Generar una clave SSH»: el usuario que la usa (el que lanza las
 copias, por ejemplo) y un nombre que diga el uso (`id_ed25519_copias_b`). Firma con tu passkey. La página da la
-parte pública; la privada se queda en A. Desde ese momento sale en Claves SSH, en «Claves generadas en sus
+parte pública; la privada se queda en A. Desde ese momento sale en Claves SSH → «De los servicios», en «Generadas por la bóveda en sus
 máquinas».
 
 ## 3. Autorizarla solo donde hace falta
@@ -56,7 +58,7 @@ Después, en la máquina que tenía su privada, «Borrar una clave SSH» (o bór
 
 ## Lo que no se puede (y por qué)
 
-- La clave con la que entra la bóveda no se toca desde aquí: se rota en Claves SSH → «Clave de entrada».
+- La clave con la que entra la bóveda no se toca desde aquí: se rota en Claves SSH → «La de la bóveda».
 - Ningún `authorized_keys` se escribe entero, ni los ficheros de la bóveda en la máquina. Es un freno a errores: con el
   nivel `root`, otro fichero (una tarea de cron, una unidad) puede dar cualquier permiso. Por eso antes de firmar se ve
   entero lo que se va a escribir.

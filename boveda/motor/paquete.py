@@ -47,7 +47,7 @@ from ..config import Config, ErrorConfig
 from . import enlaces as ENL
 from . import interpretes as I
 from .contrato import (CambiadoPorOtro, EstadoMotor, ErrorMotor, Motor, MotorDesanclado, Ocupado,
-                       Resultado, rutas_entornos as _rutas_entornos)
+                       Resultado, leer_mapa, rutas_entornos as _rutas_entornos)
 
 LISTA_BLANCA = ("PATH", "HOME", "LANG", "SSH_AUTH_SOCK", "BOVEDA_CERROJO", "BOVEDA_DIARIO", "BOVEDA_PIMIENTA",
                 "HOMELAB_PIMIENTA")
@@ -185,7 +185,7 @@ def _info_huella(texto: str) -> dict:
             "motivo": "" if ok else str(crudo.get("motivo") or "no se pudo calcular")[:300]}
 
 
-ESTADOS_COMPARAR = ("igual", "distinta", "fallo", "sin_huella")
+ESTADOS_COMPARAR = ("igual", "distinta", "sin_aplicar", "fallo", "sin_huella")
 
 
 def _info_comparar(texto: str) -> dict:
@@ -738,7 +738,7 @@ class MotorPaquete(Motor):
         return (self.raiz / MAPA).read_text(encoding="utf-8")
 
     def mapa(self) -> dict:
-        return yaml.safe_load(self.mapa_texto()) or {}
+        return leer_mapa(self.mapa_texto())
 
     def _ruta_plantilla(self, servicio: str) -> pathlib.Path:
         S.validar_servicio(servicio)
@@ -923,11 +923,13 @@ class MotorPaquete(Motor):
         r = self._correr(self._mod(M_ESTADO, "estado"))
         return r, I.estado_cli(r.texto, r.rc)
 
-    def verificar(self, secreto: str | None = None, recien: bool = False):
-        """`recien` (0.16.1): el valor se acaba de cambiar; un servicio que reinicia su dueño sale PENDIENTE, no DISTINTO."""
+    def verificar(self, secreto: str | None = None, recien: bool = False, ct=None):
+        """`ct` (0.17.0): solo esa máquina. `recien` (0.16.1): el valor se acaba de cambiar; un servicio que reinicia su dueño sale PENDIENTE, no DISTINTO."""
         args = self._mod(M_VIVO, "--por-huellas", *(["--recien-cambiado"] if recien else []))
         if secreto:
             args += ["--secreto", S.validar_nombre(secreto)]
+        if ct is not None:
+            args += ["--ct", self._destino_arg(ct)]
         r = self._correr(args, tiempo=900)
         return r, I.verificar(r.texto)
 
@@ -960,10 +962,12 @@ class MotorPaquete(Motor):
         r = self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct)), clave=clave, tiempo=300)
         return r, I.ensayo(r.texto)
 
-    def previa(self, ct, clave: str) -> Resultado:
-        return self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--previa"), clave=clave, tiempo=300)
+    def previa(self, ct, clave: str, de: str = "") -> Resultado:
+        args = ["--de", S.validar_nombre(de)] if de else []
+        return self._correr(self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--previa", *args), clave=clave, tiempo=300)
 
-    def desplegar(self, ct, clave: str, quitar: list | None = None, ajenos: list | None = None) -> Resultado:
+    def desplegar(self, ct, clave: str, quitar: list | None = None, ajenos: list | None = None, solo: list | None = None,
+                  de: str = "") -> Resultado:
         self._exigir_escritor()
         args = self._mod(M_DESPLEGADOR, self._destino_arg(ct), "--aplicar", "--desatendido")
         for v in sorted(set(quitar or ())):
@@ -975,6 +979,10 @@ class MotorPaquete(Motor):
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}:[A-Z0-9_]{1,64}", v):
                 raise S.EntradaInvalida("Secreto no válido.")
             args += ["--ajeno", v]
+        for v in sorted(set(solo or ())):
+            args += ["--solo", S.validar_servicio(v)]
+        if de:
+            args += ["--de", S.validar_nombre(de)]
         return self._correr(args, clave=clave, tiempo=900)
 
     def poner(self, nombre: str, seccion: str, valor: bytes, clave: str) -> Resultado:

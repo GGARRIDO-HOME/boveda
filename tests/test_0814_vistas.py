@@ -21,9 +21,9 @@ def test_los_niveles_suben_de_la_maquina_al_nodo():
 
 
 def test_la_campana_no_cuenta_las_marcas_ni_lo_informativo():
-    lista = [{"g": "grave", "clave": "abierta"}, {"g": "leve", "clave": "sin_simular"},
-             {"g": "info", "clave": "svc_sin_simular"}, {"g": "info", "clave": "propuesta"}]
-    assert PEN.contar(lista) == 2 and [x["clave"] for x in PEN.visibles(lista)] == ["abierta", "sin_simular",
+    lista = [{"g": "grave", "clave": "abierta"}, {"g": "leve", "clave": "sin_comparar"},
+             {"g": "info", "clave": "svc_sin_comparar"}, {"g": "info", "clave": "propuesta"}]
+    assert PEN.contar(lista) == 2 and [x["clave"] for x in PEN.visibles(lista)] == ["abierta", "sin_comparar",
                                                                                       "propuesta"]
     assert PEN.estado_valido("<x>") == "" and PEN.estado_valido("ok") == "ok"
 
@@ -91,12 +91,12 @@ def test_nueva_clave_llega_con_el_tipo_elegido(abierto):
 def test_la_maquina_lleva_su_pendiente(abierto):
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
     html = abierto.get("/maquinas/201").get_data(as_text=True)
-    assert 'id="pend-maquina"' in html and 'data-clave="diferencias"' in html
-    assert 'id="pend-maquina"' not in abierto.get("/maquinas/202").get_data(as_text=True)
+    assert 'id="cosas"' in html and "1 cosa por decidir" in html and 'data-clave="diferencias"' not in html      # 0.17.0: una vez
+    assert 'id="cosas"' not in abierto.get("/maquinas/202").get_data(as_text=True)
 
 
 def test_la_ficha_del_servicio_lleva_su_mapa(abierto):
-    html = abierto.get("/programas/tienda").get_data(as_text=True)
+    html = abierto.get("/programas/tienda?vista=mapa").get_data(as_text=True)
     cajas = re.findall(r'<a href="(/[a-z]+/[a-z0-9_]+)" aria-label', html)
     assert cajas[0] == "/maquinas/201" and "/programas/tienda" in cajas and "/secretos/api_token" in cajas
 

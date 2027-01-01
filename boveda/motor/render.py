@@ -144,6 +144,29 @@ def pedidos_sin_destino(servicio: str, d: _datos.Datos, pedidos: set) -> list:
     return fuera
 
 
+def lo_usan(secreto: str, servicios: list, ct, d: _datos.Datos) -> set:
+    """0.17.0: de los programas de `ct`, los que reciben `secreto` (en su plantilla, o en un destino del mapa con otro formato): los
+    que hay que entregar y reiniciar cuando cambia. Ante la duda, todos: con un destino de esa máquina que no dice de qué programa es,
+    con una plantilla que no se puede leer, o si no lo usa ninguno."""
+    import yaml
+    n = secreto.lower()
+    suyo = lambda x: x == n or x.startswith(n + "__")            # noqa: E731 - pdm_tokens y su parte pdm_tokens__n5
+    try:
+        mapa = yaml.safe_load(d.mapa.read_text()) or {}
+        destinos = [x for s in ("services", "infrastructure") for k, e in (mapa.get(s) or {}).items()
+                    if suyo(str(k).lower()) and isinstance(e, dict) for x in e.get("destinos") or []
+                    if isinstance(x, dict) and str(x.get("ct")) == str(ct)]
+        usan = {x["servicio"] for x in destinos if x.get("servicio") in servicios}
+        if any(not x.get("servicio") for x in destinos):
+            return set(servicios)
+        for s in servicios:
+            if any(suyo(x) for x in P_SECRET.findall(d.plantilla(s).read_text(encoding="utf-8", errors="replace"))):
+                usan.add(s)
+    except (OSError, yaml.YAMLError, _datos.ErrorDatos):
+        return set(servicios)
+    return usan or set(servicios)
+
+
 def renderizar(servicio: str, d: _datos.Datos | None = None, secrets: dict | None = None) -> Render:
     """El .env de un servicio, en memoria. rc 0 si se pudo renderizar entero."""
     d = d or _datos.datos()

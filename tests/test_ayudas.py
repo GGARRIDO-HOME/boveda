@@ -46,9 +46,9 @@ def test_la_pagina_de_ayuda_las_tiene_todas(nav):
 
 
 def test_un_boton_y_un_dialogo_por_clave_aunque_se_repita(abierto):
-    html = abierto.get("/programas/tienda").get_data(as_text=True)
-    anc = AY.ancla("programa.reinicio")
-    assert html.count(f'data-ayuda="{anc}"') == 2                # en la ficha y en el formulario de datos
+    html = abierto.get("/programas/tienda/variables").get_data(as_text=True)
+    anc = AY.ancla("programa.nueva_variable")
+    assert html.count(f'data-ayuda="{anc}"') >= 2                # en cada forma de rellenarla
     assert html.count(f'<dialog class="ayuda" id="{anc}"') == 1
     assert f'href="/ayuda#{anc}"' in html                          # sin JS lleva a la página de ayuda
     assert 'id="confirmar-global"' in html
@@ -75,10 +75,9 @@ def test_reinicio_obligatorio_en_nuevo_programa(abierto, doble):
 
 def test_asignar_no_trae_un_secreto_elegido_en_una_variable_de_configuracion(abierto):
     """Visto en la revisión: LOG_LEVEL salía con el primer secreto elegido y un clic lo asignaba."""
-    html = abierto.get("/programas/tienda").get_data(as_text=True)
-    fila = html.split("<code>LOG_LEVEL</code>", 1)[1].split("</tr>", 1)[0]
-    assert '<option value="" selected disabled>' in fila and " selected>" not in fila.replace(
-        '<option value="" selected disabled>', "")
+    html = abierto.get("/programas/tienda/variables/LOG_LEVEL").get_data(as_text=True)
+    fila = html.split('name="secreto" required>', 1)[1].split("</select>", 1)[0]
+    assert '<option value="" disabled selected>' in fila and "selected" not in fila.replace('<option value="" disabled selected>', "")
 
 
 def test_cambiar_valor_ofrece_lo_que_acepta_el_servidor(abierto):
@@ -91,8 +90,8 @@ def test_cambiar_valor_ofrece_lo_que_acepta_el_servidor(abierto):
 
 def test_salud_resume_en_una_linea(abierto):
     # 0.8.8: los dos programas del doble no se han simulado nunca, y eso es algo que revisar.
-    assert "2 programa(s) sin simular nunca" in abierto.get("/salud").get_data(as_text=True)
+    assert "2 servicio(s) sin comparar nunca" in abierto.get("/salud").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
     html = abierto.get("/salud").get_data(as_text=True)
-    assert "Todo en orden." not in html and "con cambios sin entregar" in html and "1 programa(s) sin simular" in html
+    assert "Todo en orden." not in html and "con cambios sin entregar" in html and "1 servicio(s) sin comparar" in html
     assert '<details class="avanzado" open>' in html

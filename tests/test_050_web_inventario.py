@@ -49,7 +49,7 @@ def test_buscar_ficheros_y_crear_el_programa(tmp_path, estado, doble, reloj, des
     nav = _conectado(tmp_path, estado, doble, reloj)
     nav.post("/nodos/nodo5/inventario", {})
     html = nav.get("/maquinas/205").get_data(as_text=True)
-    assert "Explorar</button>" in html and "Simular cambios</button>" not in html
+    assert "Buscar en la máquina<small>" in html and "Comparar ahora</button>" not in html
     r = nav.post("/maquinas/205/buscar", {})
     html = r.get_data(as_text=True)
     # 0.7.2: «Buscar» es «Explorar»: también los servicios y los nombres de las variables de cada .env.

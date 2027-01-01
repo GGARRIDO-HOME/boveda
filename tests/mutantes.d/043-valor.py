@@ -15,7 +15,7 @@ MUTANTES = [
      '        p = tomar_pendiente("valor")', '        p = tomar_pendiente("rotar")',
      f"{T}test_un_pendiente_de_rotacion_no_sirve_para_valor"),
     ("043-04: no se despliega tras cambiar el vault", "boveda/app.py",
-     "        for ct in p.datos[\"cts\"]:\n            rr = motor().desplegar(ct, clave)",
-     "        for ct in []:\n            rr = motor().desplegar(ct, clave)",
+     '        for ct in p.datos["cts"]:\n            rr = motor().desplegar(ct, clave, de=nombre)',
+     '        for ct in []:\n            rr = motor().desplegar(ct, clave, de=nombre)',
      f"{T}test_cambiar_valor_pegado"),
 ]

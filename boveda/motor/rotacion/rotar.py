@@ -669,7 +669,7 @@ def rotar(nombre, aplicar):
 
     for c in cts:
         # Lo que haría que el desplegador se negara se mira ANTES de tocar nada (R2-02), en todos los CT.
-        r = correr(_orden.desplegador(c, "--previa"))
+        r = correr(_orden.desplegador(c, "--previa", "--de", nombre))
         if r.returncode != 0:
             print(f"  {ROJO}No se rota: no se podría desplegar el .env del CT{c}. No se ha tocado nada.{FIN}")
             print(f"  {AMAR}{_orden.motivo(r)}{FIN}\n")
@@ -705,7 +705,7 @@ def rotar(nombre, aplicar):
             if rr.returncode != 0:
                 pendientes.append(f"CT{d.get('ct')} {d.get('fichero', '')}: sigue con el valor NUEVO")
         for c in cts:
-            rr = correr(_orden.desplegador(c, "--aplicar", "--desatendido"), t=500)
+            rr = correr(_orden.desplegador(c, "--aplicar", "--desatendido", "--de", nombre), t=500)
             if rr.returncode != 0:
                 queda = "su .env puede tener el valor NUEVO" if c in desplegados else "su .env no se ha tocado"
                 pendientes.append(f"CT{c}: no se pudo volver a desplegar; {queda} ({_orden.motivo(rr)}). "
@@ -733,7 +733,7 @@ def rotar(nombre, aplicar):
 
     print(f"  4/6 desplegando los .env y reiniciando...")
     for c in cts:
-        r = correr(_orden.desplegador(c, "--aplicar", "--desatendido"), t=600)
+        r = correr(_orden.desplegador(c, "--aplicar", "--desatendido", "--de", nombre), t=600)
         if r.returncode != SE_PERDERIAN:
             desplegados.add(c)
         for l in r.stdout.splitlines():

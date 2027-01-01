@@ -31,12 +31,6 @@ def con_captura(doble):
     return doble
 
 
-def test_la_ficha_lleva_a_comprobar_si_algo_cambio(abierto, con_captura):
-    html = abierto.get("/maquinas/201").get_data(as_text=True)
-    assert 'id="cambiados"' in html and "/maquinas/201/cambiados" in html
-    assert 'id="cambiados"' not in abierto.get("/maquinas/202").get_data(as_text=True), "202 no tiene capturas"
-
-
 def test_la_pagina_dice_cual_cambio_sin_ningun_valor(abierto, con_captura):
     r = abierto.get("/maquinas/201/cambiados")
     html = r.get_data(as_text=True)

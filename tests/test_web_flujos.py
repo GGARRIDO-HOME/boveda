@@ -29,7 +29,8 @@ def test_lista_de_secretos_con_filtros(nav):
 
 def test_ficha_de_secreto(nav):
     html = nav.get("/secretos/api_token").get_data(as_text=True)
-    assert "https://ejemplo.invalid/tokens" in html and "API_TOKEN" in html and "sin verificar" in html
+    assert "API_TOKEN" in html and "sin comparar" in html
+    assert "https://ejemplo.invalid/tokens" in nav.get("/secretos/api_token?ver=datos").get_data(as_text=True)
     assert nav.get("/secretos/no_existe").status_code == 404
     assert nav.get("/secretos/MAL").status_code == 404
 
@@ -45,13 +46,13 @@ def test_programas_y_etiqueta_agentes(nav):
 def test_ficha_de_programa_secreto_o_configuracion(nav):
     html = nav.get("/programas/tienda").get_data(as_text=True)
     assert re.search(r"API_TOKEN.*api_token", html, re.S)
-    assert re.search(r"LOG_LEVEL</code></td>\s*<td><span class=\"suave\">configuración", html)
+    assert "LOG_LEVEL" not in html and "<code>LOG_LEVEL</code>" in nav.get("/programas/tienda?ver=configuracion").get_data(as_text=True)
 
 
 def test_verificar_y_estado_en_ficha(nav, doble):
     assert nav.post("/salud/verificar").status_code == 302
     html = nav.get("/secretos/api_token").get_data(as_text=True)
-    assert ">OK<" in html
+    assert '<span class="ok">igual</span>' in html and "sin comparar" not in html
     assert ("verificar", None) in doble.llamadas
 
 
@@ -88,7 +89,7 @@ def test_asignar_secreto_nuevo(abierto, doble):
     m = yaml.safe_load(doble.texto_mapa)
     assert m["services"]["smtp_pass"]["destinos"] == [{"ct": 201, "servicio": "tienda", "var": "SMTP_PASS"}]
     assert "SMTP_PASS=${SECRET:smtp_pass}" in doble.plantillas["tienda"]
-    assert "Simular cambios" in r.get_data(as_text=True)
+    assert "Ver y aplicar</button>" in r.get_data(as_text=True) and 'name="servicio" value="tienda"' in r.get_data(as_text=True)
     assert ("huellas_regenerar",) in doble.llamadas
 
 
@@ -151,13 +152,14 @@ def test_programa_nuevo_con_secretos_en_un_solo_formulario(abierto, doble):
     """0.4.11: el programa, sus secretos (generado, pegado y uno que ya existe) y la plantilla, de una vez; después
     el ensayo de la entrega, con «Entregar». El CT no se toca hasta entonces."""
     existente = next(iter(yaml.safe_load(doble.texto_mapa)["services"]))
+    doble.sin_env.add(230)
     r = abierto.post("/programas/nuevo", {
         "servicio": "app-uno", "ct": "230", "ruta": "", "reinicio": "ninguno",
         "v0_var": "API_TOKEN", "v0_origen": "generado",
         "v1_var": "CLAVE_PROVEEDOR", "v1_origen": "pegado", "v1_valor": "valor-pegado-de-prueba-123",
         "v2_var": "OTRA", "v2_origen": "existente", "v2_secreto": existente})
     html = r.get_data(as_text=True)
-    assert r.status_code == 200 and "Programa app-uno creado con 3 secreto(s)" in html and "Entregar" in html
+    assert r.status_code == 200 and "Programa app-uno creado con 3 secreto(s)" in html and "Aplicar cambios</button>" in html
     assert "valor-pegado-de-prueba-123" not in html
     m = yaml.safe_load(doble.texto_mapa)
     assert m["despliegues"]["app-uno"] == {"ct": 230, "env": "/opt/app-uno/.env", "reinicio": "ninguno"}
@@ -536,11 +538,13 @@ def _aplicar(nav, ensayo, datos, aplicar):
 
 
 def test_la_ficha_tiene_sus_secciones_y_avisa_sin_pimienta(abierto):
-    html = abierto.get("/programas/tienda").get_data(as_text=True)
-    for ancla in ('id="datos"', 'id="valores"', 'id="variables"', 'id="otros-destinos"', 'id="peligro"'):
-        assert ancla in html, ancla
-    assert "Mover a otra máquina" in html and "Retirar el servicio" in html and "Reinicio" in html
-    assert "no se puede comprobar" in html               # sin pimienta: nada de valores
+    """0.17.0: cada sección, en su pestaña; solo se pinta la que se mira."""
+    todas = {"secretos": 'id="variables"', "configuracion": 'id="valores"', "ficheros": 'id="otros-destinos"', "ajustes": 'id="datos"'}
+    for ver, ancla in todas.items():
+        html = abierto.get(f"/programas/tienda?ver={ver}").get_data(as_text=True)
+        assert [a for a in todas.values() if a in html] == [ancla], ver
+    assert "Mover a otra máquina" in html and "Retirar…</button>" in html and "Después reinicia" in html
+    assert "no se puede comprobar" in abierto.get("/programas/tienda?ver=configuracion").get_data(as_text=True)     # sin pimienta
 
 
 def test_datos_ensayo_enseña_el_cambio_y_aplicar_lo_guarda_con_los_comentarios(abierto, doble):
@@ -657,9 +661,11 @@ def test_valores_fijar_quitar_y_añadir_con_pimienta(abierto_pim, doble):
 
 def test_la_ficha_no_muestra_valores_que_coinciden_con_el_vault(abierto_pim, doble):
     doble.plantillas["tienda"] += "FILTRADO=valor-api-de-prueba-123\n"
-    html = abierto_pim.get("/programas/tienda").get_data(as_text=True)
+    html = abierto_pim.get("/programas/tienda?ver=configuracion").get_data(as_text=True)
     assert "valor-api-de-prueba-123" not in html and "no se muestra" in html
     assert "LOG_LEVEL" in html and "info" in html                  # los que no coinciden sí se ven
+    assert "valor-api-de-prueba-123" not in abierto_pim.get("/programas/tienda/variables/FILTRADO").get_data(as_text=True)
+    assert 'value="info"' in abierto_pim.get("/programas/tienda/variables/LOG_LEVEL").get_data(as_text=True)
 
 
 def test_el_diff_oculta_lineas_con_valores_del_vault(abierto_pim, doble):
@@ -693,7 +699,7 @@ def test_destino_de_formato_se_ensaya_se_confirma_y_se_guarda(abierto, doble):
     e = yaml.safe_load(doble.texto_mapa)["services"]["api_token"]["destinos"]
     assert {"ct": 201, "servicio": "tienda", **_php()} in e
     assert any(x[0] == "ensayar_destino" for x in doble.llamadas)
-    ficha = abierto.get("/programas/tienda").get_data(as_text=True)
+    ficha = abierto.get("/programas/tienda?ver=ficheros").get_data(as_text=True)
     assert 'id="otros-destinos"' in ficha and "/opt/tienda/config.php" in ficha and "api_token" in ficha
 
 
@@ -750,7 +756,7 @@ def test_si_el_mapa_cambia_entre_ensayo_y_aplicar_409(abierto, doble):
 def test_entrega_incluye_los_destinos_de_formato_antes_del_desplegar(abierto, doble):
     _anadir_php(abierto)
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
-    assert "Se entregaría" in html and "/opt/tienda/config.php" in html
+    assert "Se parchea" in html and "/opt/tienda/config.php" in html
     r = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"})
     assert r.status_code == 200 and "Hecho" in r.get_data(as_text=True)
     llamadas = [x[0] for x in doble.llamadas]
@@ -761,7 +767,7 @@ def test_entrega_con_destino_de_formato_que_no_puede_no_deja_entregar(abierto, d
     _anadir_php(abierto)
     doble.vault["services"].pop("API_TOKEN")               # el ensayo ya no encuentra la clave
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
-    assert "No puede entregarse" in html and 'name="pendiente"' not in html
+    assert "No se puede aplicar hasta que se resuelva" in html and 'name="pendiente"' not in html
 
 
 def test_adoptar_muestra_la_huella_y_la_declara(abierto, doble):

@@ -1,58 +1,63 @@
 {% extends "base.html" %}
 {% set hoja = true %}
-{% block titulo %}Simulación en CT {{ ct }}{% endblock %}
+{% from "_plan.html" import en_ficheros %}
+{% block titulo %}Qué cambiaría en {{ servicio or donde }}{% endblock %}
 {% block contenido %}
-<h1>Simulación de cambios en {{ ('el CT ' ~ ct) if (ct|string).isdigit() else ct }}{{ ayuda("ensayo.que_es") }}</h1>
+<h1>Qué cambiaría en {{ servicio ~ " (" ~ donde ~ ")" if servicio else donde }}{{ ayuda("ensayo.que_es") }}</h1>
 {% if aviso %}<div class="aviso exito" role="status">{{ aviso }}</div>{% endif %}
-<p class="suave">Qué cambiaría en la máquina, solo con nombres de variables: los valores no se enseñan.{{ ayuda("ensayo.veredictos") }}</p>
-{% set QUE = {"IDENTICO": "Sin cambios: el CT ya tiene exactamente esto.",
-              "EQUIVALENTE": "Sin cambios de valores (solo de orden o formato).",
-              "PARCIAL": "El fichero existe y cambian algunas variables.",
-              "NUEVO": "El fichero aún no existe en el CT: se creará.",
-              "DIFF": "Cambian variables del fichero.",
-              "ERROR": "No se puede leer o escribir el fichero en el CT."} %}
-{% for b in bloques %}
-<div class="caja">
-  <h2>{{ b.servicio }} <span class="suave"><code>{{ b.ruta }}</code></span></h2>
-  <p><strong>{{ QUE.get(b.veredicto, b.veredicto) }}</strong> <span class="suave">({{ b.veredicto }})</span>{% if b.error %} · <span class="mal">{{ b.error }}</span>{% endif %}</p>
-  {% if b.diff %}<p>Cambian: {{ b.diff|join(", ") }}</p>{% endif %}
-  {% if b.solo_tpl %}<p>Nuevas (solo en la plantilla): {{ b.solo_tpl|join(", ") }}</p>{% endif %}
-  {% if b.solo_ct %}<p class="ojo">Solo en la máquina (se perderán al aplicar): {{ b.solo_ct|join(", ") }} ·
-    <a href="{{ url_for('adoptar', ct=ct) }}">importarlas</a></p>{% endif %}
-  {% for n in b.notas or [] %}<p class="suave">{{ n }}</p>{% endfor %}
+{% if hay %}<p class="suave">Lo que escribiría la bóveda, solo con nombres: los valores no se enseñan.</p>{% endif %}
+{% set varios = bloques|length > 1 %}
+{# 0.17.0: un solo formulario, con una casilla por servicio si hay varios. Se escribe y se reinicia lo marcado, y nada más. #}
+<form method="post" action="{{ url_for('entregar_aplicar') }}" id="aplicar">
+<input type="hidden" name="_csrf" value="{{ csrf }}">{% if pendiente %}<input type="hidden" name="pendiente" value="{{ pendiente }}">{% endif %}
+{% for b in bloques %}{% set suyos = formateados|selectattr("servicio", "equalto", b.servicio)|list %}
+<div class="caja servicio-plan" data-servicio="{{ b.servicio }}" data-veredicto="{{ b.veredicto }}">
+  {% if varios and pendiente %}<label class="casilla"><input type="checkbox" name="servicio" value="{{ b.servicio }}"{% if b.marcado %} checked{% endif %}> <strong>{{ b.servicio }}</strong></label>
+  {% else %}<h2>{{ b.servicio }}</h2>{% if pendiente %}<input type="hidden" name="servicio" value="{{ b.servicio }}">{% endif %}{% endif %}
+  {% if b.error or b.veredicto == "ERROR" %}<p class="mal">No se pudo comparar: {{ b.error or "no se puede leer o escribir su fichero" }}</p>
+  {% else %}
+  <ul class="sitios">
+    {% if not b.cambia %}<li>Su fichero ya tiene lo que dice la bóveda.</li>{% endif %}
+    {% if b.veredicto == "NUEVO" %}<li>Su fichero aún no existe: se creará.</li>{% endif %}
+    {% if b.diff %}<li>Cambian: {{ b.diff|join(", ") }}</li>{% endif %}
+    {% if b.solo_tpl %}<li>Se añaden: {{ b.solo_tpl|join(", ") }}</li>{% endif %}
+    {% if b.solo_ct %}<li class="ojo">Solo están en la máquina y se perderían: {{ b.solo_ct|join(", ") }}</li>{% endif %}
+    {% for f in suyos %}<li class="{{ 'mal' if not f.info.ok }}">{{ f.secreto }}: {{ f.info.texto or f.info.motivo }}</li>{% endfor %}
+    {% for n in b.notas or [] %}<li class="suave">{{ n }}</li>{% endfor %}
+  </ul>
+  <p class="suave">{% if not b.cambia and not b.marcado %}No se toca{{ " salvo que lo marques" if varios }}.{% elif b.reinicio == "ninguno" %}La bóveda no lo reinicia: hazlo tú después para que use lo nuevo.{% else %}Se reinicia al aplicar.{% endif %} <code>{{ b.ruta }}</code></p>
+  {% endif %}
 </div>
 {% endfor %}
-{% for f in formateados or [] %}
-<div class="caja">
-  <h2>{{ f.secreto }} <span class="suave"><code>{{ f.formato }}</code> <code>{{ f.fichero }}</code></span></h2>
-  <p><strong class="{{ 'ok' if f.info.ok else 'mal' }}">{{ 'Se entregaría' if f.info.ok else 'No puede entregarse' }}</strong></p>
-  <pre>{{ f.info.texto or f.info.motivo }}</pre>
-</div>
-{% endfor %}
-{% if pendiente %}
-{# 0.8.14 (A1): sin «¿Seguro?»: la simulación de arriba ya es la confirmación. 0.9.9: salvo si se pierde algo. #}
-<form method="post" action="{{ url_for('entregar_aplicar') }}">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="pendiente" value="{{ pendiente }}">
+{% if sueltos %}<div class="caja" id="sueltos"><h2>Ficheros sueltos</h2>
+  <ul class="sitios">{% for f in sueltos %}<li class="{{ 'mal' if not f.info.ok }}">{{ f.secreto }}: {{ f.info.texto or f.info.motivo }}</li>{% endfor %}</ul>
+  <p class="suave">Se escriben al aplicar. La bóveda no sabe qué servicio los usa: si alguno los lee al arrancar, reinícialo tú{{ " o márcalo arriba" if varios }}.</p></div>{% endif %}
+
+{% if not pendiente %}<p class="mal">No se puede aplicar hasta que se resuelva el error.</p>
+{% else %}
   {% if ajenos %}
   <div class="aviso grave" id="secretos-ajenos" role="alert">
     <p><strong>La plantilla pide secretos que el mapa no destina a ese programa:</strong></p>
-    <ul>{% for s, n in ajenos %}<li><code>{{ n }}</code> en {{ s }}</li>{% endfor %}</ul>
+    <ul>{% for s, ns in ajenos.items() %}{% for n in ns %}<li><code>{{ n }}</code> en {{ s }}</li>{% endfor %}{% endfor %}</ul>
     <p>Al aplicar se escribirían en esta máquina. Si no lo pusiste tú, no apliques: mira el historial de la plantilla.</p>
-    <label><input type="checkbox" name="entregar_ajenos" value="1" required> Sí, ese programa tiene que recibirlos</label>
+    <label class="casilla"><input type="checkbox" name="entregar_ajenos" value="1"{% if not varios %} required{% endif %}> Sí, ese programa tiene que recibirlos</label>
   </div>
   {% endif %}
-  {% if perdidas %}
+  {% if perdidas %}{% set lista = perdidas.values()|sum(start=[])|unique|list %}
   <div class="aviso grave" id="se-perderian" role="alert">
-    <p><strong>Al aplicar se quitarán de la máquina {{ perdidas|length }} variable(s) que la bóveda no conoce:</strong>
-      {% for v in perdidas %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+    <p><strong>Al aplicar se quitarán de la máquina {{ lista|length }} variable(s) que la bóveda no conoce:</strong>
+      {% for v in lista %}<code>{{ v }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
       Si la aplicación las usa, dejará de tenerlas.</p>
-    <p><a class="boton" href="{{ url_for('adoptar', ct=ct) }}">Importarlas antes</a></p>
-    <label><input type="checkbox" name="quitar_solo_ct" value="1" required> Sí, sobran: quitarlas de la máquina</label>
+    <p><a class="boton" href="{{ url_for('adoptar', ct=ct) }}">Guardarlas antes en la bóveda</a></p>
+    <label class="casilla"><input type="checkbox" name="quitar_solo_ct" value="1"{% if not varios %} required{% endif %}> Sí, sobran: quitarlas de la máquina</label>
   </div>
-  <button type="submit" class="peligro">Aplicar y quitar {{ perdidas|length }} variable(s)</button>{{ ayuda("glosario.entregar") }}
+  <button type="submit" class="peligro">{{ "Aplicar lo marcado" if varios else "Aplicar y quitar " ~ lista|length ~ " variable(s)" }}</button>{{ ayuda("glosario.entregar") }}
+  {% elif hay %}<button type="submit">{{ "Aplicar lo marcado" if varios else "Aplicar cambios" }}</button>{{ ayuda("glosario.entregar") }}
   {% else %}
-  <button type="submit">Aplicar cambios</button>{{ ayuda("glosario.entregar") }}
+  <div class="aviso exito" role="status" id="nada-que-aplicar">Todo coincide: no hay nada que aplicar.</div>
+  <p class="suave">Si un servicio sigue con lo de antes, {{ "márcalo y " if varios }}vuelve a escribir su fichero y reinícialo.</p>
+  <button type="submit" class="secundario">Reiniciar igualmente</button>
   {% endif %}
+{% endif %}
 </form>
-{% else %}<p class="mal">El ensayo tiene errores: no se puede entregar.</p>{% endif %}
 {% endblock %}

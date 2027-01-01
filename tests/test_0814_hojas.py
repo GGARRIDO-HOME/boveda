@@ -26,8 +26,9 @@ def test_la_base_carga_hoja_js_despues_de_confirmar_js(nav):
 
 def test_la_ficha_abre_sus_acciones_en_hoja(abierto):
     html = abierto.get("/secretos/api_token").get_data(as_text=True)
-    for accion in ("rotar", "valor", "revelar", "retirar"):
+    for accion in ("rotar", "valor", "revelar"):
         assert re.search(rf'href="/secretos/api_token/{accion}"[^>]*data-hoja', html), accion
+    assert re.search(r'href="/secretos/api_token/retirar"[^>]*data-hoja', abierto.get("/secretos/api_token?ver=datos").get_data(as_text=True))
     assert "data-hoja" not in _main(html)                                           # la ficha es un sitio: página
 
 

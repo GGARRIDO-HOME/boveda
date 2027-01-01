@@ -120,7 +120,7 @@ def test_el_desplegador_dice_el_secreto_ajeno_y_la_web_lo_entiende(datos, monkey
 
 def test_cambiar_un_valor_no_arrastra_un_secreto_ajeno(abierto, doble, monkeypatch):
     from boveda.motor.contrato import Resultado
-    monkeypatch.setattr(doble, "previa", lambda ct, clave: Resultado(D.SE_PERDERIAN, "tienda: NOTAS_CLAVE"))
+    monkeypatch.setattr(doble, "previa", lambda ct, clave, de="": Resultado(D.SE_PERDERIAN, "tienda: NOTAS_CLAVE"))
     html = abierto.post("/secretos/tienda_db/valor/ensayo", {"origen": "pegado", "valor": "otro-valor-largo-1"}
                         ).get_data(as_text=True)
     r = abierto.post("/secretos/tienda_db/valor/aplicar", {"pendiente": _pendiente(html)})

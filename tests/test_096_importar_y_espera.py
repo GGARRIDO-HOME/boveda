@@ -68,7 +68,7 @@ def test_si_la_simulacion_falla_lo_importado_se_queda(abierto, doble, monkeypatc
                                       "modo_VIEJA_SOLO_CT": "externa"})
     assert r.status_code == 303 and "VIEJA" in doble.vault["services"]
     html = abierto.get("/maquinas/201").get_data(as_text=True)
-    assert "No se pudo volver a simular la máquina" in html
+    assert "No se pudo volver a comparar la máquina" in html
 
 
 def test_la_configuracion_sola_tambien_va_a_la_ficha(abierto, doble):

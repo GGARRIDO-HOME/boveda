@@ -58,7 +58,7 @@ def test_la_infraestructura(abierto):
     assert "SSH directo" in html                 # el doble no tiene topología ni nodos conectados
     assert 'href="/conectar"' in html             # 0.8.14: un solo «Conectar equipo»
     # revisión de diseño: «Todo en orden» no puede salir encima de máquinas que nunca se ensayaron
-    assert "Todo en orden" not in html and "2 máquina(s) con servicios sin comprobar" in html
+    assert "Todo en orden" not in html and "2 sin comparar todavía" in html
     assert re.search(r'Por revisar <span class="cuenta">2</span>', html)
     mapa = abierto.get("/infraestructura?vista=mapa&sel=maq:201").get_data(as_text=True)
     assert 'id="detalle"' in mapa and 'href="/maquinas/201"' in mapa and '<g class="cables">' in mapa
@@ -92,7 +92,7 @@ def test_la_pagina_de_una_maquina(abierto):
     abierto.post("/entregar/ensayo", {"ct": "201"})     # 0.8.14 (A8): «Importar» junta lo que vio la simulación
     html = abierto.get("/maquinas/201").get_data(as_text=True)
     assert "<h1>CT 201" in html and 'href="/programas/tienda"' in html
-    assert "Simular cambios</button>" in html and 'href="/programas/nuevo?ct=201"' in html
+    assert "Comparar ahora</button>" in html and 'href="/programas/nuevo?ct=201"' in html
     assert 'href="/adoptar/201"' in html
     assert '<nav class="migas"' in html and 'href="/infraestructura"' in html.split('<nav class="migas"', 1)[1]
     for malo in ("999", "0201", "Web1", "a b"):
@@ -100,9 +100,9 @@ def test_la_pagina_de_una_maquina(abierto):
 
 
 def test_la_maquina_dice_lo_que_dio_el_ultimo_ensayo(abierto):
-    assert "Sin comprobar" in abierto.get("/maquinas/201").get_data(as_text=True)
+    assert "Aún no se ha comparado" in abierto.get("/maquinas/201").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})                  # el doble da PARCIAL en el 201
-    assert "Diferencias detectadas" in abierto.get("/maquinas/201").get_data(as_text=True)
+    assert "1 cosa por decidir" in abierto.get("/maquinas/201").get_data(as_text=True)
     html = abierto.get("/infraestructura").get_data(as_text=True)
     assert re.search(r'<span class="punto p-leve" aria-hidden="true"></span><a href="/maquinas/201">', html)
 
@@ -110,14 +110,14 @@ def test_la_maquina_dice_lo_que_dio_el_ultimo_ensayo(abierto):
 def test_sin_desbloquear_se_ve_el_arbol_pero_no_las_acciones(nav):
     html = nav.get("/infraestructura").get_data(as_text=True)
     assert 'href="/maquinas/201"' in html and "Añadir servicio" not in html
-    assert "Simular cambios</button>" not in nav.get("/maquinas/201").get_data(as_text=True)
+    assert "Comparar ahora</button>" not in nav.get("/maquinas/201").get_data(as_text=True)
 
 
 def test_el_programa_lleva_migas_hasta_su_maquina(abierto):
     html = abierto.get("/programas/tienda").get_data(as_text=True)
     migas = html.split('<nav class="migas"', 1)[1].split("</nav>", 1)[0]
     assert 'href="/infraestructura"' in migas and 'href="/maquinas/201"' in migas and '<span aria-current="page">tienda' in migas
-    assert "Simular cambios en CT 201" in html and "Cómo se entrega" in html
+    assert "Comparar ahora</button>" in html and "Cómo se entrega" in abierto.get("/programas/tienda?ver=ajustes").get_data(as_text=True)
 
 
 def test_el_secreto_lleva_migas_a_la_lista(abierto):
@@ -198,9 +198,8 @@ def test_tras_entregar_la_maquina_sale_entregada(abierto, doble):
     r = abierto.post("/entregar/aplicar", {"pendiente": pendiente})
     assert r.status_code == 200 and 'href="/maquinas/201"' in r.get_data(as_text=True)     # «Volver», a la máquina
     # 0.8.14 (A2): tras entregar se vuelve a simular: la máquina dice lo que de verdad hay, no «Aplicado».
-    cab = abierto.get("/maquinas/201").get_data(as_text=True).split("<h1>", 1)[1].split("</h1>")[0]
-    assert "Al día" in cab
+    assert "Todo coincide con la bóveda" in abierto.get("/maquinas/201").get_data(as_text=True)
     assert "con cambios sin entregar" not in abierto.get("/infraestructura").get_data(as_text=True)
     assert "con cambios sin entregar" not in abierto.get("/salud").get_data(as_text=True)
     abierto.post("/entregar/ensayo", {"ct": "201"})            # un ensayo nuevo vuelve a mandar
-    assert "Aplicado" not in abierto.get("/maquinas/201").get_data(as_text=True).split("<h1>", 1)[1].split("</h1>")[0]
+    assert "Aplicado" not in abierto.get("/maquinas/201").get_data(as_text=True)

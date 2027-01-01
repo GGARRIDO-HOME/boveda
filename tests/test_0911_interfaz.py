@@ -27,7 +27,7 @@ def _partido(doble):
 
 def test_un_secreto_partido_esta_en_el_vault(abierto, doble):
     _partido(doble)
-    ficha = abierto.get("/secretos/pdm_tokens").get_data(as_text=True)
+    ficha = abierto.get("/secretos/pdm_tokens?ver=datos").get_data(as_text=True)
     assert re.search(r"Guardado en la bóveda.*?<dd>sí</dd>", ficha, re.S), ficha
     lista = abierto.get("/secretos").get_data(as_text=True)
     fila = re.search(r"pdm_tokens</a>.*?</tr>", lista, re.S).group(0)
@@ -41,7 +41,7 @@ def test_un_prefijo_no_basta(abierto, doble):
     """pdm_tokensX__n5 no es una subclave de pdm_tokens."""
     doble.texto_mapa = doble.texto_mapa.replace("infrastructure:\n", "infrastructure:\n" + PARTIDO, 1)
     doble.vault["infrastructure"]["pdm_tokensx__n5"] = "a"
-    ficha = abierto.get("/secretos/pdm_tokens").get_data(as_text=True)
+    ficha = abierto.get("/secretos/pdm_tokens?ver=datos").get_data(as_text=True)
     assert re.search(r"Guardado en la bóveda.*?<dd>no</dd>", ficha, re.S)
 
 
@@ -63,7 +63,7 @@ def _sin_formato(doble):
 
 def test_un_destino_sin_formato_sale_y_se_puede_editar(abierto, doble):
     _sin_formato(doble)
-    ficha = abierto.get("/programas/tienda").get_data(as_text=True)
+    ficha = abierto.get("/programas/tienda?ver=ficheros").get_data(as_text=True)
     otros = ficha[ficha.index('id="otros-destinos"'):]
     assert "/var/www/html/config/config.php" in otros and "sin formato" in otros
     assert "/programas/tienda/destinos/api_token/1" in otros
@@ -82,7 +82,7 @@ def test_un_destino_sin_formato_sale_y_se_puede_editar(abierto, doble):
 def test_un_env_sin_formato_no_sale_entre_los_otros(abierto, doble):
     doble.texto_mapa = doble.texto_mapa.replace(
         "      var: API_TOKEN\n", "      var: API_TOKEN\n      fichero: /opt/tienda/.env\n", 1)
-    ficha = abierto.get("/programas/tienda").get_data(as_text=True)
+    ficha = abierto.get("/programas/tienda?ver=ficheros").get_data(as_text=True)
     otros = ficha[ficha.index('id="otros-destinos"'):]
     assert "/opt/tienda/.env" not in otros.split("</section>")[0]
 

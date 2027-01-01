@@ -75,13 +75,15 @@ def create_app(config: Config | None = None, motor: Motor | None = None, reloj=N
             motor = MotorPaquete(config)
     AY.registrar(app)
     PRE.registrar(app)
+    from . import comparar as CMP
     app.context_processor(lambda: {"modo_taller": config.modo == "taller", "modo_personal": config.modo == "personal"})
     auditoria = Auditoria(config.auditoria)
     app.extensions["boveda"] = {
         "motor": motor, "reloj": reloj, "sesiones": S.Sesiones(reloj),
         "limitador": S.Limitador(reloj, config.intentos, config.ventana_min * 60),
         "auditoria": auditoria, "rechazos": Rechazos(auditoria, reloj), "diario": Diario(config.diario),
-        "ensayos": CacheEnsayos(config.estado / "ensayos.json"), "verificacion": {},
+        # 0.17.0: «verificacion» ya no se pierde al reiniciar (comparar.Comparaciones, comparaciones.json).
+        "ensayos": CacheEnsayos(config.estado / "ensayos.json"), "verificacion": CMP.Comparaciones(config.estado / "comparaciones.json"),
         # 0.8.14 (A8): lo último que vio Explorar en cada máquina (rutas y nombres de variables; nunca un valor).
         "exploraciones": CacheEnsayos(config.estado / "exploraciones.json"),
         "copias": {}, "barrido": {"ultimo": -1e9},
@@ -210,6 +212,12 @@ def motor() -> Motor:
 
 def ahora() -> float:
     return ext("reloj")()
+
+
+def apartado(validos: tuple) -> str:
+    """0.17.0: la pestaña que se pide (`?ver=`) en una ficha por apartados; si no es ninguna de las suyas, la primera."""
+    v = request.args.get("ver", "")
+    return v if v in validos else validos[0]
 
 
 def por() -> str:
@@ -417,15 +425,28 @@ def despliegues(mapa=None) -> dict:
             if isinstance(v, dict) and DESP.destino_ok(v.get("ct"))}
 
 
+def nodos_conectados() -> dict:
+    from . import nodos_conexion as NC
+    try:
+        return NC.cargar(cfg().estado)
+    except NC.ErrorNodos:
+        return {}                               # la página «Nodos» dice por qué; el árbol sale sin ellos
+
+
+def capturable(captura: list, seccion: str) -> bool:
+    """¿Sabe la bóveda leer ese secreto de su máquina y quedarse con él desde la web? 0.10.0: además de una variable de un .env, un
+    fichero suelto (el token del CI del CT 917). Los de infrastructure no: guardarlos pide la clave «infra», que aquí no está."""
+    tipo = captura[1] if len(captura) > 1 else ""
+    if tipo == "env_key":
+        return len(captura) == 5
+    return seccion == "services" and len(captura) == {"entrecomillado": 5, "fichero": 4, "fichero_b64": 4}.get(tipo, 0)
+
+
 def arbol() -> dict:
     """0.4.15: la infraestructura como árbol (boveda/infra.py): nodo → máquina → programas → secretos."""
     from . import nodos_conexion as NC
-    try:
-        conectados = NC.cargar(cfg().estado)
-    except NC.ErrorNodos:
-        conectados = {}                         # la página «Nodos» dice por qué; el árbol sale sin ellos
     from . import destinos as DS
-    return INF.construir(despliegues(), INF.leer_topologia(cfg().datos), conectados, secretos(),
+    return INF.construir(despliegues(), INF.leer_topologia(cfg().datos), nodos_conectados(), secretos(),
                          ext("ensayos").leer(), NC.ofrecidos(cfg().estado), NC.cargar_inventario(cfg().estado),
                          DS.cargar_seguro(cfg().estado))
 
@@ -585,12 +606,6 @@ def veredicto_verificacion(ok: bool, filas: list) -> dict:
             "cuadra": not graves and not sin and not rara}
 
 
-def guardar_verificacion(r, filas) -> dict:
-    v = {"cuando": datetime.datetime.now().isoformat(timespec="seconds"), **veredicto_verificacion(r.ok, filas)}
-    ext("verificacion")["todo"] = v
-    return v
-
-
 def _en_vault(clave: str, claves) -> bool:
     return clave in claves or any(str(c).startswith(clave + "__") for c in claves)
 
@@ -634,6 +649,11 @@ def _huella_publica(e: dict) -> str:
 
 
 MAX_ACTIVIDAD = 2000
+# 0.17.0: lo que dice una fila de la comparación (motor/verificacion/vivo.py), para una persona.
+ESTADO_DESTINO = {"OK": ("igual", "ok"), "DISTINTO": ("tiene otro valor", "mal"), "RANCIO": ("falta reiniciar", "ojo"),
+                  "PENDIENTE": ("falta reiniciar", "ojo"), "NO EXISTE": ("falta su fichero", "mal"), "NO CAPTURADO": ("tiene otro valor", "mal"),
+                  "SIN RESPUESTA": ("su máquina no contestó", ""), "n/d": ("no se puede mirar desde aquí", ""),
+                  "BLOQUEADO": ("no se puede mirar desde aquí", ""), "MANUAL": ("lo escribes tú", "")}
 COPIA_BOVEDA = re.compile(r"\.bak-[0-9]{8}-[0-9]{6}$")    # la copia previa que deja «Entregar»
 
 # 0.5.1 (I1, I2, I4): la lista de Secretos. Accesos rápidos (`estado`), orden de la tabla y «viejo».
@@ -804,7 +824,10 @@ def programa(svc: str) -> dict:
 
 
 def ensayar(ct: int):
-    r, bloques = motor().ensayo(ct, g.sesion.clave())
+    return guardar_ensayo(ct, *motor().ensayo(ct, g.sesion.clave()))
+
+
+def guardar_ensayo(ct, r, bloques: list) -> tuple:
     if not bloques:
         # El motor ya tapa los valores; de su salida solo se enseña la última línea con texto (el motivo).
         lineas = [l.strip() for l in (r.texto or "").splitlines() if l.strip()]
@@ -815,17 +838,20 @@ def ensayar(ct: int):
     return r, bloques
 
 
-def comprobar_entregadas(cts) -> list:
+def comprobar_entregadas(cts, solo=None) -> list:
     """0.8.14 (A2): tras entregar, vuelve a simular (solo lectura) cada máquina tocada y dice si quedó idéntica o
     cuál es su diferencia real. No entrega nada: solo ensaya. -> [{ct, estado, texto, clase, diferencias}]."""
+    from . import comparar as CMP
     filas = []
     for ct in dict.fromkeys(cts):
-        _, bloques = ensayar(ct)
+        _, bloques = CMP.una(ct)                # 0.17.0: también lo que usa el proceso, no solo el fichero
+        if solo is not None:                    # de lo que no se ha aplicado no se dice nada aquí: ya sale en la ficha
+            bloques = [b for b in bloques if b.get("servicio") in solo]
         estado = INF.estado_de(bloques)
         texto, clase = ("Idéntica", "ok") if estado == "al_dia" else INF.ESTADOS[estado]
         diferencias = [f"{b.get('servicio')} · {b.get('ruta')}: {b.get('error') or b.get('veredicto')}"
                        for b in bloques if b.get("veredicto") not in INF.AL_DIA or b.get("error")]
-        filas.append({"ct": ct, "estado": estado, "texto": texto, "clase": clase, "diferencias": diferencias})
+        filas.append({"ct": ct, "donde": INF.etiqueta(ct, INF.leer_topologia(cfg().datos))[1], "estado": estado, "texto": texto, "clase": clase, "diferencias": diferencias})
     return filas
 
 
@@ -1040,7 +1066,7 @@ def _nombres_secretos() -> list:
 def _ensayo_formateado(nombre: str, i: int, d: dict) -> dict:
     _, info = motor().ensayar_destino({k: d[k] for k in CAMPOS_ENSAYO_DESTINO if d.get(k) is not None})
     return {"secreto": nombre, "indice": i, "formato": d["formato"], "fichero": d.get("fichero") or "—", "ct": d.get("ct"),
-            "info": info}
+            "servicio": d.get("servicio") or "", "var": str(d.get("var") or d.get("clave") or d["formato"]), "info": info}
 
 
 def en_su_fichero(nombre: str) -> tuple:
@@ -1327,7 +1353,7 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
     for ct in p.datos["cts"]:
         # Solo si se NEGARÍA: una máquina que no contesta ya sale en rojo en el ensayo, y cambiar el valor es a veces lo
         # urgente (el anterior ya está revocado).
-        r = motor().previa(ct, clave)
+        r = motor().previa(ct, clave, nombre)
         if r.rc == SE_PERDERIAN:
             raise Conflicto(f"No se ha cambiado nada, ni siquiera el vault: no se podría desplegar en {ct}. "
                             f"{r.texto.strip()[-400:]}")
@@ -1369,7 +1395,7 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
         if any(d["formato"] == "clave_ssh" for _, d in suyos):
             avisos.append(SSH_NO_REINICIA)
         for ct in p.datos["cts"]:
-            rr = motor().desplegar(ct, clave)
+            rr = motor().desplegar(ct, clave, de=nombre)        # 0.17.0: de esa máquina, solo los servicios que lo usan
             ext("diario").paso(op, str(ct), "aplicado" if rr.ok else "fallo")
             resultados.append({"ct": ct, "ok": rr.ok, "texto": rr.texto})
             ok &= rr.ok
@@ -1613,6 +1639,7 @@ def pendiente_vigente(tipo: str) -> S.Pendiente:
 
 # ── Rutas ─────────────────────────────────────────────────────────────────────
 def _registrar(app: Flask) -> None:
+    from . import comparar as CMP
 
     @app.before_request
     def antes():
@@ -1908,9 +1935,9 @@ def _registrar(app: Flask) -> None:
             ("vistas_web.claves_ssh", "naranja", "ssh", "Claves SSH", VW.cifra_claves(claves, hoy)),
         ]
         # 0.8.14 (A4): «Poner al día» arriba cuando hay más de una cosa que la bóveda puede hacer sola.
-        solas = {x["clave"] for x in todo} & {"aceptar", "huellas", "sin_simular", "verificacion", "diferencias"}
+        solas = {x["clave"] for x in todo} & {"aceptar", "huellas", "sin_comparar", "comparacion_rara"}
         return render_template("inicio.html", arbol=a, pendientes=PEN.visibles(todo), cifras=cifras,
-                               verificacion=ext("verificacion").get("todo"), ocupado=motor().ocupado(),
+                               comparado=CMP.resumen(todo), ocupado=motor().ocupado(),
                                al_dia=len(solas) > 1, novedades={**NOV.ver(), **NOV.ultima()})
 
     @app.post("/novedades")
@@ -1968,8 +1995,40 @@ def _registrar(app: Flask) -> None:
             abort(404)
         return _pagina_maquina(destino, m)
 
+    def _secretos_de(destino: str, cosas: list) -> list:
+        """Los secretos que van a una máquina, cada uno con dónde se usa y cómo está (según lo último que se comparó)."""
+        mal = {}
+        comparados = {b.get("servicio") for b in (ext("ensayos").leer().get(destino) or {}).get("bloques", [])}
+        for x in cosas:
+            if x["tipo"] == "maquina":
+                mal[x["secreto"]] = ("cambió en la máquina", "ojo")
+            elif x["tipo"] == "fichero":
+                mal[x["secreto"]] = ("falta su fichero" if x["falta"] else "su fichero tiene otro valor", "mal")
+            else:
+                texto = {"aplicar": "sin aplicar", "reiniciar": "falta reiniciar"}.get(x["tipo"])
+                for v in x["vars"] if texto else ():
+                    mal.setdefault((x["svc"], v), (texto, "ojo"))
+        filas = {}
+        for f in ext("verificacion").lugar(destino).get("filas") or []:
+            filas[str(f.get("var"))] = ESTADO_DESTINO.get(f.get("estado"))
+        out = []
+        for s in secretos():
+            ds = [d for d in s["destinos"] if str(d.get("ct")) == destino]
+            if not ds:
+                continue
+            est = mal.get(s["nombre"]) or next((mal[k] for d in ds if (k := (d.get("servicio"), d.get("var"))) in mal), None)
+            if est is None and all(d.get("formato") for d in ds):
+                est = filas.get(s["nombre"]) or filas.get(str(ds[0].get("var") or ds[0].get("clave") or ds[0]["formato"])) or ("sin comparar", "")
+            if est is None:
+                est = ("igual", "ok") if any(d.get("servicio") in comparados for d in ds) else ("sin comparar", "")
+            if not s["en_vault"]:
+                est = ("falta en la bóveda", "mal")
+            out.append({"nombre": s["nombre"], "est": est,
+                        "donde": sorted({str(d.get("servicio") or d.get("fichero") or "—") for d in ds})})
+        return sorted(out, key=lambda x: (x["est"][1] in ("ok", ""), x["nombre"]))
+
     def _pagina_maquina(destino, m, codigo=200, **extra):
-        bloques = (ext("ensayos").leer().get(destino) or {}).get("bloques", [])
+        """0.17.0: la ficha por apartados (`ver`): servicios, secretos y acceso. Arriba, su estado y lo que hay que decidir."""
         usados = {d["env"] for d in despliegues().values() if str(d["ct"]) == destino}
         enteros = enteros_de(destino)
         abre = False
@@ -1978,11 +2037,13 @@ def _registrar(app: Flask) -> None:
             abre = bool(_publicas_de(g.sesion.clave()) & set(e.get("destinatarios", [])))
         from . import pendiente as PEN
         try:
-            pend = [x for x in PEN.visibles(PEN.calcular(arbol())) if x.get("en") == f"maq:{destino}"]
+            # Lo de comparar ya sale arriba, con sus botones: aquí, lo demás que esté pendiente en esta máquina.
+            pend = [x for x in PEN.visibles(PEN.calcular(arbol())) if x.get("en") == f"maq:{destino}" and x["clave"] != "diferencias"]
         except Exception:                                   # noqa: BLE001 - la ficha no se cae por lo pendiente
             log.exception("pendiente de la máquina")
             pend = []
-        if "encontrados" not in extra and desbloqueada():
+        buscado = "encontrados" in extra
+        if not buscado and desbloqueada():
             # 0.8.14 (A8): lo que vio Explorar la última vez, con su fecha: no hay que repetirlo para verlo.
             guardado = ext("exploraciones").leer().get(destino) or {}
             datos = guardado.get("bloques") if isinstance(guardado.get("bloques"), dict) else None
@@ -1990,33 +2051,23 @@ def _registrar(app: Flask) -> None:
                 extra.update(encontrados=datos.get("encontrados") or [], compose=datos.get("compose") or [],
                              systemd=datos.get("systemd") or [], avisos_exploracion=datos.get("avisos") or [],
                              explorado=guardado.get("cuando"))
-        solo_maquina = []
-        if desbloqueada() and m.get("programas"):
-            por_fichero = {}
-            for v in _solo_ct(destino):
-                por_fichero.setdefault((v["servicio"], v["ruta"]), []).append(v["var"])
-            solo_maquina = [{"servicio": k[0], "ruta": k[1], "variables": vs} for k, vs in por_fichero.items()]
         from . import niveles as NV
         nivel = NV.nivel(cfg().estado, destino)                 # 0.9.1: el que dijo la máquina la última vez
         sin_canal = nivel == "root" and not _hay_canal()
         from . import quien_entra as QE
+        from . import vistas_web as VW
         claves_cuando, lugares = QE.cargar(cfg().estado)
         claves_maquina = lugares.get(destino) if claves_cuando else None        # 0.9.1: lo último que dijo
+        entran_aqui = VW.que_entran_en(destino) if claves_maquina else []
         hecho = HECHOS.pop(g.sesion.sid, None) if desbloqueada() else None
-        capturados = 0                                          # 0.9.8: «Secretos que cambiaron en la máquina»
-        if desbloqueada():
-            try:
-                mapa = motor().mapa()
-                capturados = sum(1 for s in ("services", "infrastructure") for e in (mapa.get(s) or {}).values()
-                                 if isinstance(e, dict) and (e.get("captura") or [None])[0] is not None
-                                 and str(e["captura"][0]) == destino)
-            except Exception:                               # noqa: BLE001 - la ficha no se cae por esto
-                log.exception("secretos capturados de la máquina")
-        return render_template("maquina.html", m=m, bloques=bloques, hecho=hecho, capturados=capturados, ESTADOS=INF.ESTADOS, usados=usados,
-                               migas=migas_de(destino)[:-1], es_ct=m["tipo"] in ("CT", "VM"), enteros=enteros,
-                               enteros_abre=abre, pendientes=pend, solo_maquina=solo_maquina, nivel=nivel,
+        est = CMP.estado(destino)
+        return render_template("maquina.html", m=m, hecho=hecho, ESTADOS=INF.ESTADOS, usados=usados, est=est, frase=CMP.frase,
+                               ver=apartado(("servicios", "secretos", "acceso")), secretos=_secretos_de(destino, est["cosas"]),
+                               de_svc=CMP.por_servicio(est["cosas"]), buscado=buscado,
+                               migas=migas_de(destino)[:-1], enteros=enteros,
+                               enteros_abre=abre, pendientes=pend, nivel=nivel,
                                nivel_que=NV.QUE_PUEDE, sin_canal=sin_canal, claves_maquina=claves_maquina,
-                               claves_cuando=claves_cuando,
+                               claves_cuando=claves_cuando, entran_aqui=entran_aqui,
                                orden_nivel=lambda n: NV.orden_consola("local" if m["tipo"] == "Destino" else destino, n),
                                **extra), codigo
 
@@ -2213,7 +2264,7 @@ def _registrar(app: Flask) -> None:
             texto += " " + aviso
         if solo_lectura_motivo():
             return redirect(url_for("ver_programa", svc=svc))
-        return _pagina_ensayo(ctv, texto)
+        return _pagina_ensayo(ctv, texto, svc)
 
     @app.get("/salud")
     def salud():
@@ -2265,11 +2316,11 @@ def _registrar(app: Flask) -> None:
 
     # ── 0.8.14 (A4): «Poner al día» en un solo trabajo ──────────────────────
     # Tras traer datos, aceptar o instalar una versión: aceptar (con la frase, una vez), regenerar las huellas,
-    # comprobar la coherencia, simular todas las máquinas, comprobar los destinos y actualizar el inventario de los
-    # nodos. Se para en el primer paso que falla y dice cuál; lo que encuentra (una diferencia) no es un fallo.
+    # comprobar la coherencia, comparar todas las máquinas y actualizar el inventario de los nodos. Se para en el primer
+    # paso que falla y dice cuál; lo que encuentra (una diferencia) no es un fallo.
     PASOS_AL_DIA = (("aceptar", "Aceptar la versión y los datos"), ("huellas", "Regenerar las huellas"),
-                    ("coherencia", "Comprobar la coherencia"), ("simular", "Simular todas las máquinas"),
-                    ("destinos", "Comprobar los destinos"), ("nodos", "Actualizar la lista de CT y VM de los nodos"))
+                    ("coherencia", "Comprobar la coherencia"), ("comparar", "Comparar todas las máquinas"),
+                    ("nodos", "Actualizar la lista de CT y VM de los nodos"))
 
     def _pasos_al_dia() -> list:
         from . import nodos_conexion as NC
@@ -2327,27 +2378,18 @@ def _registrar(app: Flask) -> None:
             if k == "coherencia":
                 _, c = motor().coherencia(g.sesion.clave())
                 return (True, "Todo cuadra.") if c.get("ok") else (False, "; ".join(c.get("fallos") or [])[:400])
-            if k == "simular":
+            if k == "comparar":
                 cts = list(dict.fromkeys(d["ct"] for d in despliegues().values()))
-                estados = [INF.estado_de(ensayar(ct)[1]) for ct in cts]
-                auditar("ensayo-pendientes", cts=[str(c) for c in cts])
-                malas = sum(x != "al_dia" for x in estados)
-                return True, (f"{len(cts)} máquina(s): " + (f"{malas} con diferencias o errores (en el Resumen)."
-                                                             if malas else "todas al día."))
-            if k == "destinos":
-                r, filas = motor().verificar()
-                v = guardar_verificacion(r, filas)
-                auditar("verificar", resultado="ok" if r.ok else "fallo")
-                partes = [f"{v['bien']} bien"]
-                if v["graves"]:
-                    partes.append(f"{len(v['graves'])} distinto(s) (en el Resumen)")
-                if v["sin_respuesta"]:
-                    partes.append(f"{len(v['sin_respuesta'])} sin respuesta de su máquina")
+                r, _ = CMP.todas(cts)
+                auditar("comparar", ct="todas", resultado="ok" if r.ok else "con diferencias")
+                malas = sum(bool(CMP.estado(ct)["cosas"]) for ct in cts)
+                v = ext("verificacion").get("todo")
+                partes = [f"{malas} con algo por decidir (en el Resumen)" if malas else "todas coinciden con la bóveda"]
                 if v["no_comprobables"]:
-                    partes.append(f"{v['no_comprobables']} que no se pueden comprobar desde aquí")
+                    partes.append(f"{v['no_comprobables']} destino(s) no se pueden mirar desde aquí")
                 if v["rara"]:
                     partes.append("la comprobación no terminó bien (en el Resumen)")
-                return True, f"{len(filas)} destino(s): " + ", ".join(partes) + "."
+                return True, f"{len(cts)} máquina(s): " + "; ".join(partes) + "."
             if k == "nodos":
                 hechos = [(n, NW.actualizar_inventario(n)) for n in sorted(_nodos_conectados())]
                 malos = [n for n, (ok, _) in hechos if not ok]
@@ -2387,40 +2429,6 @@ def _registrar(app: Flask) -> None:
         auditar("huellas-regenerar", resultado="fallo" if aviso else "ok")
         if aviso:
             raise Conflicto(aviso)
-        return redirect(url_for("inicio"))
-
-    @app.post("/salud/simular")
-    @requiere_desbloqueo
-    def simular_pendientes():
-        """0.8.10: simular de una vez las máquinas con programas que nunca se han simulado (Diagnóstico, «Sin simular
-        nunca»). Es el mismo ensayo que «Simular cambios» de cada máquina: solo lectura.
-        0.8.12: también las que su última simulación no dio IDENTICO ni EQUIVALENTE (una simulación vieja seguía
-        diciendo PARCIAL o DIFF después de adoptar o de entregar), y con `todo=1`, todas."""
-        motivo = solo_lectura_motivo()
-        if motivo:
-            return error(f"Solo lectura: {motivo}.", 409)
-        ensayos = ext("ensayos").leer()
-        hechos = {(str(c), b.get("servicio")) for c, d in ensayos.items() for b in d.get("bloques", [])}
-        desalineados = {str(c) for c, d in ensayos.items() for b in d.get("bloques", [])
-                        if b.get("veredicto") not in ("IDENTICO", "EQUIVALENTE")}
-        todo = request.form.get("todo") == "1"
-        cts = []
-        for n, e in despliegues().items():
-            if (todo or (str(e["ct"]), n) not in hechos or str(e["ct"]) in desalineados) and e["ct"] not in cts:
-                cts.append(e["ct"])
-        for ct in cts:
-            ensayar(ct)
-        auditar("ensayo-pendientes", cts=[str(c) for c in cts])
-        return redirect(url_for("inicio") + "#pendiente")
-
-    @app.post("/salud/verificar")
-    def verificar():
-        motivo = solo_lectura_motivo()
-        if motivo:
-            return error(f"Solo lectura: {motivo}.", 409)
-        r, filas = motor().verificar()
-        guardar_verificacion(r, filas)
-        auditar("verificar", resultado="ok" if r.ok else "fallo")
         return redirect(url_for("inicio"))
 
     @app.get("/secretos")
@@ -2467,20 +2475,51 @@ def _registrar(app: Flask) -> None:
 
     @app.get("/secretos/<nombre>")
     def ver_secreto(nombre):
+        """0.17.0: por apartados (`ver`): dónde se usa, datos e historia. Arriba, cómo está y los tres botones de siempre."""
         f, _ = buscar_secreto(nombre)
-        filas = (ext("verificacion").get("todo") or {}).get("filas", [])
+        ver = apartado(("donde", "datos", "historia"))
+        lugares = ext("verificacion").leer()["lugares"]
+        en_mal = {}                                     # lo que dice la comparación de cada máquina: manda sobre la fila suelta
+        for ct in {str(d.get("ct")) for d in f["destinos"]}:
+            for x in CMP.hallazgos(ct, lugar=lugares.get(ct) or {}):
+                for d in f["destinos"]:
+                    if str(d.get("ct")) == ct and (x.get("secreto") == nombre or x["svc"] and d.get("servicio") == x["svc"] and d.get("var") in x["vars"]):
+                        en_mal[id(d)] = {"maquina": ("cambió en la máquina", "ojo"), "reiniciar": ("falta reiniciar", "ojo"),
+                                         "fichero": ("tiene otro valor", "mal")}.get(x["tipo"], ("sin aplicar", "ojo"))
+        desp = despliegues()
         for d in f["destinos"]:
-            d["estado"] = next((x["estado"] for x in filas if str(x["ct"]) == str(d.get("ct"))
-                                and x["var"] == d.get("var")), "sin verificar")
+            fila = next((x["estado"] for x in (lugares.get(str(d.get("ct"))) or {}).get("filas") or []
+                         if x["var"] == (d.get("var") or d.get("clave") or d.get("formato")) or x["tipo"] != "env" and x["var"] == nombre), "")
+            d["estado"] = en_mal.get(id(d)) or ESTADO_DESTINO.get(fila, ("sin comparar", ""))
+            d["lo_reinicias_tu"] = (desp.get(str(d.get("servicio"))) or {}).get("reinicio") == "ninguno"
         ops = {e["op"] for e in ext("diario").leer() if e.get("evento") == "abrir" and e.get("secreto") == nombre}
         historia = [e for e in ext("diario").leer() if e.get("op") in ops]
         from . import proveedores_web
         from . import vistas_web as VW
-        # 0.8.14 (I2): el mapa de Dependencias (secreto → servicios → máquinas), aquí, encima de su tabla.
-        mapa = VW.diagrama(f, arbol()) if f["destinos"] else None
-        return render_template("secreto.html", s=f, historia=historia, pendientes_bd=copias_pendientes(nombre),
-                               **proveedores_web.para_la_ficha(nombre),
-                               nombre=nombre, mapa=mapa, migas=[("Secretos", url_for("lista_secretos"))])
+        # 0.8.14 (I2): el mapa de Dependencias (secreto → servicios → máquinas). 0.17.0: si se pide; la lista dice lo mismo.
+        vista = "mapa" if request.args.get("vista") == "mapa" and f["destinos"] else ""
+        return render_template("secreto.html", s=f, historia=historia, pendientes_bd=copias_pendientes(nombre), ver=ver, vista=vista,
+                               **proveedores_web.para_la_ficha(nombre), est=_estado_del_secreto(f),
+                               maquinas=arbol()["maquinas"], mapa=VW.diagrama(f, arbol()) if vista else None,
+                               nombre=nombre, migas=[("Secretos", url_for("lista_secretos"))])
+
+    def _estado_del_secreto(f: dict) -> dict:
+        """La línea de arriba: lo que haya que hacer con él o, si nada, que está igual en todas partes."""
+        hoy = datetime.date.fromtimestamp(ahora())
+        malos = [d for d in f["destinos"] if d["estado"][1] in ("mal", "ojo")]
+        if not f["en_vault"]:
+            return {"nivel": "grave", "titulo": "Falta en la bóveda", "detalle": "ponle un valor con «Cambiar valor» o «Rotar»"}
+        if malos:
+            return {"nivel": "grave" if any(d["estado"][1] == "mal" for d in malos) else "leve", "detalle": "decídelo en la ficha de la máquina",
+                    "titulo": f"No coincide en {len(malos)} de {len(f['destinos'])} sitios"}
+        if not f["destinos"]:
+            return {"nivel": "leve", "titulo": "Solo está en la bóveda", "detalle": "no va a ninguna máquina"}
+        if es_viejo(f, hoy):
+            return {"nivel": "leve", "titulo": "Lleva más de un año sin cambiar" if PRE.dia_de(f["rotado"]) else "No se sabe cuándo cambió por última vez",
+                    "detalle": "al rotarlo o cambiarlo queda apuntado"}
+        if all(d["estado"][0] == "sin comparar" for d in f["destinos"]):
+            return {"nivel": "nada", "titulo": "Aún no se ha comparado con sus máquinas", "detalle": ""}
+        return {"nivel": "ok", "titulo": "Igual en todos sus sitios" if len(f["destinos"]) > 1 else "Igual en su sitio", "detalle": ""}
 
     @app.get("/programas")
     def lista_programas():
@@ -2516,35 +2555,85 @@ def _registrar(app: Flask) -> None:
 
     @app.get("/programas/<svc>")
     def ver_programa(svc):
+        """0.17.0: la ficha por apartados (`ver`): secretos, configuración, claves y ficheros, y ajustes. Cada variable se cambia en su
+        hoja (`variable`): antes, cada fila llevaba un desplegable con todos los secretos de la bóveda."""
         d = programa(svc)
+        ver = apartado(("secretos", "configuracion", "ficheros", "ajustes"))
         tpl = motor().plantilla(svc)
-        variables = MT.variables_plantilla(tpl or "")
-        nombres = [s["nombre"] for s in secretos() if s["seccion"] == "services"]
-        bloques = [b for b in (ext("ensayos").leer().get(str(d["ct"])) or {}).get("bloques", [])
-                   if b.get("servicio") == svc]
+        est = CMP.estado(d["ct"], svc)
+        marcas = {v: {"maquina": "cambió en la máquina", "reiniciar": "falta reiniciar"}.get(x["tipo"], "sin aplicar")
+                  for x in est["cosas"] if x["tipo"] in ("maquina", "aplicar", "reiniciar") for v in x["vars"]}
+        secretas = [{**v, "est": marcas.get(v["var"])} for v in MT.variables_plantilla(tpl or "") if v["secretos"]]
+        vista = "mapa" if request.args.get("vista") == "mapa" and ver == "secretos" else ""
+        mapa = None
+        if secretas and ver == "secretos":
+            # 0.8.14 (I2): el mapa de la ficha, el inverso del del secreto: máquina → servicio → secretos.
+            from . import pendiente as PEN
+            from . import vistas_web as VW
+            try:
+                a = arbol()
+                nv = PEN.niveles(a, PEN.calcular(a)) if vista else {}
+                suyos = next((p["secretos"] for m in a["maquinas"].values() for p in m["programas"] if p["svc"] == svc), [])
+                mapa = VW.mapa_servicios(a, [{"servicio": svc, "ct": d["ct"], "secretos": len(suyos),
+                                              "nivel": nv.get(f"svc:{svc}", "ok")}], nv, secretos()) if suyos else None
+            except Exception:                                   # noqa: BLE001 - la ficha no se cae por el mapa
+                log.exception("mapa del servicio")
         pf = d.get("prueba_funcional")
-        # 0.8.14 (I2): el mapa de la ficha, el inverso del del secreto: máquina → servicio → secretos.
-        from . import pendiente as PEN
-        from . import vistas_web as VW
-        try:
-            a = arbol()
-            nv = PEN.niveles(a, PEN.calcular(a))
-            suyos = next((p["secretos"] for m in a["maquinas"].values() for p in m["programas"] if p["svc"] == svc), [])
-            mapa = VW.mapa_servicios(a, [{"servicio": svc, "ct": d["ct"], "secretos": len(suyos),
-                                          "nivel": nv.get(f"svc:{svc}", "ok")}], nv, secretos()) if suyos else None
-        except Exception:                                   # noqa: BLE001 - la ficha no se cae por el mapa
-            log.exception("mapa del servicio")
-            mapa = None
-        return render_template("programa.html", svc=svc, mapa=mapa, maquinas=sorted(maquinas()), d=d, variables=variables, tiene_plantilla=tpl is not None,
-                               nombres=nombres, bloques=bloques, agentes=d.get("mundo") == "desarrollo",
-                               alfabetos=sorted(S.ALFABETOS), valores=_valores_visibles(tpl),
+        return render_template("programa.html", svc=svc, mapa=mapa, vista=vista, ver=ver, d=d, secretas=secretas, tiene_plantilla=tpl is not None,
+                               est=est, frase=CMP.frase, agentes=d.get("mundo") == "desarrollo",
+                               valores=[{**v, "est": marcas.get(v["var"])} for v in _valores_visibles(tpl)],
                                otros=_destinos_formateados(svc), reinicio=d.get("reinicio") or "compose",
-                               prueba=pf if isinstance(pf, dict) else {}, reinicios=REINICIOS_WEB,
-                               comprobable=comprobable(), migas=migas_de(d["ct"]),
-                               estado=INF.estado_de(bloques, bool((ext("ensayos").leer().get(str(d["ct"])) or {})
-                                                                  .get("entregado"))),
-                               ESTADOS=INF.ESTADOS,
+                               prueba=pf if isinstance(pf, dict) else {}, comprobable=comprobable(), migas=migas_de(d["ct"]),
                                donde=INF.etiqueta(d["ct"], INF.leer_topologia(cfg().datos))[1])
+
+    def _pagina_variable(svc: str, d: dict, var: str, clase: str):
+        tpl = motor().plantilla(svc)
+        v = next((x for x in MT.variables_plantilla(tpl or "") if x["var"] == var), None) if var else None
+        if var and v is None:
+            abort(404)
+        linea = next((x for x in (tpl or "").splitlines() if x.partition("=")[0].strip() == var and not x.startswith("#")), "") if var else ""
+        plano = next((x["valor"] for x in MT.valores_plantilla(tpl or "") if x["var"] == var), None) if var else None
+        if plano is not None and (not comprobable() or coincidencias_con_vault(plano)):
+            plano = ""                                      # no se enseña: puede ser un secreto
+        return render_template(
+            "variable.html", svc=svc, var=var, clase=clase, secretos=v["secretos"] if v else [], valor=plano,
+            compuesta=bool(v and v["secretos"]) and not re.fullmatch(r"\$\{SECRET:[a-z0-9_]+\}", linea.partition("=")[2].strip()),
+            nombres=[s["nombre"] for s in secretos() if s["seccion"] == "services"], comprobable=comprobable(),
+            propuesto=nombres_propuestos(svc, [var], _nombres_de_secretos(motor().mapa()))[var] if var else "",
+            tiene_plantilla=tpl is not None, alfabetos=sorted(S.ALFABETOS), en_kubernetes=str(d.get("env")).startswith(DESP.RAIZ_KUBERNETES),
+            migas=[*migas_de(d["ct"]), (svc, url_for("ver_programa", svc=svc))])
+
+    @app.get("/programas/<svc>/variables")
+    @requiere_desbloqueo
+    def variable_nueva(svc):
+        d = programa(svc)
+        return _pagina_variable(svc, d, "", "valor" if request.args.get("clase") == "valor" else "secreto")
+
+    @app.get("/programas/<svc>/variables/<var>")
+    @requiere_desbloqueo
+    def variable(svc, var):
+        """0.17.0: una variable del servicio: qué la rellena y cómo cambiarlo."""
+        d = programa(svc)
+        es_valor = any(v["var"] == var for v in MT.valores_plantilla(motor().plantilla(svc) or ""))
+        return _pagina_variable(svc, d, var, "valor" if es_valor else "secreto")
+
+    def _pagina_ajustes(svc: str, mover: bool):
+        d = programa(svc)
+        pf = d.get("prueba_funcional")
+        return render_template("programa_editar.html", svc=svc, d=d, mover=mover, maquinas=sorted(maquinas()),
+                               reinicio=d.get("reinicio") or "compose", reinicios=REINICIOS_WEB, prueba=pf if isinstance(pf, dict) else {},
+                               donde=INF.etiqueta(d["ct"], INF.leer_topologia(cfg().datos))[1],
+                               migas=[*migas_de(d["ct"]), (svc, url_for("ver_programa", svc=svc, ver="ajustes"))])
+
+    @app.get("/programas/<svc>/editar")
+    @requiere_desbloqueo
+    def programa_editar(svc):
+        return _pagina_ajustes(svc, False)
+
+    @app.get("/programas/<svc>/mover")
+    @requiere_desbloqueo
+    def programa_mover(svc):
+        return _pagina_ajustes(svc, True)
 
     @app.get("/ayuda")
     def ayuda():
@@ -2810,7 +2899,7 @@ def _registrar(app: Flask) -> None:
             texto = f"La clave ya está en {destino['fichero']} ({destino['servicio']}, {destino['ct']}). {texto}"
         elif escrito is not None:
             texto = (f"La clave está guardada, pero no se ha podido escribir en {destino['fichero']}: mira que la carpeta y el usuario "
-                     "existan en la máquina, y simula los cambios para escribirla.")
+                     "existan en la máquina, y vuelve a aplicar.")
         return render_template("resultado.html", titulo=f"Alta de {nombre}", ok=escrito is None or escrito.ok, avisos=avisos, texto=texto,
                                resultados=[{"ct": destino["ct"], "ok": False, "texto": escrito.texto}] if escrito and not escrito.ok else [],
                                entregar_ct=destino["ct"] if escrito and not escrito.ok else None,
@@ -2871,59 +2960,102 @@ def _registrar(app: Flask) -> None:
             S.borrar(valor)
         auditar("asignar", servicio=svc, variable=var, secreto=nombre, nuevo=nuevo)
         return render_template("resultado.html", titulo=f"{svc}: {var} → {nombre}", ok=True, avisos=avisos,
-                               texto="Plantilla y mapa actualizados. Ahora: «Simular cambios» y después «Aplicar cambios».",
-                               entregar_ct=d["ct"], volver=url_for("ver_programa", svc=svc))
+                               texto="Guardado en la bóveda. La máquina aún no lo tiene: falta aplicarlo.",
+                               entregar_ct=d["ct"], entregar_svc=svc, volver=url_for("ver_programa", svc=svc))
 
     @app.post("/entregar/ensayo")
     @requiere_desbloqueo
     def entregar_ensayo():
+        """«Ver y aplicar»: qué cambiaría en una máquina. 0.17.0: con `servicio`, solo ese; con `repetir`, aunque no cambie nada
+        (un servicio que sigue con lo de antes y hay que reiniciar)."""
         ct = S.validar_destino(request.form.get("ct"), maquinas())
-        if ct not in {v["ct"] for v in despliegues().values()}:
+        suyos = {n for n, v in despliegues().items() if v["ct"] == ct}
+        if not suyos:
             raise S.EntradaInvalida("Ese CT no está en `despliegues`.")
+        servicio = request.form.get("servicio", "")
+        if servicio and servicio not in suyos:
+            raise S.EntradaInvalida("Ese servicio no está en esa máquina.")
         motivo = solo_lectura_motivo()
         if motivo:
             return error(f"Solo lectura: {motivo}.", 409)
-        return _pagina_ensayo(ct)
+        return _pagina_ensayo(ct, servicio=servicio, repetir=request.form.get("repetir") == "1")
 
-    def _pagina_ensayo(ct, aviso: str = ""):
-        """Ensaya la entrega en `ct` (solo lectura) y enseña qué cambiaría, con el botón «Entregar»."""
-        r, bloques = ensayar(ct)
+    def _pagina_ensayo(ct, aviso: str = "", servicio: str = "", repetir: bool = False):
+        """Compara la máquina (solo lectura) y enseña, por servicio, qué cambiaría. 0.17.0: se aplica por servicio. Salen marcados los
+        que cambian; los demás ni se escriben ni se reinician. Un fichero suelto que no dice de qué servicio es se escribe sin
+        reiniciar ninguno, salvo que en la máquina solo haya uno."""
+        r, bloques = CMP.una(ct)
+        filas = ext("verificacion").lugar(ct).get("filas") or []
+        estados = {}                                # dos destinos pueden llamarse igual (un token por nodo en el mismo YAML): vale el conjunto
+        for f in filas:
+            estados.setdefault((f.get("tipo"), str(f.get("var"))), set()).add(f.get("estado"))
+        suyos = [b["servicio"] for b in bloques if b.get("veredicto") != "ERROR" or b["servicio"] != "(ninguno)"]
         formateados = _ensayar_formateados(ct)
-        destinos = [{"nombre": f["secreto"], "indice": f["indice"]} for f in formateados]
+        for f in formateados:
+            f["servicio"] = f["servicio"] or (suyos[0] if len(suyos) == 1 else "")
+            # Recién comparado: «OK» es que ya tiene el valor de la bóveda. Sin lector (o sin poder mirarlo), se escribe.
+            f["igual"] = (estados.get(("fichero", f["secreto"])) or estados.get(("env", f["var"]))) == {"OK"}
+        if servicio:
+            bloques = [b for b in bloques if b["servicio"] in (servicio, "(ninguno)")]
+            formateados = [f for f in formateados if f["servicio"] == servicio]       # lo que no dice de quién es, con la máquina entera
+        cambian = {b["servicio"] for b in bloques if b.get("veredicto") not in INF.AL_DIA} | \
+            {f["servicio"] for f in formateados if not f["igual"] and f["servicio"]}
+        modos = {n: d.get("reinicio") or "compose" for n, d in despliegues().items()}
+        for b in bloques:
+            b["cambia"], b["reinicio"] = b["servicio"] in cambian, modos.get(b["servicio"], "compose")
+            b["marcado"] = b["cambia"] or bool(servicio and repetir)
+        escribir = [f for f in formateados if not f["igual"]]
         # 0.9.9: lo que solo tiene la máquina se perdería al aplicar. Se enseña y hay que confirmarlo.
-        perdidas = sorted({v for b in bloques for v in (b.get("solo_ct") or [])})
+        perdidas = {b["servicio"]: sorted(b["solo_ct"]) for b in bloques if b.get("solo_ct")}
         # 0.9.10: un secreto que el mapa no destina a ese programa, pedido por la plantilla, se confirma aparte.
-        ajenos = sorted({(b["servicio"], n) for b in bloques for n in b.get("ajenos") or []})
-        p = nuevo_pendiente("desplegar", {"cts": [ct], "destinos": destinos, "perdidas": perdidas,
-                                          "ajenos": [f"{s}:{n}" for s, n in ajenos]})
+        ajenos = {b["servicio"]: sorted(b["ajenos"]) for b in bloques if b.get("ajenos")}
+        p = nuevo_pendiente("desplegar", {"cts": [ct], "servicios": [b["servicio"] for b in bloques], "perdidas": perdidas, "ajenos": ajenos,
+                                          "destinos": [{"nombre": f["secreto"], "indice": f["indice"], "servicio": f["servicio"]}
+                                                       for f in escribir]})
         auditar("ensayo", ct=ct)
         hay_error = any(b["veredicto"] == "ERROR" for b in bloques) or any(not f["info"]["ok"] for f in formateados)
-        return render_template("ensayo.html", bloques=bloques, formateados=formateados, perdidas=perdidas, ajenos=ajenos,
-                               pendiente=None if hay_error else p.id, ct=ct, texto=r.texto, aviso=aviso)
+        return render_template("ensayo.html", bloques=bloques, formateados=escribir, sueltos=[f for f in escribir if not f["servicio"]],
+                               perdidas=perdidas, ajenos=ajenos, pendiente=None if hay_error else p.id, ct=ct, texto=r.texto, aviso=aviso,
+                               hay=bool(cambian or escribir), servicio=servicio,
+                               donde=INF.etiqueta(ct, INF.leer_topologia(cfg().datos))[1])
+
+    def _elegidos(p) -> tuple:
+        """Los servicios que se marcaron de los que se simularon, con lo que perderían y los secretos ajenos que recibirían."""
+        marcados = request.form.getlist("servicio") or (p.datos["servicios"] if len(p.datos["servicios"]) == 1 else [])
+        servicios = [x for x in p.datos["servicios"] if x in marcados]
+        if set(marcados) - set(p.datos["servicios"]):
+            raise S.EntradaInvalida("Ese servicio no estaba en la simulación: vuelve a mirarla.")
+        return (servicios, sorted({v for x in servicios for v in p.datos["perdidas"].get(x, [])}),
+                [f"{x}:{n}" for x in servicios for n in p.datos["ajenos"].get(x, [])])
 
     @app.post("/entregar/aplicar")
     @requiere_desbloqueo
     @escritura()
     def entregar_aplicar():
         previo = g.sesion.pendientes.get(request.form.get("pendiente", ""))
-        if previo is not None and previo.tipo == "desplegar" and ahora() - previo.creada <= VIDA_PENDIENTE \
-                and previo.datos.get("perdidas") and request.form.get("quitar_solo_ct") != "1":
-            # La simulación sigue valiendo: se puede volver atrás, marcar la casilla o importarlas antes.
-            return error("Al aplicar se quitarían de la máquina variables que la bóveda no conoce ("
-                         + ", ".join(previo.datos["perdidas"]) + "). Impórtalas antes, o marca «Sí, quitarlas de la "
-                         "máquina» si de verdad sobran.", 400)
-        if previo is not None and previo.tipo == "desplegar" and previo.datos.get("ajenos") \
-                and request.form.get("entregar_ajenos") != "1":
-            return error("La plantilla pide secretos que el mapa no destina a ese programa ("
-                         + ", ".join(previo.datos["ajenos"]) + "). Mira quién lo puso. Si es a propósito, declara el "
-                         "destino en el mapa o marca la casilla de la simulación.", 400)
+        if previo is not None and previo.tipo == "desplegar" and ahora() - previo.creada <= VIDA_PENDIENTE:
+            # Lo que falta por confirmar no gasta la simulación: se puede volver atrás, marcar la casilla o importarlas antes.
+            servicios, perdidas, ajenos = _elegidos(previo)
+            if perdidas and request.form.get("quitar_solo_ct") != "1":
+                return error("Al aplicar se quitarían de la máquina variables que la bóveda no conoce ("
+                             + ", ".join(perdidas) + "). Impórtalas antes, o marca «Sí, quitarlas de la "
+                             "máquina» si de verdad sobran.", 400)
+            if ajenos and request.form.get("entregar_ajenos") != "1":
+                return error("La plantilla pide secretos que el mapa no destina a ese programa ("
+                             + ", ".join(ajenos) + "). Mira quién lo puso. Si es a propósito, declara el "
+                             "destino en el mapa o marca la casilla de la simulación.", 400)
+            if not servicios and not any(not f["servicio"] for f in previo.datos["destinos"]):
+                return error("No has marcado ningún servicio: marca los que quieres aplicar.", 400)
         p = tomar_pendiente("desplegar")
+        servicios, perdidas, ajenos = _elegidos(p)
+        ct = p.datos["cts"][0]
+        destinos = [f for f in p.datos["destinos"] if not f["servicio"] or f["servicio"] in servicios]
         resultados, ok = [], True
-        with motor().escritor(f"web entregar {p.datos['cts']} ({por()})"):
+        with motor().escritor(f"web entregar {ct} {' '.join(servicios)} ({por()})"):
             exigir_mismo_estado(p)
-            op = ext("diario").abrir("entregar", "-", [str(c) for c in p.datos["cts"]], por())
+            op = ext("diario").abrir("entregar", "-", [str(ct)], por())
             # Primero los destinos de formato (un config.php, un PEM…): el desplegador reinicia después.
-            for f in p.datos.get("destinos", []):
+            for f in destinos:
                 r = motor().entregar_destino(f["nombre"], f["indice"], g.sesion.clave())
                 ext("diario").paso(op, f"{f['nombre']}#{f['indice']}", "aplicado" if r.ok else "fallo")
                 resultados.append({"etiqueta": f"{f['nombre']} · destino {f['indice']}", "ct": "", "ok": r.ok,
@@ -2931,26 +3063,55 @@ def _registrar(app: Flask) -> None:
                 ok &= r.ok
                 if not r.ok:
                     break
-            for ct in (p.datos["cts"] if ok else []):
-                r = motor().desplegar(ct, g.sesion.clave(), p.datos.get("perdidas") or None,
-                                      p.datos.get("ajenos") or None)
+            if ok and servicios:
+                r = motor().desplegar(ct, g.sesion.clave(), perdidas or None, ajenos or None, solo=servicios)
                 ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
                 resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
                 if r.ok:
                     ext("ensayos").marcar_entregado(ct)     # 0.4.15: la portada no sigue diciendo «sin entregar»
                 ok &= r.ok
-                if not r.ok:
-                    break
             if ok:
                 ext("diario").cerrar(op, "completada")
-        comprobacion = comprobar_entregadas(p.datos["cts"]) if ok else []
-        auditar("entregar", cts=p.datos["cts"], resultado="ok" if ok else "fallo")
-        return render_template("resultado.html", titulo="Entrega", ok=ok, resultados=resultados,
+        comprobacion = comprobar_entregadas([ct], servicios) if ok and servicios else []
+        donde = INF.etiqueta(ct, INF.leer_topologia(cfg().datos))[1]
+        auditar("entregar", cts=[ct], servicios=servicios, resultado="ok" if ok else "fallo")
+        return render_template("resultado.html", titulo="Aplicado" if ok else "Aplicar", ok=ok, resultados=resultados,
                                comprobacion=comprobacion,
-                               texto="" if ok else "La entrega falló: la operación queda ABIERTA en el diario.",
-                               volver=url_for("maquina", destino=str(p.datos["cts"][0]))
-                               if len(p.datos["cts"]) == 1 and str(p.datos["cts"][0]) in arbol()["maquinas"]
-                               else url_for("inicio"))
+                               texto=(f"{', '.join(servicios)}, en {donde}." if servicios else f"Ficheros escritos en {donde}.") if ok
+                               else "No se pudo aplicar: la operación queda ABIERTA en el diario.",
+                               volver=url_for("maquina", destino=str(ct)) if str(ct) in arbol()["maquinas"] else url_for("inicio"))
+
+    # ── 0.17.0: «Comparar» ───────────────────────────────────────────────────
+    @app.post("/maquinas/<destino>/comparar")
+    @requiere_desbloqueo
+    def comparar_una(destino):
+        """Lo que tiene la máquina frente a lo que dice la bóveda (boveda/comparar.py). Solo lectura."""
+        ct = S.validar_destino(destino, maquinas())
+        if ct not in {v["ct"] for v in despliegues().values()}:
+            abort(404)
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return error(f"Solo lectura: {motivo}.", 409)
+        CMP.una(ct)
+        auditar("comparar", ct=ct)
+        svc = request.form.get("volver", "")
+        return redirect(url_for("ver_programa", svc=svc) if svc in despliegues() else url_for("maquina", destino=destino))
+
+    @app.post("/comparar")
+    @app.post("/salud/simular", endpoint="simular_pendientes")
+    @app.post("/salud/verificar", endpoint="verificar")
+    def comparar_todas():
+        """Todas las máquinas. Con la bóveda cerrada no se puede calcular el .env, pero sí mirar por huellas lo que tiene cada sitio."""
+        motivo = solo_lectura_motivo()
+        if motivo:
+            return error(f"Solo lectura: {motivo}.", 409)
+        if desbloqueada():
+            r, _ = CMP.todas([d["ct"] for d in despliegues().values()])
+        else:
+            r, filas = motor().verificar()
+            ext("verificacion").guardar_filas(filas, ok=r.ok)
+        auditar("comparar", ct="todas", resultado="ok" if r.ok else "con diferencias")
+        return redirect(url_for("inicio") + "#pendiente")
 
     # ── Programa nuevo ───────────────────────────────────────────────────────
     @app.get("/programas/nuevo")
@@ -3070,7 +3231,7 @@ def _registrar(app: Flask) -> None:
         motivo = solo_lectura_motivo()
         if motivo:
             return redirect(url_for("ver_programa", svc=svc))
-        return _pagina_ensayo(ct, aviso)
+        return _pagina_ensayo(ct, aviso, svc)
 
     # ── Ficha del programa ───────────────────────────────────────────────────
     @app.post("/programas/<svc>/datos/ensayo")
@@ -3595,7 +3756,8 @@ def _registrar(app: Flask) -> None:
                    and (d.get("formato") or "env") == "env"}
             for ct in plan["cts"]:
                 quitadas = sorted(f"{svc}:{var}" for svc, var in suyas if desp[svc]["ct"] == ct) or None
-                r = motor().desplegar(ct, g.sesion.clave(), quitadas)
+                r = motor().desplegar(ct, g.sesion.clave(), quitadas,
+                                      solo=sorted({svc for svc, _ in suyas if desp[svc]["ct"] == ct}) or None)
                 ext("diario").paso(op, str(ct), "aplicado" if r.ok else "fallo")
                 resultados.append({"ct": ct, "ok": r.ok, "texto": r.texto})
                 ok &= r.ok
@@ -3966,10 +4128,10 @@ def _registrar(app: Flask) -> None:
         """0.9.6: tras importar, se vuelve a simular la máquina (así lo importado deja de salir como «solo en la
         máquina») y se va a su ficha con el resultado. Un fallo de la simulación no deshace la importación."""
         try:
-            ensayar(ctv)
+            CMP.una(ctv)
         except Exception:                                   # noqa: BLE001 - lo importado ya está guardado
-            log.exception("simular tras importar en %s", ct)
-            avisos = [*avisos, "No se pudo volver a simular la máquina: pulsa «Simular cambios» para confirmar."]
+            log.exception("comparar tras importar en %s", ct)
+            avisos = [*avisos, "No se pudo volver a comparar la máquina: pulsa «Comparar ahora» para confirmar."]
         HECHOS[g.sesion.sid] = {"texto": texto, "avisos": list(avisos), "salida": salida}
         return redirect(url_for("maquina", destino=str(ct)), 303)
 
@@ -4091,16 +4253,11 @@ def _registrar(app: Flask) -> None:
         ds = ((mapa.get(seccion) or {}).get(nombre) or {}).get("destinos") or []
         return sorted({str(d.get("ct")) for d in ds if isinstance(d, dict) and str(d.get("ct")) != destino})
 
-    def _elegible(tipo: str, seccion: str) -> bool:
-        """0.10.0: además de una variable de un .env, un fichero suelto (el token del CI del CT 917 se cambió así y la web
-        solo decía «desde la consola»). Los de infrastructure no: guardarlos pide la clave «infra», que aquí no está."""
-        return tipo == "env_key" or (tipo in ("entrecomillado", "fichero", "fichero_b64") and seccion == "services")
-
     def _pagina_cambiados(destino, codigo=200, error=None):
         _, info = motor().comparar_maquina(destino)
         mapa = motor().mapa()
         for s in info["secretos"]:
-            s["elegible"] = _elegible(s["tipo"], s["seccion"])
+            s["elegible"] = capturable(CMP.captura(mapa, s["nombre"]), s["seccion"])
             s["fuera"] = _destinos_fuera(mapa, s["seccion"], s["nombre"], destino)
         m = arbol()["maquinas"][destino]
         return render_template("cambiados.html", destino=destino, m=m, info=info, error=error,
@@ -4130,7 +4287,7 @@ def _registrar(app: Flask) -> None:
             c = e.get("captura") or []
             if not c or str(c[0]) != destino:
                 raise S.EntradaInvalida(f"«{nombre}» no se captura de {destino}.")
-            if not _elegible(c[1], c[-1]) or len(c) != (5 if c[1] in ("env_key", "entrecomillado") else 4):
+            if not capturable(c, c[-1]):
                 raise S.EntradaInvalida(f"«{nombre}» no está en un .env ni en un fichero suelto que la bóveda sepa guardar: "
                                         "hazlo desde la consola.")
             ruta, var = c[2], c[3] if len(c) == 5 else ""

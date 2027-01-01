@@ -722,3 +722,32 @@ details.paso-a-paso li { margin: .25rem 0; }
 details#explicaciones { margin-top: 2.5rem; }
 details#explicaciones > summary { cursor: pointer; font-weight: 600; font-size: 1.1rem; }
 details.paso-a-paso, section.tutorial, #explicaciones dt { scroll-margin-top: 5.5rem; }   /* que la cabecera fija no tape el título al llegar por un enlace */
+
+/* 0.17.0: las fichas por apartados. Arriba, una línea con el estado y un solo botón; debajo, las pestañas. */
+.linea-estado { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .8rem 1.3rem; border-left: 4px solid var(--ok); }
+.linea-estado.est-leve { border-left-color: var(--ojo); } .linea-estado.est-grave { border-left-color: var(--mal); }
+.linea-estado.est-nada { border-left-color: var(--linea); }
+.linea-estado .punto { margin-right: .5rem; } .linea-estado .crece { flex: 1 1 14rem; }
+.p-nada { background: var(--borde-campo); }
+nav.apartados { border-bottom: 1px solid var(--linea); margin: 1.4rem 0 1rem; }
+.sobre-lista { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin: .4rem 0 .8rem; }
+.sobre-lista > p { margin: 0; flex: 1 1 14rem; } .sobre-lista .boton, .sobre-lista button { margin: 0; }
+/* una fila con su botón: en estrecho, el botón baja a su línea si no cabe */
+ul.filas > li > .fila.con-boton { flex-wrap: wrap; row-gap: .5rem; } ul.filas > li > .fila.con-boton > .crece { flex: 1 1 13rem; }
+ul.filas .fila .boton, ul.filas .fila button { margin: 0; padding: .35rem .8rem; font-size: .9rem; }
+ul.filas .fila .acciones { flex: none; max-width: 100%; }
+ul.filas .fila > .estado-fila { flex: none; font-size: .9rem; color: var(--suave); display: inline-flex; align-items: center; gap: .4rem; }
+ul.filas > li > .vacio { padding: 1rem 1.3rem; margin: 0; }
+.caja > ul.filas:first-child { margin-top: -1.1rem; } .caja > ul.filas:last-child { margin-bottom: -1.1rem; }
+ul.sitios { margin: .3rem 0 .6rem; padding-left: 1.2rem; } ul.sitios li { margin: .15rem 0; }
+.opciones-grandes { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .7rem; margin: .8rem 0; }
+.opciones-grandes > * { margin: 0; } .opciones-grandes .boton, .opciones-grandes button { width: 100%; margin: 0; text-align: left; display: block; padding: .8rem 1rem; white-space: normal; }
+.opciones-grandes small { display: block; font-weight: 400; opacity: .85; margin-top: .15rem; }
+@media (pointer: coarse) { ul.filas .fila .boton, ul.filas .fila button { min-height: 44px; } }
+label.casilla { display: flex; align-items: center; gap: .6rem; margin: .2rem 0; font-weight: 400; min-height: 2.5rem; }
+label.casilla input { width: 1.2rem; height: 1.2rem; flex: none; margin: 0; }
+.apartados ~ section details.opcion { border-radius: 14px; background: var(--caja); padding: .7rem 1.3rem; }
+.servicio-plan { padding: .8rem 1.1rem; } .servicio-plan h2 { margin: 0 0 .3rem; font-size: 1.05rem; } .servicio-plan p { margin: .3rem 0 0; }
+.hoja-cuerpo details.opcion { border-radius: 10px; } .hoja-cuerpo details.opcion button[type=submit] { display: block; margin-top: .9rem; }
+details.opcion > summary { list-style: none; } details.opcion > summary::-webkit-details-marker { display: none; }
+details.opcion > summary::before { content: "▸"; margin-right: .5rem; color: var(--suave); } details.opcion[open] > summary::before { content: "▾"; }

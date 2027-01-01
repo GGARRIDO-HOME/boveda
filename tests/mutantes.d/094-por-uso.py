@@ -3,7 +3,7 @@ T = "tests/test_094_por_uso.py::"
 
 MUTANTES = [
     ("094 el aviso no lleva a la ayuda", "boveda/templates/claves_ssh.html",
-     'mejor una clave por uso{{ ayuda("claves.por_uso") }}.',
-     'mejor una clave por uso.',
+     'mejor una por uso{{ ayuda("claves.por_uso") }}.',
+     'mejor una por uso.',
      f"{T}test_la_clave_que_entra_en_todo_lleva_a_la_ayuda"),
 ]

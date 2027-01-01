@@ -100,10 +100,10 @@ def test_aplicar_ensena_lo_que_se_perderia_y_pide_confirmarlo(abierto, doble):
     assert ("desplegar-quitando", 201, "VIEJA_SOLO_CT") in doble.llamadas
 
 
-def test_sin_nada_que_perder_aplicar_es_como_siempre(abierto, doble):
+def test_sin_nada_que_cambiar_lo_dice_y_deja_reiniciar(abierto, doble):
     doble.solo_ct = {}
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
-    assert 'id="se-perderian"' not in html and ">Aplicar cambios</button>" in html
+    assert 'id="se-perderian"' not in html and 'id="nada-que-aplicar"' in html and ">Reiniciar igualmente</button>" in html
     assert abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)}).status_code == 200
     assert not [x for x in doble.llamadas if x[0] == "desplegar-quitando"]
 

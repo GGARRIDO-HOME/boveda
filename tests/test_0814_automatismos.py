@@ -21,14 +21,15 @@ def test_tras_entregar_vuelve_a_simular_sin_entregar_dos_veces(abierto, doble):
         as_text=True)
     despues = [c for c in doble.llamadas[antes:] if c[0] in ("desplegar", "ensayo")]
     assert despues == [("desplegar", 201), ("ensayo", 201)]
-    assert 'id="comprobacion"' in html and "Máquina 201" in html
+    assert 'id="comprobacion"' in html and "CT 201: <strong" in html
 
 
 def test_si_la_entrega_falla_no_vuelve_a_simular(abierto, doble):
     html = abierto.post("/entregar/ensayo", {"ct": "201"}).get_data(as_text=True)
     doble.fallar["desplegar"] = "UNHEALTHY"
     antes = len(doble.llamadas)
-    html = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html)}).get_data(as_text=True)
+    html = abierto.post("/entregar/aplicar", {"pendiente": _pendiente(html), "quitar_solo_ct": "1"}).get_data(as_text=True)
+    assert ("desplegar", 201) in doble.llamadas[antes:] and "No se pudo aplicar" in html
     assert ("ensayo", 201) not in doble.llamadas[antes:] and 'id="comprobacion"' not in html
 
 
@@ -195,15 +196,15 @@ def test_explorar_se_guarda_con_su_fecha_y_se_ve_sin_repetirlo(con_destino_a8, d
     html = con_destino_a8.get("/maquinas/vps-web").get_data(as_text=True)
     assert sum(1 for c in doble.llamadas if c[:2] == ("nodo", "explorar")) == n       # no se repite
     seccion = html.split('id="importar"', 1)[1].split("</section>", 1)[0]
-    assert "Explorado" in seccion and "/maquinas/vps-web/importar?ruta=/srv/app/.env" in seccion
-    assert "Volver a explorar</button>" in html
+    assert "Buscado" in seccion and "/maquinas/vps-web/importar?ruta=/srv/app/.env" in seccion
+    assert "Buscar otra vez en la máquina<small>" in html
 
 
 def test_importar_junta_ficheros_y_variables_solo_en_la_maquina(abierto, doble):
     abierto.post("/entregar/ensayo", {"ct": "201"})                   # el doble deja VIEJA_SOLO_CT en el 201
     html = abierto.get("/maquinas/201").get_data(as_text=True)
-    seccion = html.split('id="importar"', 1)[1].split("</section>", 1)[0]
-    assert 'data-tipo="solo-maquina"' in seccion and "VIEJA_SOLO_CT" in seccion and 'href="/adoptar/201"' in seccion
+    seccion = html.split('id="cosas"', 1)[1].split("</section>", 1)[0]        # 0.17.0: arriba, en lo que hay que decidir
+    assert 'data-tipo="solo_ct"' in seccion and "VIEJA_SOLO_CT" in seccion and 'href="/adoptar/201"' in seccion
     assert "¿Hay variables en la máquina" not in html                 # ya no hay otra entrada aparte
 
 
@@ -234,7 +235,7 @@ def test_poner_al_dia_hace_todos_los_pasos(abierto, doble):
     assert 'data-paso="aceptar"' not in html                         # anclado: nada que aceptar
     r = abierto.post("/poner-al-dia")
     html = r.get_data(as_text=True)
-    assert r.status_code == 200 and html.count('data-estado="hecho"') == 4
+    assert r.status_code == 200 and html.count('data-estado="hecho"') == 3
     hechas = [c[0] for c in doble.llamadas]
     assert "huellas_regenerar" in hechas and ("ensayo", 201) in doble.llamadas and ("ensayo", 202) in doble.llamadas
     assert "verificar" in hechas
@@ -245,7 +246,7 @@ def test_poner_al_dia_se_para_en_el_primer_fallo_y_dice_cual(abierto, doble):
     r = abierto.post("/poner-al-dia")
     html = r.get_data(as_text=True)
     assert r.status_code == 409 and "Comprobar la coherencia" in html.split("Se paró en", 1)[1][:80]
-    assert 'data-paso="simular" data-estado="no_hecho"' in html and ("ensayo", 201) not in doble.llamadas
+    assert 'data-paso="comparar" data-estado="no_hecho"' in html and ("ensayo", 201) not in doble.llamadas
 
 
 def test_poner_al_dia_acepta_con_la_frase_una_vez(abierto, doble):

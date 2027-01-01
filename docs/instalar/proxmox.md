@@ -263,13 +263,13 @@ Para comprobar que todo funciona, entrega un secreto de prueba a un CT de prueba
     valor generado. Es un valor de prueba: en un secreto de verdad no lo imprimas.
 
     Desde entonces, la portada («Infraestructura») enseña el nodo, el CT 199 y su programa `prueba`, con el estado
-    del último ensayo. Pulsa el CT para ver todo lo suyo y «Ver qué se entregaría» de una vez.
+    del último ensayo. Pulsa el CT para ver todo lo suyo y compararlo con la bóveda.
 
     ![La portada: nodo, CT y programa](img/17-infraestructura.png)
 
-    Y el programa tiene su página (pulsa `prueba`): arriba, dónde está y **«Ensayar entrega»** para volver a entregar
-    (por ejemplo, tras rotar un secreto); debajo, sus variables. Lo demás está plegado: «Cómo se entrega» (fichero y
-    reinicio) y «Más opciones» (cambiar esos datos, valores que no son secretos, otros formatos, mover y retirar).
+    Y el programa tiene su página (pulsa `prueba`): arriba, si coincide con la máquina y **«Comparar ahora»**; cuando haya algo
+    que llevarle (por ejemplo, tras rotar un secreto), ahí sale «Ver y aplicar». Debajo, en pestañas, sus secretos, su
+    configuración, sus claves y ficheros, y sus ajustes (fichero, reinicio, mover y retirar).
 
     ![La página del programa](img/16-programa.png)
 

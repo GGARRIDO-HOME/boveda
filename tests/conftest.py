@@ -101,6 +101,8 @@ def app(estado, doble, reloj, desbloqueo_simulado):
 def csrf_de(cliente, ruta="/") -> str:
     html = cliente.get(ruta).get_data(as_text=True)
     m = re.search(r'name="_csrf" value="([^"]+)"', html)
+    if not m and ruta == "/":                    # 0.17.0: sin máquinas y cerrada, el Resumen no tiene ningún formulario
+        m = re.search(r'name="_csrf" value="([^"]+)"', cliente.get("/desbloquear").get_data(as_text=True))
     assert m, "la página no lleva token CSRF"
     return m.group(1)
 

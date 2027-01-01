@@ -102,7 +102,8 @@ def desplegar(nombre, ent, valor) -> bool:
     ok = True
     for ct in con_env(ent):
         print(f"  {G}desplegando el .env del CT{ct}...{FIN}")
-        r = correr([*_orden.PYTHON, "-m", "boveda.motor.desplegador", ct, "--aplicar", "--desatendido"])
+        r = correr([*_orden.PYTHON, "-m", "boveda.motor.desplegador", ct, "--aplicar", "--desatendido",
+                    "--de", nombre])
         for l in r.stdout.splitlines():
             if any(x in l for x in ("desplegado", "HEALTHY", "UNHEALTHY", "ERROR", "reinicio: ninguno")):
                 print(f"      {G}{l.strip()}{FIN}")
@@ -195,7 +196,7 @@ def main() -> int:
         print(f"  {G}Cancelado. No se ha tocado nada.{FIN}"); return 0
 
     for ct in con_env(ent):
-        r = correr(_orden.desplegador(ct, "--previa"))
+        r = correr(_orden.desplegador(ct, "--previa", "--de", nombre))
         if r.returncode:
             print(f"  {R}No se podría desplegar en el CT{ct}: no se ha tocado nada.{FIN} {_orden.motivo(r)}")
             return 1

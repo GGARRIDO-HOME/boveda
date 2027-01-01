@@ -139,8 +139,8 @@ def huella_de_captura(ct: str, ruta: str, var: str, seccion: str, tipo: str = "e
 def comparar_ct(ct: str) -> dict:
     """Cada secreto que la bóveda captura de `ct`, comparado con lo que hay ahora allí. SOLO LECTURA; ningún valor
     sale: por secreto, {nombre, seccion, tipo, ruta, var, estado, motivo} y, si cambió, `huella_nueva` (con pimienta).
-    estado: «igual», «distinta», «fallo» (no se pudo leer) o «sin_huella» (el mapa no declara con qué comparar; trae
-    también `huella_nueva`, la de lo que hay en la máquina).
+    estado: «igual», «distinta», «sin_aplicar» (0.17.0: la máquina sigue con el anterior), «fallo» (no se pudo leer) o
+    «sin_huella» (el mapa no declara con qué comparar; trae también `huella_nueva`, la de lo que hay en la máquina).
     Es lo que paraba la importación en el CT 917: secretos ya guardados que el proyecto cambió en la máquina."""
     if not DONDE_OK.fullmatch(str(ct or "")):
         return {"ok": False, "motivo": "máquina no válida", "secretos": []}
@@ -149,6 +149,10 @@ def comparar_ct(ct: str) -> dict:
         return {"ok": False, "motivo": "sin la pimienta de las huellas: no se puede comparar", "secretos": []}
     mapa = _mapa()
     salida = []
+    # 0.17.0: lo que vale es lo que la bóveda guarda AHORA. La huella de `origen` es la del día en que se importó: tras rotar
+    # desde la bóveda, la máquina tiene ya el valor nuevo y salía «cambió en la máquina».
+    ind = _huellas.cargar_huellas(pimienta=pim)
+    ahora = ind.secretos if ind.util and not any("otra versión" in p for p in ind.problemas) else {}
     for c in _capturas_del_mapa(mapa):
         nombre = c[0]
         if str(c[1]) != str(ct):
@@ -171,14 +175,20 @@ def comparar_ct(ct: str) -> dict:
             salida.append(item)
             continue
         texto = valor if isinstance(valor, str) else valor[0][1]
+        actual = (ahora.get(nombre.upper() if seccion == "services" else nombre.lower()) or {}).get("huella")
+        if actual and coincide_huella(str(actual), valor, pim)[0]:
+            item["estado"] = "igual"
+            salida.append(item)
+            continue
         if not esp:
             # 0.9.9: sin huella en el registro no hay con qué comparar; se da la de la máquina para poder guardarla
             # (los seis secretos de mytvtime que llegaron con los datos del 22-12 sin `origen.huella`).
             item.update(estado="sin_huella", huella_nueva=_huellas.hp(texto.rstrip("\n"), pim))
             salida.append(item)
             continue
+        # Sigue como el día en que se importó y la bóveda tiene otro: lo cambió la bóveda y falta aplicarlo.
         coincide, _ = coincide_huella(esp, valor, pim)
-        item["estado"] = "igual" if coincide else "distinta"
+        item["estado"] = ("sin_aplicar" if actual else "igual") if coincide else "distinta"
         if not coincide:
             item["huella_nueva"] = _huellas.hp(texto.rstrip("\n"), pim)
         salida.append(item)

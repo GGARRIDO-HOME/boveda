@@ -1,0 +1,15 @@
+{# 0.17.0: lo que comparten las fichas de una máquina, un servicio, un secreto y las claves SSH: una línea de estado arriba
+   y los apartados en pestañas. Cada pestaña es una URL (?ver=…): sin JS funciona igual, «atrás» vuelve a la anterior y solo
+   se pinta la que se mira. La primera de la lista es la de entrada y no lleva `ver`. #}
+{% macro apartados(endpoint, args, ver, lista) %}
+<nav class="pestanas apartados" aria-label="Apartados">
+{% for clave, texto, n in lista %}<a href="{{ url_for(endpoint, ver=None if loop.first else clave, **args) }}"{% if ver == clave %} aria-current="page"{% endif %}>{{ texto }}{% if n is not none %} <span class="cuenta">{{ n }}</span>{% endif %}</a>
+{% endfor %}
+</nav>
+{% endmacro %}
+
+{# nivel: ok | leve | grave | nada (gris: no se sabe). Dentro, con call: el botón de la derecha. #}
+{% macro linea_estado(nivel, titulo, detalle="") %}
+<div class="caja linea-estado est-{{ nivel }}" id="estado"><div class="crece"><span class="punto p-{{ nivel }}" aria-hidden="true"></span><strong>{{ titulo }}</strong>{% if detalle %} <span class="suave">· {{ detalle }}</span>{% endif %}</div>
+  {% if caller %}<div class="acciones">{{ caller() }}</div>{% endif %}</div>
+{% endmacro %}

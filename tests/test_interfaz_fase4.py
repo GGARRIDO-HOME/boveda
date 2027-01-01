@@ -211,7 +211,8 @@ def test_nuevo_programa_no_repite_el_programa_y_con_choque_se_queda_el_largo(abi
 
 
 def test_los_textos_explican_el_nombre_propuesto(abierto):
-    assert "si la variable ya empieza así" in abierto.get("/programas/tienda").get_data(as_text=True)
+    assert "si ya empieza así, no se repite" in abierto.get("/programas/tienda/variables").get_data(as_text=True)
+    assert "<code>tienda_log_level</code>" in abierto.get("/programas/tienda/variables/LOG_LEVEL").get_data(as_text=True)
 
 
 # ── I3 ────────────────────────────────────────────────────────────────────────

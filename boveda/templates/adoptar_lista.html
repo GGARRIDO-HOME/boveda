@@ -8,6 +8,6 @@
   <a class="boton secundario" href="{{ url_for('adoptar', ct=c.ct) }}">Ver</a>
   <form method="post" action="{{ url_for('entregar_ensayo') }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ c.ct }}">
-    <button type="submit" class="secundario">Simular cambios</button></form></td></tr>{% endfor %}
+    <button type="submit" class="secundario">Ver y aplicar</button></form></td></tr>{% endfor %}
 </table></div>
 {% endblock %}

@@ -17,9 +17,13 @@ Reglas del contrato:
 """
 import abc
 import contextlib
+import copy
+import functools
 from dataclasses import dataclass, field
 
-CONTRATO = 5          # 3: `huella_captura` y `entregar_destino`. 4: rotar en BD, derivada en pasos y `marcar_bd`. 5: `rotar_interna` con quien firma (`por`)
+import yaml
+
+CONTRATO = 6          # 6: `solo` y `de` al desplegar. 3: `huella_captura` y `entregar_destino`. 4: rotar en BD, derivada en pasos y `marcar_bd`. 5: `rotar_interna` con quien firma (`por`)
 
 # El código con el que el desplegador se niega: quitaría variables que solo tiene la máquina, y no ha escrito nada.
 SE_PERDERIAN = 3
@@ -28,6 +32,17 @@ SE_PERDERIAN = 3
 SIN_COMPARAR = 4
 # 0.16.1: lo que dice quien rota cuando el valor nuevo ya está puesto y su prueba no pasa. La web lo busca para no decir «Hecho».
 NO_PASA = "EL VALOR NUEVO NO PASA LA PRUEBA"
+
+
+@functools.lru_cache(maxsize=2)
+def _mapa_de(texto: str) -> dict:
+    return yaml.safe_load(texto) or {}
+
+
+def leer_mapa(texto: str) -> dict:
+    """El registro ya leído. 0.17.0: con el de verdad, analizarlo cuesta 0,1 s, y cada página lo pedía entre cinco y quince veces: se
+    analiza una vez por texto y cada quien se lleva su copia (nadie le cambia el suyo a otro)."""
+    return copy.deepcopy(_mapa_de(texto))
 
 
 class ErrorMotor(Exception):
@@ -121,7 +136,7 @@ class Motor(abc.ABC):
     def estado_cli(self) -> tuple: ...              # (Resultado, {"despliegues", "abiertas"})
 
     @abc.abstractmethod
-    def verificar(self, secreto: str | None = None, recien: bool = False) -> tuple: ...   # (Resultado, filas)
+    def verificar(self, secreto: str | None = None, recien: bool = False, ct=None) -> tuple: ...   # (Resultado, filas)
 
     @abc.abstractmethod
     def ensayar_destino(self, destino: dict) -> tuple: ...
@@ -134,15 +149,16 @@ class Motor(abc.ABC):
     def ensayo(self, ct: int, clave: str) -> tuple: ...             # (Resultado, bloques)
 
     @abc.abstractmethod
-    def previa(self, ct: int, clave: str) -> Resultado: ...
+    def previa(self, ct: int, clave: str, de: str = "") -> Resultado: ...
     # 0.9.10: ¿se negaría `desplegar` (rc SE_PERDERIAN)? Solo lectura. Se pregunta ANTES de cambiar el vault: con el
     # freno saltando después, el vault tenía el valor nuevo y la máquina el viejo.
 
     @abc.abstractmethod
-    def desplegar(self, ct: int, clave: str, quitar: list | None = None,
-                  ajenos: list | None = None) -> Resultado: ...
+    def desplegar(self, ct: int, clave: str, quitar: list | None = None, ajenos: list | None = None,
+                  solo: list | None = None, de: str = "") -> Resultado: ...
     # 0.9.9: el desplegador no escribe si la máquina tiene variables que la plantilla no tiene, salvo las de
     # `quitar` (las que la persona confirmó que sobran).
+    # 0.17.0: `solo`, los únicos programas del CT que se escriben y reinician; `de`, los que usan ese secreto. Sin ninguno, todos.
 
     @abc.abstractmethod
     def poner(self, nombre: str, seccion: str, valor: bytes, clave: str) -> Resultado: ...

@@ -105,7 +105,7 @@ def texto_sitio(clase: str, nombre: str) -> str:
 
 
 def volver_a(clase: str, nombre: str) -> str:
-    return url_for("nodos_web.nodo", nodo=nombre) if clase == "nodo" else url_for("maquina", destino=nombre)
+    return url_for("nodos_web.nodo", nodo=nombre) if clase == "nodo" else url_for("maquina", destino=nombre, ver="acceso")
 
 
 def _sitio_bueno(clase: str, nombre: str) -> bool:

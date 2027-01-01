@@ -95,7 +95,7 @@ def test_lo_que_no_vale_no_crea_nada(abierto, doble, campos, motivo):
 def test_si_no_se_puede_escribir_lo_dice_y_la_clave_queda_guardada(abierto, doble):
     doble.fallar["entregar_destino"] = "no existe la carpeta"
     html = _html(abierto.post("/secretos/nuevo", {**ALTA, "para_servicio": "tienda", "para_fichero": FICHERO}))
-    assert "Falló" in html and "La clave está guardada, pero no se ha podido escribir" in html and "Simular cambios en el CT 201" in html
+    assert "Falló" in html and "La clave está guardada, pero no se ha podido escribir" in html and "Ver y aplicar</button>" in html
     assert "DEPLOY" in doble.vault["services"] and _mapa(doble)["deploy"]["destinos"]
 
 
@@ -105,7 +105,7 @@ def test_sin_servicio_solo_se_guarda(abierto, doble):
 
 
 def test_el_formulario_viene_relleno_desde_el_servicio(abierto):
-    assert "/secretos/nuevo?tipo=ssh&amp;servicio=tienda" in _html(abierto.get("/programas/tienda"))
+    assert "/secretos/nuevo?tipo=ssh&amp;servicio=tienda" in _html(abierto.get("/programas/tienda?ver=ficheros"))
     html = _html(abierto.get("/secretos/nuevo?tipo=ssh&servicio=tienda"))
     assert re.search(r'<option value="tienda" selected>', html) and re.search(r'value="generado" checked', html)
     assert re.search(r'value="pegado" checked', _html(abierto.get("/secretos/nuevo")))
@@ -287,11 +287,11 @@ def _tarjeta(nav):
 
 def test_sin_haber_mirado_no_dice_al_dia(abierto, estado):
     ir, n, texto = _tarjeta(abierto)
-    assert (ir, n) == ("/claves-ssh#quien-entra", "0") and "sin mirar" in texto and "al día" not in texto
+    assert (ir, n) == ("/claves-ssh", "0") and "sin mirar" in texto and "al día" not in texto
     QE.guardar(estado, {"201": {"ok": True, "privadas": [{"usuario": "app", "ruta": "/home/app/.ssh/k", "huella": H1}],
                                 "autorizadas": [{"usuario": "root", "huella": H2}]}}, "2027-01-01T10:00:00+00:00")
     ir, n, texto = _tarjeta(abierto)
-    assert (ir, n) == ("/claves-ssh#quien-entra", "2") and "1 revisar" in texto and "sin mirar" not in texto
+    assert (ir, n) == ("/claves-ssh", "2") and "1 revisar" in texto and "sin mirar" not in texto
 
 
 def test_una_clave_de_la_boveda_vista_en_una_maquina_cuenta_una_vez(con_clave, doble, estado):

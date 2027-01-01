@@ -466,7 +466,7 @@ def test_sin_pimienta_no_se_guarda_ni_se_muestra_un_valor(abierto, doble):
     r = abierto.post("/programas/tienda/valores/ensayo", {"accion": "fijar", "var": "NUEVA", "valor": "x1"})
     assert r.status_code == 400 and "pimienta" in r.get_data(as_text=True)
     assert dict(doble.plantillas) == antes
-    seccion = abierto.get("/programas/tienda").get_data(as_text=True).split('id="valores"')[1].split('id="variables"')[0]
+    seccion = abierto.get("/programas/tienda?ver=configuracion").get_data(as_text=True).split('id="valores"')[1].split("</section>")[0]
     assert "••• (no se muestra)" in seccion and ">info<" not in seccion
 
 

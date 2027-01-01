@@ -183,12 +183,13 @@ def test_sin_claves_lo_dice(nav, doble):
 # ── 4. Cambiarlo desde la ficha ──────────────────────────────────────────────
 def test_poner_y_quitar_el_proveedor(abierto, doble):
     doble.texto_mapa = MAPA
-    assert "(lo deduce la bóveda por su nombre)" in abierto.get("/secretos/litellm_master").get_data(as_text=True)
+    assert "(lo deduce la bóveda por su nombre)" in abierto.get("/secretos/litellm_master?ver=datos").get_data(as_text=True)
     r = abierto.post("/secretos/raro_uno/proveedor", {"proveedor": "  Banco Ñu "})
     assert r.status_code == 302 and "# la llave maestra" in doble.texto_mapa
     assert yaml.safe_load(doble.texto_mapa)["services"]["raro_uno"]["proveedor"] == "Banco Ñu"
-    ficha = abierto.get("/secretos/raro_uno").get_data(as_text=True)
-    assert 'value="Banco Ñu"' in ficha and "(lo deduce la bóveda" not in ficha
+    ficha = abierto.get("/secretos/raro_uno?ver=datos").get_data(as_text=True)
+    assert "Banco Ñu" in ficha and "(lo deduce la bóveda" not in ficha
+    assert 'value="Banco Ñu"' in abierto.get("/secretos/raro_uno/datos").get_data(as_text=True)
     abierto.post("/secretos/raro_uno/proveedor", {"proveedor": ""})
     assert doble.texto_mapa == MAPA
 

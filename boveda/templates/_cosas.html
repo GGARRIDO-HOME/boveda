@@ -1,0 +1,32 @@
+{# 0.17.0: lo que hay que decidir de una máquina o de un servicio (boveda/comparar.py, hallazgos), cada cosa con sus botones. #}
+{% macro aplicar_de(ct, svc, texto="Ver y aplicar", repetir=False, clase="") %}
+<form method="post" action="{{ url_for('entregar_ensayo') }}" data-hoja><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ ct }}">{% if svc %}<input type="hidden" name="servicio" value="{{ svc }}">{% endif %}{% if repetir %}<input type="hidden" name="repetir" value="1">{% endif %}
+  <button type="submit"{% if clase %} class="{{ clase }}"{% endif %}>{{ texto }}</button></form>
+{% endmacro %}
+
+{% macro cosas(ct, lista) %}
+<ul class="filas" id="cosas">{% for x in lista %}
+  <li data-tipo="{{ x.tipo }}"><div class="fila con-boton"><span class="punto p-{{ x.g }}" aria-hidden="true"></span>
+    <span class="crece"><strong>{{ frase(x) }}</strong><small>
+      {%- if x.tipo == "maquina" %}{{ x.vars|join(", ") }}{% if x.svc %} en {{ x.svc }}{% endif %}. ¿Cuál es el bueno? No se ve ningún valor.{% if not x.captura %} Si es el de la máquina, pégalo en <a href="{{ url_for('cambiar_valor', nombre=x.secreto) }}" data-hoja>Cambiar valor</a>: la bóveda no lo lee de aquí.{% endif %}
+      {%- elif x.tipo == "aplicar" %}{% if x.entregado %}Se aplicó después de comparar: compara otra vez.{% else %}Verás qué cambia antes de aplicar. Solo se toca este servicio.{% endif %}
+      {%- elif x.tipo == "solo_ct" %}Al aplicar se quitarían de la máquina: guárdalas en la bóveda si hacen falta.
+      {%- elif x.tipo == "reiniciar" %}{{ "Su fichero ya está bien, pero este servicio lo reinicias tú." if x.dueno else "Su fichero ya está bien: falta reiniciarlo." }}
+      {%- elif x.tipo == "fichero" %}{{ "Aplica para escribirlo." if x.falta else "Aplica para escribir el de la bóveda, o abre el secreto si el bueno es el otro." }}
+      {%- elif x.tipo == "sin_respuesta" %}¿Está encendida? Compara otra vez cuando lo esté.
+      {%- endif %}</small></span>
+    {% if desbloqueada %}<span class="acciones">
+      {% if x.tipo == "maquina" %}
+        {% if x.captura %}<form method="post" action="{{ url_for('cambiados_post', destino=ct) }}" data-confirmar="¿Guardar en la bóveda el valor que tiene ahora la máquina para {{ x.secreto }}? El de la bóveda deja de ser el bueno."><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="quedarse" value="{{ x.secreto }}"><input type="hidden" name="huella_{{ x.secreto }}" value="{{ x.huella }}"><button type="submit" class="secundario">El de la máquina</button></form>{% endif %}
+        {{ aplicar_de(ct, x.svc, "El de la bóveda", clase="secundario") }}
+      {% elif x.tipo in ("aplicar", "fichero") %}{{ aplicar_de(ct, x.svc) }}
+      {% elif x.tipo == "solo_ct" %}<a class="boton" href="{{ url_for('adoptar', ct=ct) }}">Guardarlas en la bóveda</a>
+      {% elif x.tipo == "reiniciar" and not x.dueno %}{{ aplicar_de(ct, x.svc, "Reiniciarlo", repetir=True) }}
+      {% endif %}</span>{% endif %}</div></li>
+{% endfor %}</ul>
+{% if desbloqueada and lista|selectattr("tipo", "equalto", "maquina")|list|length > 1 %}<p><a href="{{ url_for('cambiados', destino=ct) }}">Decidir varios a la vez</a></p>{% endif %}
+{% endmacro %}
+
+{# La línea de arriba con «Comparar ahora». `e`: comparar.estado(ct). volver: el servicio al que se vuelve, si no es la máquina. #}
+{% macro boton_comparar(ct, comparado, volver="") %}{% if desbloqueada %}<form method="post" action="{{ url_for('comparar_una', destino=ct) }}"><input type="hidden" name="_csrf" value="{{ csrf }}">{% if volver %}<input type="hidden" name="volver" value="{{ volver }}">{% endif %}
+  <button type="submit"{% if comparado %} class="secundario"{% endif %}>Comparar ahora</button></form>{{ ayuda("comparar.que_es") }}{% endif %}{% endmacro %}

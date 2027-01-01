@@ -315,7 +315,7 @@ def _respuesta(codigo: int, **extra):
     volver = request.form.get("volver", "")
     if volver in ("infraestructura", "maquina") and "resultado" in extra:
         nombre, ok, texto = extra["resultado"]
-        url = url_for("infraestructura") if volver == "infraestructura" else url_for("maquina", destino=nombre)
+        url = url_for("infraestructura") if volver == "infraestructura" else url_for("maquina", destino=nombre, ver="acceso")
         return render_template("resultado.html", titulo=nombre, ok=ok, texto=texto, volver=url), codigo
     return _pagina(codigo, **extra)
 

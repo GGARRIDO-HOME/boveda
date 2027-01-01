@@ -551,7 +551,7 @@ def test_si_no_se_puede_volver_a_desplegar_dice_por_que_y_queda_abierta(rotacion
 
 
 def test_cambiar_el_valor_no_toca_el_vault_si_no_se_podria_desplegar(abierto, doble, app, monkeypatch):
-    monkeypatch.setattr(doble, "previa", lambda ct, clave: Resultado(3, "NO SE DESPLIEGA: /opt/x/.env: VIEJA_SOLO_CT"))
+    monkeypatch.setattr(doble, "previa", lambda ct, clave, de="": Resultado(3, "NO SE DESPLIEGA: /opt/x/.env: VIEJA_SOLO_CT"))
     antes = dict(doble.vault["services"])
     html = abierto.post("/secretos/api_token/valor/ensayo", {"valor": "valor-nuevo-de-juguete-1",
                                                               "accion": "pegar"}).get_data(as_text=True)

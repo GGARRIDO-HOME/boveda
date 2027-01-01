@@ -1,0 +1,51 @@
+# Mutantes de las fichas por apartados, un solo «Comparar» y aplicar por servicio (0.17.0).
+C, K, V = "tests/test_0170_comparar.py::", "tests/test_0170_claves_con_nombre.py::", "tests/test_0170_por_servicio.py::"
+W, M, D, R = "boveda/app.py", "boveda/comparar.py", "boveda/motor/desplegador.py", "boveda/motor/render.py"
+MUTANTES = [
+    # ── el motor: aplicar por servicio
+    ("0.17 --solo se ignora y se tocan todos", D, "if not self.solo or s in self.solo]", "if True]", V + "test_solo_se_toca_lo_elegido"),
+    ("0.17 un --solo que no existe aplica a todos", D, '        if a["solo"] - set(nombres):', "        if False:", V + "test_un_filtro_que_no_vale_no_aplica_a_todos"),
+    ("0.17 un filtro mal escrito se ignora", D, "if i + 1 >= len(resto) or not (PROGRAMA if", "if False and not (PROGRAMA if", V + "test_un_filtro_que_no_vale_no_aplica_a_todos"),
+    ("0.17 --de se ignora", D, '(render.lo_usan(a["de"], nombres, ct, dep.d) if a["de"] else set())', "set()", V + "test_de_un_secreto_entrega_a_quien_lo_usa"),
+    ("0.17 un destino sin servicio se calla", R, '        if any(not x.get("servicio") for x in destinos):\n            return set(servicios)\n', "", V + "test_quien_usa_un_secreto"),
+    ("0.17 no mira la plantilla para saber quién lo usa", R, "                usan.add(s)", "                pass", V + "test_quien_usa_un_secreto"),
+    ("0.17 las partes de un secreto no cuentan como suyas", R, 'x == n or x.startswith(n + "__")', "x == n", V + "test_quien_usa_un_secreto"),
+    ("0.17 si no lo usa ninguno no se entrega a nadie", R, "    return usan or set(servicios)", "    return usan", V + "test_quien_usa_un_secreto"),
+    ("0.17 la vuelta atrás solo devuelve el principal", D, "        for svc, ruta in self.elegidos():\n            try:\n                copias", "        for svc, ruta in [(self.svc, self.ruta)]:\n            try:\n                copias",
+     V + "test_la_vuelta_atras_devuelve_lo_que_cambio_ese_despliegue"),
+    ("0.17 no se mira si arrancó otro servicio de systemd", D, 'if not i or self.modo_de(s) == "systemd")', "if not i)", V + "test_un_secundario_de_systemd_que_no_arranca_ya_no_pasa_por_bueno"),
+    ("0.17 las huellas viejas del vault se dan por buenas", "boveda/motor/adopcion.py", 'if ind.util and not any("otra versión" in p for p in ind.problemas) else {}', "if ind.util else {}",
+     C + "test_comparar_en_el_motor_usa_lo_que_la_boveda_guarda_ahora"),
+    ("0.17 tras rotar dice que cambió la máquina", "boveda/motor/adopcion.py", "        if actual and coincide_huella(str(actual), valor, pim)[0]:", "        if False:",
+     C + "test_comparar_en_el_motor_usa_lo_que_la_boveda_guarda_ahora"),
+    ("0.17 el registro leído se comparte sin copiar", "boveda/motor/contrato.py", "return copy.deepcopy(_mapa_de(texto))", "return _mapa_de(texto)",
+     C + "test_el_registro_se_analiza_una_vez_y_nadie_cambia_el_de_otro"),
+    # ── comparar
+    ("0.17 lo que cambió la bóveda parece de la máquina", M, "            elif suya == antes:\n                q = \"boveda\"", "            elif suya == antes:\n                q = \"maquina\"", C + "test_si_cambio_la_boveda_falta_aplicarlo"),
+    ("0.17 lo que cambió la máquina parece por aplicar", M, 'q = "maquina" if nuestra == antes else "los_dos"', 'q = "boveda"', C + "test_si_cambio_la_maquina_pregunta_cual_es_el_bueno"),
+    ("0.17 se inventa quién cambió", M, "            if not (suya and nuestra and antes):", "            if not (suya and nuestra):", C + "test_sin_haberlas_visto_iguales_no_se_inventa_quien_cambio"),
+    ("0.17 no recuerda la última vez que coincidían", M, '                    iguales[f"{svc}:{var}"] = _huella_boveda(huellas, seccion, s.group(1))', "                    pass", C + "test_si_cambio_la_maquina_pregunta_cual_es_el_bueno"),
+    ("0.17 no vale la huella de la importación", M, "iguales.get(clave) or _al_importar(mapa, n, ct, ruta)", "iguales.get(clave)", C + "test_el_dia_en_que_se_importo_tambien_cuenta"),
+    ("0.17 ofrece quedarse con uno que no sabe leer", M, '"captura": suya and bool(q.get("huella"))}', '"captura": True}', C + "test_uno_que_la_boveda_no_lee_de_ahi_no_ofrece_quedarselo"),
+    ("0.17 calla un proceso con lo de antes", M, 'MAL_VIVO = ("DISTINTO", "RANCIO")', "MAL_VIVO = ()", C + "test_con_el_fichero_bien_y_el_proceso_con_lo_de_antes_falta_reiniciar"),
+    ("0.17 pide reiniciar lo que hay que aplicar", M, "de_quien.get(var, set()) & iguales:", "de_quien.get(var, set()):", C + "test_si_el_fichero_no_coincide_lo_que_toca_es_aplicar"),
+    ("0.17 calla un fichero que falta", M, 'MAL_FICHERO = ("DISTINTO", "NO EXISTE", "NO CAPTURADO")', 'MAL_FICHERO = ("DISTINTO",)', C + "test_un_fichero_suelto_tambien_dice_quien_cambio"),
+    ("0.17 comparar una borra lo de las demás", M, "([str(c) for c in cts] if cts is not None else set(lugares) | set(por))", "(set(lugares) | set(por))", C + "test_comparar_una_no_borra_lo_de_las_demas"),
+    ("0.17 lo comparado lo puede leer cualquiera", M, "                os.fchmod(f.fileno(), 0o600)", "                os.fchmod(f.fileno(), 0o644)", C + "test_lo_comparado_no_se_pierde_al_reiniciar_la_boveda"),
+    # ── la web
+    ("0.17 aplicar no dice qué servicios", W, "ajenos or None, solo=servicios)", "ajenos or None)", C + "test_salen_marcados_los_que_cambian_y_solo_esos_se_aplican"),
+    ("0.17 sin marcar ninguno se aplican todos", W, 'or (p.datos["servicios"] if len(p.datos["servicios"]) == 1 else [])', 'or p.datos["servicios"]', C + "test_sin_marcar_ninguno_no_se_aplica_nada"),
+    ("0.17 vale un servicio que no se simuló", W, '        if set(marcados) - set(p.datos["servicios"]):', "        if False:", C + "test_un_servicio_que_no_estaba_en_la_simulacion_no_vale"),
+    ("0.17 aplicar un servicio escribe los ficheros de otros", W, 'destinos = [f for f in p.datos["destinos"] if not f["servicio"] or f["servicio"] in servicios]', 'destinos = list(p.datos["destinos"])', C + "test_los_ficheros_van_con_su_servicio_y_los_sueltos_con_la_maquina"),
+    ("0.17 la hoja de un servicio lleva los ficheros sueltos", W, 'formateados = [f for f in formateados if f["servicio"] == servicio] ', 'formateados = [f for f in formateados if f["servicio"] in (servicio, "")] ', C + "test_los_ficheros_van_con_su_servicio_y_los_sueltos_con_la_maquina"),
+    ("0.17 se reescribe un fichero que ya está bien", W, '        escribir = [f for f in formateados if not f["igual"]]', "        escribir = formateados", C + "test_un_fichero_que_ya_esta_bien_no_se_vuelve_a_escribir"),
+    ("0.17 cambiar un valor reinicia toda la máquina", W, "desplegar(ct, clave, de=nombre)", "desplegar(ct, clave)", C + "test_cambiar_un_valor_solo_toca_los_servicios_que_lo_usan"),
+    ("0.17 la nota de un secreto admite un valor de la bóveda", "boveda/proveedores_web.py", "    if v and A.coincidencias_con_vault(v):", "    if False:", C + "test_la_ficha_de_un_secreto_guarda_panel_y_nota_pero_no_un_valor"),
+    ("0.17 el resultado habla de lo que no se aplicó", W, '            bloques = [b for b in bloques if b.get("servicio") in solo]', "            pass", C + "test_el_resultado_solo_habla_de_lo_que_se_aplico"),
+    # ── claves SSH
+    ("0.17 una clave reconocida sigue por revisar", "boveda/quien_entra.py", 'or c["fuera"] or c["conocida"])', 'or c["fuera"])', K + "test_es_mia_y_ya_no"),
+    ("0.17 se reconoce una clave que nadie ha visto", "boveda/vistas_web.py", '    if c is None or not c["entra"]:', "    if c is None:", K + "test_solo_se_reconoce_una_que_se_ha_visto_entrar"),
+    ("0.17 reconocer no pide la sesión", "boveda/vistas_web.py", '@bp.post("/claves-ssh/conocida")\n@A.requiere_desbloqueo\n', '@bp.post("/claves-ssh/conocida")\n', K + "test_reconocer_pide_la_sesion_abierta"),
+    ("0.17 una clave sin nombre se reconoce sin nombre", "boveda/vistas_web.py", "        if not nombre:\n            raise A.S", "        if False:\n            raise A.S", K + "test_una_sin_nombre_lo_pide"),
+    ("0.17 el aviso de quitarla va después", "boveda/templates/claves_ssh.html", "<strong>Antes de quitarla, asegúrate de que nadie la usa:</strong>", "", K + "test_sale_el_nombre_y_no_aconseja_quitarla"),
+]

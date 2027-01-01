@@ -397,7 +397,7 @@ def _firmar(web, llave):
 
 
 def test_generar_una_clave_desde_la_web(web, estado, doble, llave):
-    html = web.get("/maquinas/205").get_data(as_text=True)
+    html = web.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     assert 'id="root-firmado"' in html and 'id="root-sin-canal"' not in html
     r = web.post("/root/maquina/205", {"op": "root_clave_generar", "usuario": "www-data", "nombre": "id_ed25519_copias"})
     assert r.status_code == 302 and r.headers["Location"].endswith("/firmar")
@@ -414,7 +414,7 @@ def test_generar_una_clave_desde_la_web(web, estado, doble, llave):
     (c,) = CF.cargar(estado)
     assert (c["lugar"], c["usuario"], c["nombre"]) == ("205", "www-data", "id_ed25519_copias")
     assert "Hecho con root en 205" in (estado / "avisos.jsonl").read_text()
-    html = web.get("/claves-ssh").get_data(as_text=True)
+    html = web.get("/claves-ssh?ver=servicios").get_data(as_text=True)
     assert 'id="claves-fuera"' in html and c["huella"] in html
     assert web.get("/root/resultado").status_code == 404, "el resultado se enseña una vez"
     # Borrarla la quita de las claves de fuera.
@@ -468,7 +468,7 @@ def test_la_web_no_pide_firmar_lo_que_no_vale(web, doble, form, motivo):
 
 def test_sin_canal_no_hay_root(web, monkeypatch):
     monkeypatch.setattr(APP, "_hay_canal", lambda: False)
-    html = web.get("/maquinas/205").get_data(as_text=True)
+    html = web.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     assert 'id="root-sin-canal"' in html and "<fieldset disabled>" in html
     r = web.post("/root/maquina/205", {"op": "root_servicio", "unidad": "nginx", "accion": "reiniciar"})
     assert r.status_code == 409
@@ -476,7 +476,7 @@ def test_sin_canal_no_hay_root(web, monkeypatch):
 
 def test_sin_nivel_root_no_se_ofrece(web, estado):
     NV.anotar(estado, {"205": "secretos"})
-    assert 'id="root-firmado"' not in web.get("/maquinas/205").get_data(as_text=True)
+    assert 'id="root-firmado"' not in web.get("/maquinas/205?ver=acceso").get_data(as_text=True)
 
 
 def test_root_pide_la_sesion(nav):
@@ -485,7 +485,7 @@ def test_root_pide_la_sesion(nav):
 
 
 def test_renunciar_a_un_nivel(web, estado, doble):
-    html = web.get("/maquinas/205").get_data(as_text=True)
+    html = web.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     assert 'id="renuncia"' in html and 'value="secretos"' in html
     r = web.post("/niveles/renunciar", {"clase": "maquina", "nombre": "205", "nivel": "secretos"})
     assert r.status_code == 302, r.get_data(as_text=True)
@@ -496,7 +496,7 @@ def test_renunciar_a_un_nivel(web, estado, doble):
     NV.anotar(estado, {"205": "secretos"})
     r = web.post("/niveles/renunciar", {"clase": "maquina", "nombre": "205", "nivel": "secretos"})
     assert r.status_code == 400
-    assert 'Volver al nivel de la consola' in web.get("/maquinas/205").get_data(as_text=True)
+    assert 'Volver al nivel de la consola' in web.get("/maquinas/205?ver=acceso").get_data(as_text=True)
     r = web.post("/niveles/renunciar", {"clase": "maquina", "nombre": "205", "nivel": ""})
     assert r.status_code == 302 and NV.renuncias(estado) == {}
     r = web.post("/niveles/renunciar", {"clase": "nodo", "nombre": "nodo5", "nivel": "lectura"})

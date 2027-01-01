@@ -21,8 +21,8 @@
 {% if configuracion %}<div class="aviso">Copiadas a la plantilla como configuración, con el valor que tienen en el CT: {{ configuracion|join(", ") }}.</div>{% endif %}
 {% for r in resultados or [] %}<h2>{{ r.etiqueta or ("CT " ~ r.ct) }} · <span class="{{ 'ok' if r.ok else 'mal' }}">{{ "bien" if r.ok else "mal" }}</span></h2>
 <pre>{{ r.texto }}</pre>{% endfor %}
-{% if comprobacion %}<h2>Comprobación tras entregar</h2>
-<ul id="comprobacion">{% for c in comprobacion %}<li>{{ "Máquina " ~ c.ct }}: <strong class="{{ c.clase }}">{{ c.texto }}</strong>
+{% if comprobacion %}<h2>Comparado después de aplicar</h2>
+<ul id="comprobacion">{% for c in comprobacion %}<li>{{ c.donde }}: <strong class="{{ c.clase }}">{{ c.texto }}</strong>
   {% if c.diferencias %}<ul>{% for d in c.diferencias %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}</ul>
 {% endif %}
 {% if filas %}<h2>Verificación</h2><div class="tabla"><table><caption class="solo-lector">Resultado de la verificación</caption><tr><th scope="col">CT</th><th scope="col">Variable</th><th scope="col">Estado</th></tr>
@@ -32,8 +32,8 @@
 {% if bd_pendientes %}{% set pendientes = bd_pendientes %}{% include "_bd_pendientes.html" %}{% endif %}
 {% if entregar_ct %}
 <form method="post" action="{{ url_for('entregar_ensayo') }}">
-  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ entregar_ct }}">
-  <button type="submit">Simular cambios en el CT {{ entregar_ct }}</button>
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ct" value="{{ entregar_ct }}">{% if entregar_svc %}<input type="hidden" name="servicio" value="{{ entregar_svc }}">{% endif %}
+  <button type="submit">Ver y aplicar</button>
 </form>
 {% endif %}
 <p><a href="{{ volver }}">Volver</a></p>

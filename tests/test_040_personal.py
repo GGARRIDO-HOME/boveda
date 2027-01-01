@@ -231,7 +231,7 @@ def test_personal_recien_creada_sale_sana_y_con_fecha(tmp_path):
     assert "cosa(s) que revisar" not in _texto(c.get("/salud"))
     lista = _texto(c.get("/secretos"))
     assert "Sin cambiar hace más de un año (0)" in lista, lista[:900]
-    assert datetime.date.today().isoformat() in _texto(c.get("/secretos/eeeee"))
+    assert f'datetime="{datetime.date.today().isoformat()}"' in c.get("/secretos/eeeee?ver=datos").get_data(as_text=True)
 
 
 @pytest.mark.skipif(not _motor_importable(), reason="el motor corre con `python -I`: hace falta la bóveda instalada "

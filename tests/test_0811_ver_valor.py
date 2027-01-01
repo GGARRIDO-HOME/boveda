@@ -6,7 +6,7 @@ def test_la_ficha_ensena_ver_el_valor_fuera_de_mas_acciones(abierto):
     html = abierto.get("/secretos/api_token").get_data(as_text=True)
     boton = 'id="ver-valor" href="/secretos/api_token/revelar"'
     assert boton in html and "Ver el valor</a>" in html
-    assert html.index(boton) < html.index("Más acciones")            # a la vista, no dentro del desplegable
+    assert html.index(boton) < html.index('class="pestanas apartados"')      # a la vista, arriba de los apartados
 
 
 def test_cambiar_valor_tiene_el_ojo_para_ver_el_de_ahora(abierto):

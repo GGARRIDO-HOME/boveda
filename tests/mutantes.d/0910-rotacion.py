@@ -39,7 +39,7 @@ MUTANTES = [
      "    if probar(_falsa()):", "    if False:",
      P + "test_una_base_que_acepta_cualquiera_se_dice_en_el_ensayo"),
     ("0910 R2-02: la base se toca sin preguntar al desplegador", "boveda/motor/rotacion/rotar_clave_bd.py",
-     "    if not _punto_de_partida(probar, vieja) or not se_podra_desplegar(ct):",
+     "    if not _punto_de_partida(probar, vieja) or not se_podra_desplegar(ct, clave_vault.lower()):",
      "    if not _punto_de_partida(probar, vieja):",
      P + "test_una_variable_suelta_para_la_rotacion_antes_de_tocar_la_base"),
     ("0910 R2-02: la interna escribe el vault sin preguntar", "boveda/motor/rotacion/rotar.py",

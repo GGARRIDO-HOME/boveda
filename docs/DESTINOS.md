@@ -66,9 +66,9 @@ destinos:
 `postgres_ct` de una base también aceptan el nombre de un destino. En restringido, la configuración que se firma para el destino
 lleva solo sus ficheros y contenedores; un fichero fuera de las carpetas del alta se rechaza al enviarla.
 
-## Explorar e importar (0.7.2)
+## Buscar en la máquina e importar
 
-En la página de la máquina, **Explorar** pregunta qué hay sin leer ningún valor:
+En la página de la máquina, **Añadir servicio › Buscar en la máquina** pregunta qué hay sin leer ningún valor:
 
 - los proyectos de `docker compose` (carpeta, ficheros, contenedores) y las unidades de systemd activas;
 - los ficheros con aspecto de secreto dentro de las carpetas del alta (en libre, `/opt`, `/srv`, `/home`, `/root` y
@@ -80,12 +80,12 @@ valores cifrados, hace del resto del fichero la plantilla y termina en el ensayo
 salvo comentarios y líneas vacías. No escribe nada en la máquina hasta que entregas.
 
 Antes de rotar, **buscar copias no declaradas** mira también los destinos, y la comprobación del proceso vivo (la de
-«Comprobar los destinos» y la de cada rotación) va por el receptor (`vivo`), o por ssh en libre.
+«Comparar» y la de cada rotación) va por el receptor (`vivo`), o por ssh en libre.
 
 **Adoptar** (para un mapa ya escrito) vale también en un destino. Las máquinas de la 0.4 sin migrar se avisan en
 todas las páginas.
 
-Con un receptor anterior a la 0.7.2, Explorar enseña los ficheros pero no los servicios, y avisa de que hay que
+Con un receptor anterior a la 0.7.2, enseña los ficheros pero no los servicios, y avisa de que hay que
 actualizarlo (volver a pegar la línea del alta).
 
 ## Claves SSH y de WireGuard (0.7.3)

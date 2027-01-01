@@ -499,6 +499,22 @@ el plan del servicio. «¿Seguro?» solo en lo irreversible; dentro de una hoja 
 - La ayuda «Una clave por uso» en el aviso «Entra en N máquinas» y en «Claves generadas en sus máquinas», que lleva
   a `docs/CLAVES-POR-USO.md`; la de «Root (firmado)».
 
+## 0.17.0: fichas por apartados y un solo «Comparar»
+
+Lo que se aprobó el 1 de enero de 2027, tras medir las pantallas con un registro de verdad (la ficha de un servicio tenía 54 botones, 59 campos y cinco
+pantallas y media). Reglas para todas las fichas:
+
+1. **Una línea de estado arriba** (`_apartados.html`, `linea_estado`) con un solo botón, y debajo lo que haya que decidir, cada cosa con los suyos.
+2. **Apartados en pestañas que son URL** (`?ver=…`): sin JavaScript funcionan igual, «atrás» vuelve a la anterior y solo se pinta la que se mira.
+3. **Un «Cambiar» por fila** que abre una hoja. Ningún desplegable con todos los secretos en cada fila.
+4. **Nombres antes que códigos:** la huella de una clave, al abrirla.
+5. **Comparar** es una sola cosa (`boveda/comparar.py`): el fichero frente a lo que escribiría la bóveda, lo que usa el proceso, y quién cambió. Para esto último se
+   guarda la huella de la última vez que las dos coincidían (`comparaciones.json`).
+6. **Se aplica por servicio:** el desplegador toca solo los de `--solo`, o los que usan el secreto de `--de`. Sin ninguno de los dos, todos, como antes.
+
+Se dejaron como estaban las pantallas que hacen una sola cosa: Servicios, Actividad, Configuración, Versiones, Repositorio, Avisos, Firma y Ayuda. Para la 0.18.0:
+Secretos agrupados por servicio o por proveedor (absorbe «Proveedores»), Infraestructura y nodos, «Nuevo servicio» y Miembros.
+
 ## Siguiente paso
 
 La 0.9 está completa. Lo que falta es probarla en una instalación de verdad, pantalla por pantalla.

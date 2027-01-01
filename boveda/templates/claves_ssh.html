@@ -1,28 +1,69 @@
 {% extends "base.html" %}
 {% from "_iconos.html" import icono %}
 {% from "_pendiente.html" import pestanas %}
+{% from "_apartados.html" import apartados, linea_estado with context %}
 {% from "_grafo.html" import grafo %}
 {% block titulo %}Claves SSH{% endblock %}
 {% block contenido %}
-{# 0.8.14 (I2): como Infraestructura. Pestañas de estado y «Ver como lista / mapa»; la lista va por la máquina en la
-   que entra cada clave, sin tabla debajo. La clave de entrada de la bóveda tiene su página. #}
-<div class="cabeza"><div><h1>Claves SSH</h1>
-  <p class="suave">Las claves que guarda la bóveda (SSH y WireGuard) y a dónde van. Aquí solo se ve la parte pública y su huella: la privada no sale de la bóveda.</p></div>
+{# 0.17.0: tres apartados: quién entra en las máquinas, las claves de los servicios y la de la propia bóveda. Cada clave sale
+   por su nombre; la huella, al abrirla. Lo que la bóveda no reconoce se pregunta («Es mía»): ya no aconseja quitarlo. #}
+<div class="cabeza"><div><h1>Claves SSH{{ ayuda("claves.que_son") }}</h1>
+  <p class="suave">Quién puede entrar en tus máquinas y con qué clave. Aquí solo se ven nombres y huellas: una clave privada no se enseña nunca.</p></div>
   {% if desbloqueada %}<a class="boton" href="{{ url_for('nuevo_secreto', tipo='ssh') }}">{{ icono("mas") }}Nueva clave</a>{% endif %}</div>
 
-{% if claves %}
-<div class="barra-pestanas">
-  {{ pestanas("vistas_web.claves_ssh", nivel, cuentas, {"vista": "mapa"} if vista == "mapa" else {}) }}
-  <span class="vista-como"><a class="boton secundario" href="{{ url_for('vistas_web.claves_ssh', vista=None if vista == 'mapa' else 'mapa', nivel=nivel or None) }}">{{ icono("rejilla" if vista == "mapa" else "mapa") }}{{ "Ver como lista" if vista == "mapa" else "Ver como mapa" }}</a></span>
-</div>
+{% set mirar %}{% if desbloqueada %}<form method="post" action="{{ url_for('vistas_web.claves_ssh_mirar') }}"><input type="hidden" name="_csrf" value="{{ csrf }}">
+  <button type="submit"{% if cruce %} class="secundario"{% endif %}>{{ "Mirar otra vez" if cruce else "Mirar las claves de las máquinas" }}</button></form>{% endif %}{% endset %}
+{% if not cruce %}{% call linea_estado("nada", "Todavía no se ha mirado", "cada máquina dice qué claves tiene y a cuáles deja entrar" if desbloqueada else "desbloquea la bóveda para mirarlo") %}{{ mirar }}{% endcall %}
+{% else %}{% set revisar = entran|selectattr("est", "equalto", "leve")|list|length %}
+{% call linea_estado("leve" if revisar else "ok", revisar ~ " por revisar" if revisar else "Todas las claves que entran se reconocen", "mirado " ~ (cruce_cuando|hace)) %}{{ mirar }}{% endcall %}
+{% for f in cruce.fallos %}<div class="aviso">{{ f.texto }} no contestó: {{ f.motivo }}</div>{% endfor %}
 {% endif %}
 
+{{ apartados("vistas_web.claves_ssh", {}, ver, [("entra", "Quién entra", entran|length if cruce else none), ("servicios", "De los servicios", claves|length + sueltas|length + fuera|length), ("boveda", "La de la bóveda", none)]) }}
+
+{% if ver == "entra" %}
+<section id="quien-entra">
+{% if not cruce %}<p class="vacio">Todavía no se ha mirado.</p>
+{% elif not entran %}<p class="vacio">Ninguna máquina deja entrar con una clave SSH.</p>
+{% else %}
+<div class="caja"><ul class="filas" id="cruce">{% for c in entran %}
+  <li data-huella="{{ c.huella }}" data-est="{{ c.est }}"><div class="fila con-boton"><span class="punto p-{{ c.est }}" aria-hidden="true"></span>
+    <span class="crece"><strong>{{ c.nombre or "Clave sin nombre" }}</strong>
+      {% if c.conocida %}<span class="etiqueta ok">tuya</span>{% elif c.es_entrada %}<span class="etiqueta">la usa la bóveda</span>{% elif c.boveda %}<span class="etiqueta">guardada en la bóveda</span>{% elif c.fuera %}<span class="etiqueta">generada por la bóveda</span>{% endif %}
+      <small>{% if c.entra|length == 1 %}Entra en {{ c.entra[0].texto }} como {{ c.entra[0].usuario }}.{% else %}Entra en {{ c.sitios }} sitios como {{ c.usuarios|join(", ") }}.{% endif %}
+        {% if c.privadas %}Su privada está en {% for p in c.privadas %}{{ p.texto }} ({{ p.usuario }}){{ ", " if not loop.last }}{% endfor %}.{% elif c.sin_origen %}No sabemos de quién es: puede ser de un portátil o de una máquina en la que la bóveda no mira.{% endif %}</small>
+      {% if c.en_todo and not c.sin_origen %}<small class="ojo">Entra en muchas máquinas: si es de un servicio, mejor una por uso{{ ayuda("claves.por_uso") }}.</small>{% endif %}</span>
+    {% if desbloqueada and c.est == "leve" %}<form method="post" action="{{ url_for('vistas_web.clave_conocida') }}" class="acciones">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="huella" value="{{ c.huella }}">
+      {% if not c.nombre %}<input type="text" name="nombre" maxlength="60" required aria-label="Nombre para esta clave" placeholder="Nombre, p. ej. portátil">{% endif %}<button type="submit" name="es_mia" value="1" class="secundario">Es mía</button>
+    </form>{% endif %}</div>
+    <details><summary>{{ "Dónde entra y cómo quitarla" if not c.es_entrada else "Dónde entra" }}</summary>
+      <p class="suave">Huella: <code>{{ c.huella }}</code></p>
+      <ul class="sitios">{% for e in c.entra %}<li>{{ e.texto }}, como <strong>{{ e.usuario }}</strong>{% if e.desde %} · solo desde {{ e.desde }}{% endif %}{% if e.command %} · con una orden fija{% endif %}</li>{% endfor %}</ul>
+      {% for b in c.boveda %}<p><a href="{{ url_for('ver_secreto', nombre=b) }}">Abrir {{ b }} en la bóveda</a></p>{% endfor %}
+      {% if not c.es_entrada %}<p><strong>Antes de quitarla, asegúrate de que nadie la usa:</strong> quien entre con ella se queda fuera. El nombre lo escribió quien la puso, así que no demuestra de quién es; la huella sí.</p>
+      <p>En la consola de cada máquina, como root. Esto enseña las claves de ese usuario, para encontrar la línea de esta huella y borrarla del fichero:</p>
+      {% for u in c.usuarios %}<pre><code>ssh-keygen -lf "$(getent passwd {{ u }} | cut -d: -f6)/.ssh/authorized_keys"</code></pre>{% endfor %}{% endif %}
+      {% if c.conocida and desbloqueada %}<form method="post" action="{{ url_for('vistas_web.clave_conocida') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="huella" value="{{ c.huella }}">
+        <button type="submit" name="es_mia" value="0" class="secundario">Ya no es mía</button></form>{% endif %}
+    </details></li>
+{% endfor %}</ul></div>
+{% endif %}
+</section>
+
+{% elif ver == "servicios" %}
+{% if claves %}
+<div class="barra-pestanas">
+  {{ pestanas("vistas_web.claves_ssh", nivel, cuentas, {"ver": "servicios", "vista": "mapa"} if vista == "mapa" else {"ver": "servicios"}) }}
+  <span class="vista-como"><a class="boton secundario" href="{{ url_for('vistas_web.claves_ssh', ver='servicios', vista=None if vista == 'mapa' else 'mapa', nivel=nivel or None) }}">{{ icono("rejilla" if vista == "mapa" else "mapa") }}{{ "Ver como lista" if vista == "mapa" else "Ver como mapa" }}</a></span>
+</div>
+{% endif %}
 {% if not claves %}
-<section class="caja"><p class="vacio">Ninguna todavía. Una clave se crea como un secreto de tipo «ssh» o «wireguard»: la bóveda la genera o comprueba la que pegas.</p></section>
+<section class="caja"><h2>Guardadas en la bóveda</h2><p class="vacio">Ninguna todavía. Lo mejor es una por servicio: la bóveda la crea, la escribe en su máquina y te enseña la pública. Se hace desde la ficha del servicio, en «Claves y ficheros».</p></section>
 {% elif vista == "mapa" %}
   {% if detalle %}
   <section class="caja detalle est-{{ detalle.est }}" id="detalle">
-    <div class="detalle-cab"><h2><code>{{ detalle.titulo }}</code></h2><a class="boton secundario" href="{{ url_for('vistas_web.claves_ssh', vista='mapa', nivel=nivel or None) }}" aria-label="Cerrar el detalle">✕</a></div>
+    <div class="detalle-cab"><h2><code>{{ detalle.titulo }}</code></h2><a class="boton secundario" href="{{ url_for('vistas_web.claves_ssh', ver='servicios', vista='mapa', nivel=nivel or None) }}" aria-label="Cerrar el detalle">✕</a></div>
     <p class="suave">{{ "WireGuard (X25519)" if detalle.s.tipo == "wireguard" else "SSH" }}{% if detalle.s.huella_publica %} · <code>{{ detalle.s.huella_publica }}</code>{% endif %}</p>
     {% if not detalle.s.en_vault %}<p class="mal">Falta en la bóveda: guárdala para poder entregarla.</p>{% endif %}
     {% if detalle.accesos %}<ul class="dentro">{% for x in detalle.accesos %}<li><a href="{{ url_for('maquina', destino=x.ct) }}">{{ x.maquina }}</a> · {{ x.como }}</li>{% endfor %}</ul>
@@ -55,43 +96,33 @@
   {% if not lista and not sin %}<section class="caja"><p class="vacio">Nada con este filtro.</p></section>{% endif %}
 {% endif %}
 
-{# 0.9.1: lo que dicen las propias máquinas (claves_listar, nivel lectura), cruzado por huella. #}
-<section class="caja" id="quien-entra">
-  <h2>Quién entra dónde</h2>
-  <p class="suave">Lo que dice cada máquina: qué claves privadas tienen sus usuarios (solo la huella) y qué claves aceptan en su <code>authorized_keys</code>, como qué usuario. Se cruzan por la huella, también con las claves que guarda la bóveda.</p>
-  {% if desbloqueada %}<form method="post" action="{{ url_for('vistas_web.claves_ssh_mirar') }}" data-hoja><input type="hidden" name="_csrf" value="{{ csrf }}">
-    <button class="boton secundario" type="submit">{{ icono("buscar") }}Mirar las claves de las máquinas</button></form>{% endif %}
-  {% if not cruce %}<p class="vacio">Todavía no se ha mirado.{% if not desbloqueada %} Desbloquea la bóveda para mirarlo.{% endif %}</p>
-  {% else %}
-  <p class="suave">Mirado el {{ cruce_cuando[:16]|replace("T", " ") }}.</p>
-  {% for f in cruce.fallos %}<div class="aviso">{{ f.texto }} no contestó: {{ f.motivo }}</div>{% endfor %}
-  <ul class="filas" id="cruce">{% for c in cruce.claves %}
-    <li><span class="punto p-{{ c.est }}" aria-hidden="true"></span>{{ icono("llave") }}
-      <span class="crece"><code>{{ c.huella }}</code>
-        {% if c.es_entrada %} <span class="etiqueta">la clave de entrada de la bóveda</span>{% endif %}
-        {% for b in c.boveda %} <a href="{{ url_for('ver_secreto', nombre=b) }}"><code>{{ b }}</code></a>{% endfor %}
-        {% for f in c.fuera %} <span class="etiqueta">generada por la bóveda en {{ f.texto }}</span>{% endfor %}
-        <small>{% if c.privadas %}La privada, en {% for p in c.privadas %}{{ p.texto }} ({{ p.usuario }}, <code>{{ p.ruta }}</code>){{ ", " if not loop.last }}{% endfor %}.{% elif c.boveda %}La privada, en la bóveda.{% elif not c.es_entrada %}Nadie conocido tiene la privada.{% endif %}
-          {% if c.entra %}Entra en {% for e in c.entra %}{{ e.texto }} como {{ e.usuario }}{% if e.desde %} (solo desde {{ e.desde }}){% endif %}{% if e.command %} (con una orden fija){% endif %}{{ ", " if not loop.last }}{% endfor %}.{% else %}No entra en ninguna máquina mirada.{% endif %}</small>
-        {% if c.sin_origen %}<small class="mal">Entra y no se sabe de quién es: si nadie la usa, quítala de esa máquina.</small>{% endif %}
-        {% if c.en_todo %}<small class="mal">Entra en {{ c.entra|map(attribute="lugar")|unique|list|length }} máquinas: mejor una clave por uso{{ ayuda("claves.por_uso") }}.</small>{% endif %}</span></li>
+{% if sueltas and vista != "mapa" and not nivel %}<section class="caja nodo" id="sueltas">
+  <h2>En las máquinas, fuera de la bóveda</h2>
+  <p class="suave">Claves privadas que están en una máquina y la bóveda no guarda. Si es la de un servicio, crea una nueva en la bóveda, comprueba que funciona y borra la vieja. Las de personas o de las propias máquinas pueden quedarse como están.</p>
+  <ul class="filas">{% for c in sueltas %}
+    <li><div class="fila con-boton">{{ icono("llave") }}<span class="crece"><strong>{{ c.nombre }}</strong>
+      <small>{% for p in c.privadas %}{{ p.texto }}, de {{ p.usuario }}: <code>{{ p.ruta }}</code>{{ " · " if not loop.last }}{% endfor %}{% if c.entra %} · entra en {{ c.sitios }} {{ "sitio" if c.sitios == 1 else "sitios" }}{% endif %}</small></span>
+      {% if desbloqueada and c.servicios %}<span class="acciones">{% for svc in c.servicios %}<a class="boton secundario" href="{{ url_for('nuevo_secreto', tipo='ssh', servicio=svc) }}">Nueva para {{ svc }}</a>{% endfor %}</span>{% endif %}</div></li>
   {% endfor %}</ul>
-  {% endif %}
-</section>
+</section>{% endif %}
 
-{% if fuera %}<section class="caja" id="claves-fuera">
-  <h2>Claves generadas en sus máquinas{{ ayuda("claves.por_uso") }}</h2>
+{% if fuera and vista != "mapa" %}<section class="caja" id="claves-fuera">
+  <h2>Generadas por la bóveda en sus máquinas{{ ayuda("claves.por_uso") }}</h2>
   <p class="suave">Las generó la bóveda con root, cada una en la máquina que la usa: la privada no ha salido de allí y aquí está solo la pública.</p>
   <ul class="filas">{% for c in fuera %}
-    <li>{{ icono("llave") }}<span class="crece"><code>{{ c.huella }}</code> <small>{{ c.texto }}, de {{ c.usuario }}: <code>~/.ssh/{{ c.nombre }}</code> · {{ c.cuando[:16]|replace("T", " ") }}</small>
-      <details><summary>La pública</summary><pre><code>{{ c.publica }}</code></pre></details></span></li>
+    <li><div class="fila">{{ icono("llave") }}<span class="crece"><strong>{{ c.nombre }}</strong> <small>{{ c.texto }}, de {{ c.usuario }}: <code>~/.ssh/{{ c.nombre }}</code> · {{ c.cuando[:16]|replace("T", " ") }}</small></span></div>
+      <details><summary>La pública y su huella</summary><p><code>{{ c.huella }}</code></p><pre><code>{{ c.publica }}</code></pre></details></li>
   {% endfor %}</ul>
 </section>
 {% endif %}
 
-<section class="caja">
+{% else %}
+<section class="caja" id="de-la-boveda">
   <h2>La clave con la que entra la bóveda</h2>
-  <p>La bóveda entra en los nodos y destinos con su propia clave. Se rota sin dejar a nadie fuera: la nueva se añade, se comprueba y después se quita la vieja.</p>
-  <p><a class="boton secundario" href="{{ url_for('destinos_web.clave_entrada_pagina') }}">Clave de entrada</a></p>
+  <p>La bóveda entra en los nodos y en las máquinas por SSH con su propia clave. Se rota sin dejar a nadie fuera: la nueva se añade, se comprueba y después se quita la vieja.</p>
+  {% for c in de_la_boveda %}<p class="suave">Huella: <code>{{ c.huella }}</code></p>
+  {% if c.entra %}<ul class="sitios">{% for e in c.entra %}<li>{{ e.texto }}, como <strong>{{ e.usuario }}</strong>{% if e.desde %} · solo desde {{ e.desde }}{% endif %}{% if e.command %} · con una orden fija{% endif %}</li>{% endfor %}</ul>{% endif %}{% endfor %}
+  <p><a class="boton secundario" href="{{ url_for('destinos_web.clave_entrada_pagina') }}">Ver y rotar</a></p>
 </section>
+{% endif %}
 {% endblock %}
