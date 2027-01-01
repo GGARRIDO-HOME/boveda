@@ -9,6 +9,8 @@ Rotar la clave de un servicio con «Nada (lo reinicio yo)». No cambia el recept
   termina, y dice qué servicios te falta reiniciar.
 - **Avisa de lo que pasa hasta entonces:** el servicio sigue con el valor anterior. Si es de un proveedor, no lo revoques todavía; si es de una
   base de datos, reinícialo ya.
+- **Si la clave la usa también otro servicio,** prueba el valor nuevo. Si no pasa, no dice «Hecho»: te pide que reinicies lo que falta y lo
+  compruebes. También avisa de que lo reinicies ya, porque los demás ya usan el valor nuevo.
 - Si vuelves a rotar sin haberlo reiniciado, no lo hace y dice cuál falta.
 
 ## 0.16.0

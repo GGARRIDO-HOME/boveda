@@ -26,6 +26,8 @@ SE_PERDERIAN = 3
 # El de «Verificar» un secreto sin haber comparado NADA (ningún destino suyo tiene lector, o falta la clave): ni
 # coincide ni deja de coincidir. La pasada general no lo usa.
 SIN_COMPARAR = 4
+# 0.16.1: lo que dice quien rota cuando el valor nuevo ya está puesto y su prueba no pasa. La web lo busca para no decir «Hecho».
+NO_PASA = "EL VALOR NUEVO NO PASA LA PRUEBA"
 
 
 class ErrorMotor(Exception):

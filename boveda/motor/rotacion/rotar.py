@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 from .. import datos as _datos
 from ..lineas import lineas
 from .. import enlaces, entorno, registro
-from ..contrato import SE_PERDERIAN, SIN_COMPARAR
+from ..contrato import NO_PASA, SE_PERDERIAN, SIN_COMPARAR
 from ..vault import cifrar as _cifrar
 from . import _orden
 
@@ -322,9 +322,21 @@ def los_reinicia_su_dueno(ent) -> list:
                    if isinstance(d, dict) and (str(d.get("ct")), d.get("servicio")) in suyos})
 
 
-def decir_reinicios(suyos: list) -> None:
-    if suyos:
-        print(f"  {AMAR}FALTA QUE REINICIES: {', '.join(suyos)}. Hasta entonces sigue con el valor anterior.{FIN}")
+def esperan_todos(ent, suyos: list) -> bool:
+    """¿Esperan a su dueño TODOS los que usan el secreto? Entonces nadie tiene aún el valor nuevo, y probarlo sería probar el
+    proceso viejo. Si lo usa también otro (la clave maestra de LiteLLM: LiteLLM y sus clientes), sí se prueba."""
+    return bool(suyos) and all(f"{d.get('servicio')}@CT{d.get('ct')}" in suyos for d in (ent.get("destinos") or [])
+                               if isinstance(d, dict))
+
+
+def decir_reinicios(ent, suyos: list, sirve: bool) -> None:
+    if not suyos:
+        return
+    resto = (", y el nuevo está sin probar." if esperan_todos(ent, suyos) else
+             ". Hazlo ya: los demás ya usan el nuevo, y puede que no le dejen entrar.")
+    print(f"  {AMAR}FALTA QUE REINICIES: {', '.join(suyos)}. Hasta entonces sigue con el valor anterior{resto}{FIN}")
+    if not sirve:
+        print(f"  {ROJO}{NO_PASA}. Reinicia lo que falta y comprueba que todo funciona; si no, pon otro valor.{FIN}")
 
 
 def tutorial_externa(nombre, ent, valor_actual=None):
@@ -496,10 +508,11 @@ def _aplicar_derivada(nombre, ent, vault, viejo, linea, claro, destinos, cts) ->
     decir_vivo(sin, "el proceso usa el hash nuevo")
     print(f"  5/6 la contraseña nueva tiene que abrir la prueba funcional...")
     suyos = los_reinicia_su_dueno(ent)
-    if not suyos and prueba_funcional(ent, claro, "con la contraseña NUEVA") is False:
+    sirve = esperan_todos(ent, suyos) or prueba_funcional(ent, claro, "con la contraseña NUEVA") is not False
+    if not sirve and not suyos:
         return revertir("El proceso cogió el hash nuevo, pero la contraseña NO abre la prueba")
     print(f"\n  6/6 {VERDE}Rotado.{FIN} {nombre}: {h(viejo)} → {h(linea)}")
-    decir_reinicios(suyos)
+    decir_reinicios(ent, suyos, sirve)
     print(f"  {GRIS}Commitea el vault: git add vault/sops/services.sops.env && git commit{FIN}\n")
     return 0
 
@@ -737,12 +750,13 @@ def rotar(nombre, aplicar):
     decir_vivo(sin, "el proceso usa el valor nuevo")
 
     suyos = los_reinicia_su_dueno(ent)
-    if not suyos and prueba_funcional(ent, nuevo, "con el valor NUEVO") is False:
+    sirve = esperan_todos(ent, suyos) or prueba_funcional(ent, nuevo, "con el valor NUEVO") is not False
+    if not sirve and not suyos:       # con `suyos` no se deshace: puede que la prueba conteste por uno sin reiniciar
         revertir("El proceso cogió el valor nuevo, pero el valor NO SIRVE")
         return 1
 
     print(f"\n  6/6 {VERDE}Rotado.{FIN} {nombre}: {h(viejo)} → {h(nuevo)}")
-    decir_reinicios(suyos)
+    decir_reinicios(ent, suyos, sirve)
     print(f"  {GRIS}Commitea el vault: git add {_sops().relative_to(_d().raiz)} && git commit{FIN}\n")
     return 0
 

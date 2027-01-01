@@ -431,12 +431,13 @@ def rotar(nombre: str, aplicar: bool, por: str, sustituye: str = None) -> int:
         if vivo is False:
             print(f"  {ROJO}El proceso no usa el valor nuevo. Operación ABIERTA (reanudar).{FIN}")
             return 1
-        if not suyos and not funciona_tras_arrancar(rot, ent, nuevo):
+        sirve = rot.esperan_todos(ent, suyos) or funciona_tras_arrancar(rot, ent, nuevo)
+        if not sirve and not suyos:       # con `suyos` no queda abierta: puede que la prueba conteste por uno sin reiniciar
             print(f"  {ROJO}El proceso cogió el valor, pero NO SIRVE. Operación ABIERTA.{FIN}")
             return 1
-        diario.paso(op, "verificado", "ok" if vivo else SIN_VERIFICAR)
+        diario.paso(op, "verificado", "ok" if vivo and not suyos else SIN_VERIFICAR)
         print(f"  5/5 {VERDE}Rotado{FIN} {nombre}: huella nueva {huellas.h(nuevo)}")
-        rot.decir_reinicios(suyos)
+        rot.decir_reinicios(ent, suyos, sirve)
         if not vivo and not suyos:
             print(f"  {AMAR}SIN VERIFICAR: ningún lector sabe mirar sus destinos. Comprueba a mano que el servicio "
                   f"funciona.{FIN}")

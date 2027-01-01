@@ -34,7 +34,7 @@ from . import seguridad as S
 from .config import Config
 from .motor import CONTRATO, CambiadoPorOtro, ErrorMotor, Motor, MotorDesanclado, Ocupado
 from .motor import claves as CL
-from .motor.contrato import SE_PERDERIAN, SIN_COMPARAR
+from .motor.contrato import NO_PASA, SE_PERDERIAN, SIN_COMPARAR
 from .registros import Auditoria, CacheEnsayos, Diario, Rechazos, ValorEnRegistro
 
 COOKIE = "boveda_sid"
@@ -1322,28 +1322,35 @@ def aplicar_valor_nuevo(nombre: str, p: S.Pendiente, clave: str, tipo: str) -> t
 
 
 DEJA_DE_ENTRAR = " Hazlo ya: la base de datos no le deja abrir conexiones nuevas con ella."
+LOS_DEMAS = " Hazlo ya: los demás ya usan el nuevo, y puede que no le dejen entrar."
+ROTADO_NO_PASA = ("El valor nuevo está puesto, pero no pasa su prueba. Reinicia lo que falta y comprueba que todo funciona; si no, "
+                  "pon otro valor.")
 
 
-def los_reinicia_su_dueno(nombre: str) -> list:
-    """0.16.1: los programas que usan el secreto y tienen «Nada (lo reinicio yo)»."""
+def los_reinicia_su_dueno(nombre: str) -> tuple:
+    """0.16.1: los programas que usan el secreto y tienen «Nada (lo reinicio yo)», y si lo usa además alguno que no."""
     m = motor().mapa()
     desp = despliegues(m)
     ent = (m.get("services") or {}).get(nombre) or (m.get("infrastructure") or {}).get(nombre) or {}
-    return sorted({f"{d['servicio']} en {d['ct']}" for d in ent.get("destinos") or [] if isinstance(d, dict)
-                   and desp.get(str(d.get("servicio")), {}).get("reinicio") == "ninguno"})
+    destinos = [d for d in ent.get("destinos") or [] if isinstance(d, dict)]
+    suyos = [d for d in destinos if desp.get(str(d.get("servicio")), {}).get("reinicio") == "ninguno"]
+    return sorted({f"{d['servicio']} en {d['ct']}" for d in suyos}), len(suyos) < len(destinos)
 
 
 def verificar_lo_nuevo(nombre: str) -> tuple:
     """Tras cambiar o rotar: ¿lo usan sus destinos? -> (ok, filas, avisos). No haber podido comparar nada no es un fallo
     (hay destinos sin lector, y tienen que poder rotarse), pero tampoco es «verificado»: se dice."""
     r, filas = motor().verificar(nombre, recien=True)
-    if r.rc != SIN_COMPARAR:
-        return r.ok, filas, []
-    suyos = los_reinicia_su_dueno(nombre)
+    if not r.ok and r.rc != SIN_COMPARAR:
+        return False, filas, []
+    suyos, otros = los_reinicia_su_dueno(nombre)
     if suyos:
         modo = ((motor().mapa().get("services") or {}).get(nombre) or {}).get("rotacion")
         return True, filas, [f"FALTA QUE REINICIES: {', '.join(suyos)}. El valor nuevo ya está en su sitio, pero hasta entonces sigue con el "
-                             "anterior." + {"externa": " No lo revoques antes.", "postgres": DEJA_DE_ENTRAR, "mysql": DEJA_DE_ENTRAR}.get(modo, "")]
+                             "anterior." + {"externa": " No lo revoques antes.", "postgres": DEJA_DE_ENTRAR, "mysql": DEJA_DE_ENTRAR}.get(
+                                 modo, LOS_DEMAS if otros else "")]
+    if r.ok:
+        return True, filas, []
     return True, filas, ["SIN VERIFICAR: la bóveda no sabe leer ninguno de sus destinos, así que no se ha comparado "
                          "nada. Comprueba a mano que el servicio funciona con el valor nuevo."]
 
@@ -3359,6 +3366,8 @@ def _registrar(app: Flask) -> None:
         if ok:
             ok, filas, sin = verificar_lo_nuevo(nombre)
             avisos += sin
+        no_pasa = rotado and any(NO_PASA in x["texto"] for x in resultados)
+        ok = ok and not no_pasa
         pendientes = copias_pendientes(nombre) if rotado else []
         auditar("rotar", secreto=nombre, modo=modo, resultado="ok" if ok else "fallo",
                 copias_pendientes=len(pendientes), **({"lo_mando": p.datos["lo_mando"]} if propuesta and rotado else {}))
@@ -3368,10 +3377,12 @@ def _registrar(app: Flask) -> None:
             texto = (f"Rotado. La operación sigue ABIERTA: falta marcar {len(pendientes)} copia(s) en bases de "
                      "datos. Márcalas aquí, con la huella del valor nuevo.")
         else:
-            texto = "" if ok else "La rotación no terminó bien: revisa la operación en el Resumen."
+            texto = "" if ok or no_pasa else "La rotación no terminó bien: revisa la operación en el Resumen."
+        if no_pasa:
+            texto = f"{ROTADO_NO_PASA} {texto}".strip()
         conocidas = {_huella_del_valor_nuevo(x["op"]) for x in pendientes}
         resultados = [{**x, "texto": _sin_huella(x["texto"], conocidas)} for x in resultados]
-        return render_template("resultado.html", titulo=f"Rotar {nombre}", ok=ok or bool(pendientes and rotado),
+        return render_template("resultado.html", titulo=f"Rotar {nombre}", ok=ok or bool(pendientes and rotado and not no_pasa),
                                resultados=resultados, avisos=avisos, filas=filas, revocar=modo == "externa", s=f,
                                texto=_sin_huella(texto, conocidas), volver=url_for("ver_secreto", nombre=nombre),
                                bd_pendientes=pendientes, nombre=nombre)

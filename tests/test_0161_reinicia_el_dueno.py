@@ -1,5 +1,6 @@
 """0.16.1: rotar la clave de un servicio con `reinicio: ninguno` («lo reinicio yo»). Se escribía el valor, se pedía un reinicio al
 que el desplegador se niega, y la rotación acababa en «no arrancó bien», abierta. Ahora termina, y dice lo que falta."""
+import functools
 import json
 import re
 import sys
@@ -7,7 +8,7 @@ import sys
 import pytest
 
 from boveda.motor import diario, interpretes, registro
-from boveda.motor.contrato import SIN_COMPARAR
+from boveda.motor.contrato import NO_PASA, SIN_COMPARAR, Resultado
 from boveda.motor.rotacion import boveda_cli
 from boveda.motor.rotacion import rotar as rot
 
@@ -21,6 +22,8 @@ MAPA_VIVO = V.MAPA_MANUAL.replace("unidad: app-backend", SUYO)
 assert MAPA_VIVO != V.MAPA_MANUAL
 MAPA_ROTAR = R.MAPA.replace("env: /opt/web/.env, unidad: web-backend", f"env: /opt/web/.env, {SUYO}")
 assert MAPA_ROTAR != R.MAPA
+MAPA_TODOS = MAPA_ROTAR.replace("env: /opt/app/.env, unidad: app-backend", f"env: /opt/app/.env, {SUYO}")
+assert MAPA_TODOS != MAPA_ROTAR
 
 b = K.b                       # el servidor de Kubernetes, con sops y age de verdad
 toy, entorno = R.toy, R.entorno
@@ -78,11 +81,12 @@ def datos(toy, entorno):
     return toy
 
 
-def _vistas(monkeypatch, tras):
-    """Lo que se pregunta al proceso vivo, y qué prueba funcional se hace."""
+def _vistas(monkeypatch, tras, sirve=True):
+    """Lo que se pregunta al proceso vivo, y qué prueba funcional se hace. `sirve`: si el valor nuevo la pasa."""
     vivo, pruebas = [], []
     monkeypatch.setattr(rot, "verificar_vivo", lambda ct=None, secreto=None, recien=False: vivo.append((ct, recien)) or (tras if recien else True))
-    monkeypatch.setattr(rot, "prueba_funcional", lambda ent, valor, etiqueta="": pruebas.append(etiqueta))
+    monkeypatch.setattr(rot, "prueba_funcional", lambda ent, valor, etiqueta="": pruebas.append(etiqueta) or sirve or "ACTUAL" in etiqueta)
+    monkeypatch.setattr(boveda_cli, "funciona_tras_arrancar", functools.partial(boveda_cli.funciona_tras_arrancar, espera=(2, 0)))
     return vivo, pruebas
 
 
@@ -97,10 +101,33 @@ def test_rotar_reinicia_solo_los_que_le_tocan_y_termina(datos, monkeypatch, caps
     assert reinicios == [("201", "app")] and len(anotados) == 2
     assert "Reinicios: app@CT201 · lo reinicias tú: web@CT202" in out
     assert "FALTA QUE REINICIES: web@CT202" in out and "ningún lector" not in out
+    assert "Hazlo ya: los demás ya usan el nuevo" in out and NO_PASA not in out
     assert vivo == [(None, False), (None, True)]
-    assert pruebas == ["con el valor ACTUAL"]            # con el nuevo se probaría el proceso viejo
+    assert pruebas == ["con el valor ACTUAL", "con el valor NUEVO (intento 1)"]            # app ya usa el nuevo
     assert diario.abiertas() == {} and diario.leer()[-1]["resultado"] == "completada"
     assert next(e["estado"] for e in diario.leer() if e.get("destino") == "verificado") == boveda_cli.SIN_VERIFICAR
+
+
+def test_si_el_valor_nuevo_no_sirve_a_los_demas_lo_dice_y_no_queda_abierta(datos, monkeypatch, capsys):
+    """La clave maestra de LiteLLM: la usan LiteLLM, que la bóveda reinicia, y el Panel, que no."""
+    _, pruebas = _vistas(monkeypatch, tras=None, sirve=False)
+    R._escritor_falso(monkeypatch)
+    monkeypatch.setattr(boveda_cli, "_reiniciar", lambda ct, svc: True)
+    assert boveda_cli.rotar("app_token", True, "prueba") == 0
+    assert pruebas[1:] == ["con el valor NUEVO (intento 1)", "con el valor NUEVO (intento 2)"]
+    assert NO_PASA in R.sin_color(capsys.readouterr().out) and diario.abiertas() == {}
+
+
+@pytest.mark.parametrize("quien", ["boveda", "rotar.py"])
+def test_si_todos_esperan_a_su_dueno_no_se_prueba_el_proceso_viejo(datos, monkeypatch, capsys, quien):
+    (datos / "ops/vault-mapa.yaml").write_text(MAPA_TODOS)
+    _, pruebas = _vistas(monkeypatch, tras=None, sirve=False)
+    R._escritor_falso(monkeypatch)
+    monkeypatch.setattr(boveda_cli, "_reiniciar", lambda ct, svc: pytest.fail("no le toca"))
+    assert (boveda_cli.rotar("app_token", True, "prueba") if quien == "boveda" else rot.rotar("app_token", True)) == 0
+    out = R.sin_color(capsys.readouterr().out)
+    assert pruebas == ["con el valor ACTUAL"]
+    assert "app@CT201, web@CT202" in out and "el nuevo está sin probar" in out and NO_PASA not in out and "Hazlo ya" not in out
 
 
 def test_si_a_un_servicio_que_reinicia_su_dueno_no_le_llega_el_valor_queda_abierta(datos, monkeypatch, capsys):
@@ -110,8 +137,9 @@ def test_si_a_un_servicio_que_reinicia_su_dueno_no_le_llega_el_valor_queda_abier
     assert boveda_cli.rotar("app_token", True, "prueba") == 1 and len(diario.abiertas()) == 1
 
 
-def test_rotar_py_tampoco_lo_deshace(datos, monkeypatch, capsys):
-    vivo, pruebas = _vistas(monkeypatch, tras=None)
+@pytest.mark.parametrize("sirve", [True, False])
+def test_rotar_py_tampoco_lo_deshace(datos, monkeypatch, capsys, sirve):
+    vivo, pruebas = _vistas(monkeypatch, tras=None, sirve=sirve)
     ordenes = []
     real = rot.correr
 
@@ -126,7 +154,24 @@ def test_rotar_py_tampoco_lo_deshace(datos, monkeypatch, capsys):
     out = R.sin_color(capsys.readouterr().out)
     assert R.claro_del_vault(datos)["APP_TOKEN"] != viejo and "Revirtiendo" not in out
     assert "FALTA QUE REINICIES: web@CT202" in out and "reinicio: ninguno en web" in out
-    assert {r for _, r in vivo} == {False, True} and "con el valor NUEVO" not in pruebas
+    assert {r for _, r in vivo} == {False, True} and "con el valor NUEVO" in pruebas
+    assert (NO_PASA in out) is not sirve
+
+
+@pytest.mark.parametrize("sirve", [True, False])
+def test_una_contrasena_derivada_tampoco_se_deshace(sirve, monkeypatch, capsys):
+    """_aplicar_derivada, con lo que toca fuera sustituido: un destino lo reinicia la bóveda y otro su dueño."""
+    ent = {"destinos": [{"ct": 201, "servicio": "app"}, {"ct": 202, "servicio": "web"}]}
+    monkeypatch.setattr(registro, "reinicia_el_dueno", lambda mapa=None: {("202", "web")})
+    monkeypatch.setattr(rot, "escribir_vault", lambda v: True)
+    monkeypatch.setattr(rot, "_sops", lambda: type("S", (), {"read_bytes": lambda s: b"", "relative_to": lambda s, r: "x"})())
+    monkeypatch.setattr(rot, "_d", lambda: type("D", (), {"raiz": "/"})())
+    monkeypatch.setattr(rot.enlaces, "escribir", lambda *a: pytest.fail("se ha deshecho"))
+    monkeypatch.setattr(rot, "correr", lambda *a, **k: R.subprocess.CompletedProcess([], 0, "", ""))
+    _vistas(monkeypatch, tras=None, sirve=sirve)
+    assert rot._aplicar_derivada("admin", ent, {}, "viejo", "linea", "claro", ent["destinos"], ["201", "202"]) == 0
+    out = R.sin_color(capsys.readouterr().out)
+    assert "FALTA QUE REINICIES: web@CT202" in out and (NO_PASA in out) is not sirve
 
 
 def test_de_punta_a_punta_en_un_secret_de_kubernetes(b, capsys, monkeypatch):
@@ -170,3 +215,42 @@ def test_la_web_dice_que_falta_reiniciar(abierto, doble, secreto, cuerpo, dice, 
     out = abierto.post(f"/secretos/{secreto}/rotar/aplicar", {"pendiente": _pendiente(html)}).get_data(as_text=True)
     assert "FALTA QUE REINICIES: tienda en 201" in out and dice in out and calla not in out
     assert "Hecho" in out and "PENDIENTE" in out and "no sabe leer ninguno" not in out
+
+
+def _rotar_en_la_web(abierto, doble, secreto):
+    _copias_ok(abierto, secreto)
+    html = abierto.post(f"/secretos/{secreto}/rotar/ensayo", {}).get_data(as_text=True)
+    return abierto.post(f"/secretos/{secreto}/rotar/aplicar", {"pendiente": _pendiente(html)}).get_data(as_text=True)
+
+
+def _compartida(doble, reinicio):
+    """tienda_db la usa también «notas», que se queda con `reinicio`."""
+    with doble.escritor("prueba"):
+        doble.editar_mapa(lambda t: re.sub(r"(?m)^(  notas:\n)", rf"\1    reinicio: {reinicio}\n", t).replace(
+            "      var: DB_PASSWORD\n", "      var: DB_PASSWORD\n    - ct: 202\n      servicio: notas\n      var: DB_PASSWORD\n"))
+
+
+def test_la_web_pide_reiniciar_ya_si_los_demas_usan_el_nuevo(abierto, doble):
+    _compartida(doble, "ninguno")
+    out = _rotar_en_la_web(abierto, doble, "tienda_db")
+    assert "FALTA QUE REINICIES: notas en 202" in out and "Hazlo ya: los demás ya usan el nuevo" in out and "Hecho" in out
+
+
+def test_la_web_lo_dice_tambien_si_el_fichero_se_ha_podido_comparar(abierto, doble, monkeypatch):
+    """Un fichero de otro formato coincide, y su servicio sigue sin reiniciar."""
+    _compartida(doble, "ninguno")
+    monkeypatch.setattr(doble, "verificar", lambda secreto=None, recien=False: (Resultado(0, "Todo coincide"), []))
+    assert "FALTA QUE REINICIES: notas en 202" in _rotar_en_la_web(abierto, doble, "tienda_db")
+
+
+@pytest.mark.parametrize("copias", [False, True])
+def test_si_no_pasa_la_prueba_la_web_no_dice_hecho(abierto, doble, monkeypatch, copias):
+    _compartida(doble, "ninguno")
+    real = doble.rotar_interna
+
+    def rotar(nombre, aplicar, clave, por=""):
+        r, plan = real(nombre, aplicar, clave, por)
+        return (Resultado(3 if copias else 0, f"{NO_PASA}. Reinicia lo que falta"), plan) if aplicar else (r, plan)
+    monkeypatch.setattr(doble, "rotar_interna", rotar)
+    out = _rotar_en_la_web(abierto, doble, "tienda_db")
+    assert "Falló" in out and "Hecho" not in out and "no pasa su prueba" in out and "revisa la operación" not in out

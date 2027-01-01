@@ -69,7 +69,7 @@ MUTANTES = [
      "    return None if r.returncode == SIN_COMPARAR else r.returncode == 0", "    return r.returncode == 0",
      P + "test_la_interna_sin_lector_se_rota_y_se_dice_sin_verificar"),
     ("0910 S4b-04: la web da por fallida una rotación sin lector", "boveda/app.py",
-     "    if r.rc != SIN_COMPARAR:", "    if True:",
+     "    if not r.ok and r.rc != SIN_COMPARAR:", "    if not r.ok:",
      P + "test_la_web_dice_sin_verificar_y_no_que_fallo"),
     ("0910 R1-01: el receptor calla que pct list falló", "boveda/conectores/orden_forzada.py",
      "        if rc != 0 or excedida:\n            fallos.append(f\"{' '.join(orden)}: \"",
