@@ -92,9 +92,9 @@
 
 <section class="caja" id="nocturna">
   <h2>Comprobación nocturna</h2>
-  <p>Cada noche, sin abrir la identidad ni leer ningún valor, mira si los nodos y destinos contestan, si su receptor
-    está al día, si algún fichero que entrega la bóveda cambió fuera de ella, si queda alguna operación a medias y si
-    hay personas o passkeys nuevas. Si algo se movió, avisa.</p>
+  <p>Cada noche, aunque la bóveda esté cerrada, compara cada servicio con lo que dice la bóveda y apunta qué variable ha cambiado
+    alguien en la máquina. También mira si los nodos contestan y están al día, si queda algo a medias y si hay personas o
+    passkeys nuevas. Lo que encuentra sale en el Resumen; si hay un canal dado de alta, además avisa.</p>
   <form method="post" action="{{ url_for('avisos_web.hora') }}" class="enlinea">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <label>Hora <input name="hora" value="{{ hora }}" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="03:30" size="6"></label>
@@ -105,7 +105,7 @@
   </form>
   {% if nocturna %}
   <p id="ultima-nocturna">Última: {{ nocturna.cuando }} · {{ nocturna.mirado.nodos|default(0) }} nodo(s),
-    {{ nocturna.mirado.destinos|default(0) }} destino(s), {{ nocturna.mirado.ficheros|default(0) }} fichero(s) en
+    {{ nocturna.mirado.destinos|default(0) }} destino(s), {{ nocturna.mirado.servicios|default(0) }} servicio(s) comparados y {{ nocturna.mirado.ficheros|default(0) }} fichero(s) en
     {{ nocturna.mirado.maquinas|default(0) }} máquina(s).
     {% if nocturna.hallazgos %}Encontró:{% else %}<span class="ok">Todo en orden.</span>{% endif %}</p>
   {% if nocturna.hallazgos %}<ul id="hallazgos">{% for h in nocturna.hallazgos %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}

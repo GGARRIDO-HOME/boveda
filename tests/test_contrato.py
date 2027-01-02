@@ -556,6 +556,34 @@ def test_contrato_web_comparar_dice_quien_cambio(propio):
     _sin_valor_en(info["estado"], "puesto-a-mano")
 
 
+def test_contrato_la_noche_dice_que_variable_cambio(propio):
+    """0.19.0: sin la clave. Un ajuste y un secreto cambiados a mano en la máquina salen con su nombre, y «El de la máquina» guarda el ajuste."""
+    info, m = propio
+    _, n = _web(info, m)
+    env = info["raiz"] / "cts/202/opt/notas/.env"
+    antes = env.read_text()
+    assert n.post("/maquinas/202/comparar").status_code == 302
+
+    def noche():
+        return json.loads(m.nocturna(["201", "202"]).texto)["env"]["202"][0]
+    assert (noche()["veredicto"], noche()["diff"]) == ("EQUIVALENTE", [])
+    env.write_text(antes.replace("NOTAS_PUERTO=8080", "NOTAS_PUERTO=9090"))
+    b = noche()
+    assert (b["servicio"], b["diff"], b["solo_ct"], b["solo_tpl"]) == ("notas", ["NOTAS_PUERTO"], [], []) and "9090" not in json.dumps(b)
+    env.write_text(antes.replace("NOTAS_KEY=", "NOTAS_KEY=x"))
+    assert noche()["diff"] == ["NOTAS_KEY"]
+    env.write_text(antes.replace("NOTAS_PUERTO=8080", "NOTAS_PUERTO=9090"))
+    assert n.post("/configuracion/avisos/nocturna").status_code == 200
+    html = n.get("/maquinas/202").get_data(as_text=True)
+    assert "NOTAS_PUERTO de notas se cambió a mano en la máquina" in html, html[-1500:]
+    campos = dict(re.findall(r'name="(servicio|var|huella)" value="([^"]*)"', re.search(r'action="/maquinas/202/ajuste".*?</form>', html, re.S).group(0)))
+    r = n.post("/maquinas/202/ajuste", campos)
+    assert r.status_code == 303, r.get_data(as_text=True)[-800:]
+    assert "NOTAS_PUERTO=9090\n" in (info["repo"] / "services/notas/.env.template").read_text()
+    assert "Todo coincide con la bóveda" in n.get("/maquinas/202").get_data(as_text=True)
+    _sin_valor_en(info["estado"], "9090")
+
+
 def test_contrato_los_filtros_del_desplegador(juguete):
     info, m = juguete
     r = m.previa(202, _clave(info), "notas_clave")

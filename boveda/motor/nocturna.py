@@ -5,10 +5,12 @@
 Mira, sin descifrar nada:
   - si cada nodo y cada destino contesta, y la versión de su receptor;
   - de cada CT o máquina pedida, la fecha de cada fichero que le entrega la bóveda (`vivo`, con lo que dice su
-    configuración firmada; ningún valor: se pide una variable que no existe, y las unidades no se miran).
+    configuración firmada; ningún valor: se pide una variable que no existe, y las unidades no se miran);
+  - 0.19.0: el .env de cada servicio frente a su plantilla, variable por variable (motor/sin_clave.py). Solo salen nombres.
 
 Salida: JSON {"nodos": {n: {"ok", "receptor"|"motivo"}}, "destinos": {…}, "ficheros": {ct: {"ok", "ficheros":
-{ruta: epoch|null}}|{"ok": false, "motivo"}}}. La web compara esas fechas con la última vez que entregó o simuló.
+{ruta: epoch|null}}|{"ok": false, "motivo"}}, "env": {ct: [bloque]}, "motivo_env"?}. La web compara esas fechas con la última
+vez que entregó o simuló.
 Código 0 siempre que haya podido mirar (lo que no contesta va en su sitio); 1 sin datos ni conexiones.
 """
 from __future__ import annotations
@@ -20,6 +22,7 @@ import sys
 from ..conectores import elegir
 from ..conectores import operaciones as op
 from . import datos as _datos
+from . import sin_clave
 
 # Una variable que ningún servicio tiene: `vivo` exige al menos una, y así no sale ningún valor.
 NINGUNA = "BOVEDA_NOCTURNA_SIN_VALOR"
@@ -76,7 +79,12 @@ def main(argv=None) -> int:
         print(json.dumps({"error": f"sin datos: {e}"}, ensure_ascii=False))
         return 1
     c = elegir.conector(topo)
-    print(json.dumps(mirar(c, cts), sort_keys=True, ensure_ascii=False))
+    salida = mirar(c, cts)
+    try:
+        salida["env"] = sin_clave.comparar(c, cts)
+    except Exception as e:  # noqa: BLE001 - sin esto, quedan las fechas: se dice y se sigue
+        salida["env"], salida["motivo_env"] = {}, _motivo(e)
+    print(json.dumps(salida, sort_keys=True, ensure_ascii=False))
     return 0
 
 

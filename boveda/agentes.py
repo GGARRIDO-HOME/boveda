@@ -30,14 +30,15 @@ import threading
 
 import yaml
 
+from . import mapa_texto as MT
 from . import redes as R
 from . import seguridad as S
 from .app import (BASE_DESTINO, CLAVE_DESTINO, DUENO_DESTINO, FORMATOS_ENTERO, FORMATOS_WEB,
-                  MODO_DESTINO, TRAMO_DESTINO, coincidencias_con_vault, comprobable)
+                  MODO_DESTINO, TRAMO_DESTINO, VALOR_PLANO, VALOR_PLANO_TEXTO, coincidencias_con_vault, comprobable, parece_clave)
 
 ALCANCES = ("leer", "proponer")
-TIPOS = ("programa", "asignacion", "destino", "rotacion", "alta")
-TIPOS_TEXTO = "programa, asignacion, destino, rotacion o alta"
+TIPOS = ("programa", "asignacion", "destino", "rotacion", "alta", "ajuste")
+TIPOS_TEXTO = "programa, asignacion, destino, rotacion, alta o ajuste"
 # 0.10.0: el alta. El agente dice cómo se llama el secreto y DÓNDE está el valor; el valor lo lee la bóveda cuando el dueño
 # acepta. Las formas de leerlo son las del motor (`adopcion.TIPOS_ALTA`; lo vigila tests/test_0100_altas.py).
 MODOS_ALTA = ("externa", "interna", "no_rotar")
@@ -590,6 +591,7 @@ CAMPOS = {
     "destino": {"programa", "secreto", "formato", "fichero", "clave", "seccion", "dentro", "modo", "dueno"},
     "rotacion": {"secreto"},
     "alta": {"nombre", "modo", "nota", "panel", "origen"},
+    "ajuste": {"programa", "ajustes"},
 }
 
 
@@ -706,10 +708,37 @@ def _normalizar_alta(mapa: dict, crudo: dict, despliegues: dict, fijos, topo: di
     return out
 
 
-def normalizar(almacen: Almacen, mapa: dict, tipo: str, crudo, fijos, topo: dict | None = None) -> dict:
+def _normalizar_ajustes(crudo: dict, plantilla: str | None, en_kubernetes: bool) -> list:
+    """0.19.0: valores que NO son secretos, de un servicio que ya está. Van en claro en la plantilla, así que aquí solo entra lo que
+    no puede ser una clave: una variable que ya rellena un secreto, o un texto con la forma de una clave, no es un ajuste."""
+    lista = crudo.get("ajustes")
+    if not isinstance(lista, list) or not 1 <= len(lista) <= MAX_VARIABLES:
+        raise S.EntradaInvalida(f"ajustes es una lista de 1 a {MAX_VARIABLES}, cada uno con variable y valor.")
+    if plantilla is None:
+        raise S.EntradaInvalida("Ese servicio aún no tiene plantilla: no hay dónde guardar ajustes.")
+    secretas = {v["var"] for v in MT.variables_plantilla(plantilla) if v["secretos"]}
+    out: list = []
+    for x in lista:
+        if not isinstance(x, dict) or set(x) != {"variable", "valor"} or not isinstance(x["valor"], str):
+            raise S.EntradaInvalida("Cada ajuste lleva solo variable y valor, los dos de texto.")
+        var = S.validar_variable(_texto(x, "variable"), en_kubernetes)
+        if var in {o["variable"] for o in out}:
+            raise S.EntradaInvalida("Una variable aparece dos veces.")
+        if var in secretas:
+            raise S.EntradaInvalida("Una de esas variables la rellena un secreto: propón una asignación o una rotación.")
+        if not VALOR_PLANO.fullmatch(x["valor"]):
+            raise S.EntradaInvalida(f"El valor de un ajuste admite {VALOR_PLANO_TEXTO}.")
+        if parece_clave(x["valor"]):
+            raise S.EntradaInvalida("Uno de los valores tiene la forma de una clave. Un ajuste va en claro: propón guardarla como secreto.")
+        out.append({"variable": var, "valor": x["valor"]})
+    return out
+
+
+def normalizar(almacen: Almacen, mapa: dict, tipo: str, crudo, fijos, topo: dict | None = None, plantilla=None) -> dict:
     """Valida y pasa a nombres. Refs desconocidas, campos de más, rutas malas y
     destinos prohibidos se rechazan aquí. Los mensajes no repiten lo que llegó.
-    `topo` es la topología de boveda.yaml (`topologia_de`); None si no se puede leer."""
+    `topo` es la topología de boveda.yaml (`topologia_de`); None si no se puede leer.
+    `plantilla(servicio)` da el texto de su plantilla: hace falta para un ajuste."""
     if tipo not in TIPOS:
         raise S.EntradaInvalida(f"Tipo de propuesta desconocido ({TIPOS_TEXTO}).")
     if not isinstance(crudo, dict):
@@ -749,6 +778,15 @@ def normalizar(almacen: Almacen, mapa: dict, tipo: str, crudo, fijos, topo: dict
         if unidad:
             out["unidad"] = unidad
         return out
+
+    if tipo == "ajuste":
+        if not isinstance(crudo.get("programa"), str):
+            raise S.EntradaInvalida("Falta el programa.")
+        svc, d = programa_por_ref(almacen, despliegues, crudo["programa"])
+        if ct_prohibido(d["ct"], despliegues, fijos, topo):
+            raise Prohibido()
+        return {"programa": svc, "ajustes": _normalizar_ajustes(crudo, plantilla(svc) if plantilla else None,
+                                                                str(d.get("env") or "").startswith("/kubernetes/"))}
 
     if tipo == "asignacion":
         if not isinstance(crudo.get("programa"), str):

@@ -317,7 +317,7 @@ def proponer():
     # Forma primero (normalizar); después, valores (retener_valores). El camino con valor y el sin valor hacen
     # lo mismo: una línea de auditoría con una acción de igual longitud y UNA escritura del testigo y la
     # propuesta. La respuesta no depende de si hubo valor.
-    datos = AG.normalizar(almacen, mapa, tipo, cuerpo.get("datos"), fijos, AG.topologia_de(cfg.datos))
+    datos = AG.normalizar(almacen, mapa, tipo, cuerpo.get("datos"), fijos, AG.topologia_de(cfg.datos), _motor().plantilla)
     datos, motivo_guardado, valor = AG.retener_valores(datos, motivo)
     _ext("auditoria").anotar("propuesta-con-valor" if valor else "propuesta-sin-valor",
                              f"agente:{g.testigo['nombre']}", testigo=g.testigo["id"])

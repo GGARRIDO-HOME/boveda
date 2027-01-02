@@ -257,6 +257,14 @@
         - "Si avisa de que se quitarán variables que la bóveda no conoce, decide: si la aplicación las usa, pulsa «Guardarlas antes en la bóveda»; si sobran, marca la casilla."
         - "Si sale «La plantilla pide secretos que el mapa no destina a ese programa» y no lo pusiste tú, no apliques. Si es correcto, marca «Sí, ese programa tiene que recibirlos»."
       resultado: "Sale «Hecho» con lo que se escribió, y la máquina se vuelve a comparar sola."
+    - id: ajuste-cambiado-a-mano
+      titulo: "Decidir qué hacer con un ajuste cambiado a mano"
+      cuando: "Cuando sale que un ajuste «se cambió a mano en la máquina»."
+      pasos:
+        - "Abre la página de la máquina y busca el ajuste en la lista de arriba."
+        - "Si el bueno es el que tiene ahora la máquina, pulsa «El de la máquina»: se guarda en la bóveda."
+        - "Si el bueno es el de la bóveda, pulsa «El de la bóveda», lee qué cambia y pulsa «Aplicar cambios»."
+      resultado: "Si no eliges, la próxima vez que apliques ese servicio se escribirá el de la bóveda."
     - id: importar-solo-maquina
       titulo: "Guardar las variables que solo tiene la máquina"
       cuando: "Cuando al comparar sale que un servicio tiene variables que la bóveda no conoce."
@@ -756,8 +764,8 @@
         - "Pulsa «Revisarla» en el Resumen, o ábrela desde «Historial de propuestas»."
         - "Lee «Lo que propone» y «Por qué lo propone»."
         - "Si estás de acuerdo, pulsa «Aprobar y ver qué cambia». Si no, pulsa «Rechazar»."
-        - "Mira de dónde sale el valor: lo manda quien propone (con «Ver el valor que manda» lo compruebas), lo lee la bóveda de una máquina o lo pones tú."
-        - "Lee «Qué cambia» y pulsa «Aplicar»."
+        - "Si son ajustes, mira la tabla: el valor de ahora y el que propone. Si es un secreto, mira de dónde sale su valor: lo manda quien propone (con «Ver el valor que manda» lo compruebas), lo lee la bóveda de una máquina o lo pones tú."
+        - "Lee «Qué cambia» y pulsa «Aplicar». Si hay que llevarlo a la máquina, sale «Ver y aplicar»."
         - "Si es una rotación, pulsa «Aprobar lo que veo», «Ir a rotar» y, al terminar, «Marcar hecha». Si traía el valor, se marca sola."
       resultado: "Si sale «Sospechosa», la propuesta lleva un valor guardado en la bóveda y no se puede aprobar: recházala."
 
@@ -852,12 +860,12 @@
         - "Para quitarlo, pulsa «Quitar» y confirma."
     - id: comprobacion-nocturna
       titulo: "Programar la comprobación nocturna"
-      cuando: "Para que cada noche la bóveda mire si los nodos y destinos contestan y si algo cambió fuera de ella."
+      cuando: "Para que cada noche la bóveda compare tus máquinas con lo que guarda y te diga qué variable ha cambiado alguien a mano."
       pasos:
         - "En Configuración › Avisos, ve a «Comprobación nocturna»."
         - "Escribe la «Hora» (por ejemplo 03:30) y pulsa «Guardar». Vacía, no se hace."
         - "Para hacerla ya, pulsa «Comprobar ahora»."
-      resultado: "Debajo sale cuándo fue la última y qué encontró, o «Todo en orden»."
+      resultado: "Debajo sale cuándo fue la última y qué encontró, o «Todo en orden». Lo que haya que decidir sale también en el Resumen. Para que te llegue, añade un canal."
     - id: passkey-firma
       titulo: "Añadir una passkey de firma"
       cuando: "Para que nadie que tomara la bóveda pueda cambiar permisos en tus máquinas: esas operaciones solo se hacen con tu firma."

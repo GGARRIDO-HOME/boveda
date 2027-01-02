@@ -23,8 +23,9 @@ from . import seguridad as S
 from . import valor_enviado as VE
 
 bp = Blueprint("agentes_web", __name__)
+SIN_MISTERIO = re.compile(r"(?i)true|false|yes|no|on|off|[0-9.]{1,12}")      # un valor así no es una clave, se llame como se llame
 ETIQUETAS = {"programa": "Programa", "asignacion": "Asignación", "destino": "Destino", "rotacion": "Rotación",
-             "alta": "Alta de un secreto"}
+             "alta": "Alta de un secreto", "ajuste": "Ajustes"}
 FORMAS = {"env_key": "la variable {clave} de {fichero}", "entrecomillado": "el valor entre comillas de {clave} en {fichero}",
           "fichero": "el fichero {fichero} entero", "fichero_b64": "el fichero {fichero} entero, en base64"}
 
@@ -270,6 +271,7 @@ def resumen(p: dict) -> str:
              "programa": lambda: f"añadir el servicio «{d['servicio']}» (CT {d['ct']})",
              "asignacion": lambda: f"dar {d['variable']} a «{d['programa']}»",
              "destino": lambda: f"escribir «{d['secreto']}» en otro fichero de «{d['programa']}»",
+             "ajuste": lambda: f"cambiar {d['ajustes'][0]['variable'] if len(d['ajustes']) == 1 else str(len(d['ajustes'])) + ' ajustes'} de «{d['programa']}»",
              "rotacion": lambda: f"rotar «{d['secreto']}»"}.get(p["tipo"])
     try:
         return texto()[:200]
@@ -303,6 +305,8 @@ def _legible(p: dict) -> list:
             filas.append(("cómo se cambia", AY.NOMBRE_MODO.get(v, v)))
         elif k == "variables":
             filas.append(("variables", ", ".join(v) or "—"))
+        elif k == "ajustes":
+            continue                                    # van en su tabla, con el valor de ahora al lado (`_ajustes`)
         else:
             filas.append((k, v))
     if p.get("sobre"):
@@ -310,6 +314,18 @@ def _legible(p: dict) -> list:
     elif p["tipo"] == "alta" and "origen" not in d:
         filas.append(("de dónde sale el valor", "lo pones tú al aceptarla"))
     return filas
+
+
+def _ajustes(p: dict) -> list:
+    """0.19.0: cada ajuste que propone, con el valor que tiene ahora la bóveda. Uno que coincide con un secreto no se enseña."""
+    if p["tipo"] != "ajuste":
+        return []
+    tpl = _motor().plantilla(p["datos"]["programa"]) or ""
+    ahora = {v["var"]: v["valor"] for v in MT.valores_plantilla(tpl)}
+    return [{"var": _nota(x["variable"]), "valor": _nota(x["valor"]), "nueva": x["variable"] not in ahora,
+             "ahora": A._mostrar_valor(ahora.get(x["variable"])), "igual": ahora.get(x["variable"]) == x["valor"],
+             "ojo": x["variable"] not in ahora and S.parece_secreto(x["variable"]) and not SIN_MISTERIO.fullmatch(x["valor"])}
+            for x in p["datos"]["ajustes"]]
 
 
 @bp.get("/propuestas")
@@ -327,7 +343,7 @@ def propuesta_ver(pid):
     return render_template("propuesta.html", p=p, etiqueta=ETIQUETAS.get(p["tipo"], p["tipo"]),
                            filas=_legible(p), alfabetos=sorted(S.ALFABETOS), modos=S.MODOS,
                            campos=AG.campos_retenidos(p["datos"], p["motivo"]), motivo=_nota(p["motivo"]),
-                           nuevo=_pide_valor(p), enviado=p["testigo"]["nombre"] if p.get("sobre") else "")
+                           ajustes=_ajustes(p), nuevo=_pide_valor(p), enviado=p["testigo"]["nombre"] if p.get("sobre") else "")
 
 
 @bp.get("/propuestas/<pid>/valor")
@@ -482,9 +498,34 @@ def _plan_de(p: dict, mapa: dict):
                    + (f", clave {destino['clave']}" if destino.get("clave") else "") + "."]
         plan = {"tipo": tipo, "svc": svc, "ct": ct, "secreto": nombre, "destino": destino}
         return plan, cambios, A._diff(antes, despues), info
+    if tipo == "ajuste":
+        svc = d["programa"]
+        ct = (desp.get(svc) or {}).get("ct")
+        tpl = m.plantilla(svc) if ct is not None else None
+        if tpl is None:
+            raise A.Conflicto(f"«{svc}» ya no está en la bóveda, o no tiene plantilla.")
+        if _prohibido_aqui(ct, desp, p):
+            raise AG.Prohibido()
+        secretas = {v["var"] for v in MT.variables_plantilla(tpl) if v["secretos"]}
+        ahora = {v["var"]: v["valor"] for v in MT.valores_plantilla(tpl)}
+        ajustes = [(x["variable"], A.valor_de_configuracion(x["valor"])) for x in d["ajustes"]]
+        if secretas & {v for v, _ in ajustes}:
+            raise A.Conflicto("Una de esas variables la rellena ahora un secreto: esta propuesta ya no vale.")
+        cambian = [(v, x) for v, x in ajustes if ahora.get(v) != x]
+        if not cambian:
+            raise A.Conflicto("La bóveda ya tiene esos valores: no hay nada que cambiar. Recházala.")
+        cambios = [f"{v}: {A._mostrar_valor(ahora[v]) if v in ahora else '(nueva)'} → {x}" for v, x in cambian]
+        plan = {"tipo": tipo, "svc": svc, "ct": ct, "ajustes": [list(x) for x in cambian]}
+        return plan, cambios, A._diff(tpl, _con_ajustes(tpl, cambian), plantilla=True), None
     if tipo == "alta":
         return _plan_alta(p, mapa, antes, desp)
     raise S.EntradaInvalida("Esta propuesta no tiene ensayo.")
+
+
+def _con_ajustes(tpl: str, ajustes: list) -> str:
+    for var, valor in ajustes:
+        tpl = MT.fijar_linea_plantilla(tpl, var, f"{var}={valor}")
+    return tpl
 
 
 NO_LEIDO = {"NOACCESIBLE": "no existe o no se puede leer", "NOENCONTRADO": "esa clave no está en el fichero"}
@@ -634,6 +675,9 @@ def _aplicar(plan: dict, valor, avisos: list) -> None:
     if plan["tipo"] == "destino":
         m.editar_mapa(lambda t: MT.anadir_destino(t, plan["secreto"], plan["destino"]))
         return
+    if plan["tipo"] == "ajuste":
+        m.editar_plantilla(svc, lambda t: _con_ajustes(t, plan["ajustes"]))
+        return
     raise S.EntradaInvalida("Esta propuesta no se aplica desde aquí.")
 
 
@@ -679,8 +723,11 @@ def propuesta_aplicar(pid):
     finally:
         S.borrar(pend.valor)
     alta = p["tipo"] == "alta"
+    # 0.19.0: guardado no es aplicado. El paso que falta sale con su botón, solo para ese servicio.
+    falta = {"entregar_ct": plan["ct"], "entregar_svc": plan["svc"]} if plan["svc"] and p["tipo"] != "programa" else {}
     texto = (f"«{plan['secreto']}» guardado en el vault y en el mapa. {A.falta_publicar()}" if alta else
-             "Aplicada con tu sesión. El fichero del CT no se ha tocado: ensaya la entrega y entrega.")
-    return render_template("resultado.html", titulo=f"Propuesta {pid}", ok=True, avisos=avisos, texto=texto,
+             "Guardado en la bóveda. La máquina aún tiene lo de antes: falta aplicarlo." if falta else
+             "Guardado en la bóveda. En la máquina no se ha tocado nada.")
+    return render_template("resultado.html", titulo=f"Propuesta {pid}", ok=True, avisos=avisos, texto=texto, **falta,
                            volver=url_for("ver_secreto", nombre=plan["secreto"]) if alta
                            else url_for("agentes_web.propuesta_ver", pid=pid))

@@ -46,7 +46,7 @@ def _tabla() -> dict:
               "programa_datos_ensayo", "programa_datos_aplicar", "programa_destino_nuevo", "programa_destino_editar",
               "programa_destino_ensayo", "programa_destino_aplicar", "programa_mover_ensayo", "programa_mover_aplicar",
               "programa_retirar_ensayo", "programa_retirar_aplicar", "programa_valor_ensayo", "programa_valores_aplicar",
-              "infraestructura", "maquina", "maquina_buscar", "cambiados", "cambiados_post", "importar_env", "importar_env_post",
+              "infraestructura", "maquina", "maquina_buscar", "cambiados", "cambiados_post", "ajuste_de_la_maquina", "importar_env", "importar_env_post",
               "adoptar_lista", "adoptar", "adoptar_post", "entornos", "revelar_entorno", "revelar_entorno_post",
               "entregar_ensayo", "entregar_aplicar", "poner_al_dia", "poner_al_dia_post", "reanudar", "cerrar_operacion",
               "guardar", "guardar_commit", "guardar_subir", "guardar_publicar",

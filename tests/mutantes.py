@@ -624,7 +624,7 @@ MUTANTES = [
      '        if False:',
      'tests/test_web_flujos.py::test_el_diff_oculta_lineas_con_valores_del_vault'),
     ('El valor de configuración sin charset: pasa cualquier cosa', 'boveda/app.py',
-     'VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&~-]{1,512}$")',
+     'VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&|~-]{1,512}$")',
      'VALOR_PLANO = re.compile(r"^.{1,512}$")',
      'tests/test_web_seguridad.py::test_entradas_hostiles_en_cada_campo_nuevo_no_cambian_nada'),
     ('Auditoría con el valor de configuración', 'boveda/app.py',

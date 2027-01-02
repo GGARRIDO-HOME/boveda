@@ -9,6 +9,7 @@ Revelar.
 import datetime
 import difflib
 import functools
+import hmac
 import json
 import pathlib
 import logging
@@ -34,6 +35,7 @@ from . import seguridad as S
 from .config import Config
 from .motor import CONTRATO, CambiadoPorOtro, ErrorMotor, Motor, MotorDesanclado, Ocupado
 from .motor import claves as CL
+from .motor import formas as FO
 from .motor.contrato import NO_PASA, SE_PERDERIAN, SIN_COMPARAR
 from .registros import Auditoria, CacheEnsayos, Diario, Rechazos, ValorEnRegistro
 
@@ -896,7 +898,8 @@ def leer_valor(prefijo: str = "", seccion: str | None = None, tipo: str = "") ->
 
 
 # ── Ficha del programa: valores de configuración, reinicio, prueba, mover, retirar ──
-VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&~-]{1,512}$")
+VALOR_PLANO = re.compile(r"^[A-Za-z0-9_.:/@+,=%?&|~-]{1,512}$")      # 0.19.0: también «|» (modelo|reserva)
+VALOR_PLANO_TEXTO = "letras, cifras y ._:/@+,=%?&|~- (1 a 512)"
 REINICIOS_WEB = ("compose", "systemd", "kubernetes", "ninguno")
 
 
@@ -948,12 +951,16 @@ def coincidencias_con_vault(texto: str) -> set:
     return nombres
 
 
+def parece_clave(texto: str) -> bool:
+    """¿Lleva algo con la forma de una clave conocida (sk-…, ghp_…, un PEM)? Un ajuste se guarda y se sube en claro."""
+    return bool(FO.buscar_formatos(texto))
+
+
 def valor_de_configuracion(valor: str) -> str:
     """Un valor que NO es secreto (va en la plantilla tal cual). Si coincide con un
     secreto del vault, se niega y se dice el NOMBRE del secreto, nunca el valor."""
-    if not VALOR_PLANO.match(valor or ""):
-        raise S.EntradaInvalida("Un valor de configuración admite letras, cifras y ._:/@+,=%?&~- (1 a 512). "
-                                "Un secreto no va aquí: va como secreto.")
+    if not VALOR_PLANO.fullmatch(valor or ""):
+        raise S.EntradaInvalida(f"Un valor de configuración admite {VALOR_PLANO_TEXTO}. Un secreto no va aquí: va como secreto.")
     if not comprobable():
         raise S.EntradaInvalida("Sin la pimienta de las huellas no se puede comprobar que el valor no sea un "
                                 "secreto: no se guarda.")
@@ -2000,7 +2007,8 @@ def _registrar(app: Flask) -> None:
     def _secretos_de(destino: str, cosas: list) -> list:
         """Los secretos que van a una máquina, cada uno con dónde se usa y cómo está (según lo último que se comparó)."""
         mal = {}
-        comparados = {b.get("servicio") for b in (ext("ensayos").leer().get(destino) or {}).get("bloques", [])}
+        visto = ext("verificacion").lugar(destino)
+        comparados = {b.get("servicio") for b in CMP.ultimo(ext("ensayos").leer().get(destino) or {}, visto).get("bloques", [])}
         for x in cosas:
             if x["tipo"] == "maquina":
                 mal[x["secreto"]] = ("cambió en la máquina", "ojo")
@@ -2011,7 +2019,7 @@ def _registrar(app: Flask) -> None:
                 for v in x["vars"] if texto else ():
                     mal.setdefault((x["svc"], v), (texto, "ojo"))
         filas = {}
-        for f in ext("verificacion").lugar(destino).get("filas") or []:
+        for f in visto.get("filas") or []:
             filas[str(f.get("var"))] = ESTADO_DESTINO.get(f.get("estado"))
         out = []
         for s in secretos():
@@ -2591,8 +2599,8 @@ def _registrar(app: Flask) -> None:
         ver = apartado(("secretos", "configuracion", "ficheros", "ajustes"))
         tpl = motor().plantilla(svc)
         est = CMP.estado(d["ct"], svc)
-        marcas = {v: {"maquina": "cambió en la máquina", "reiniciar": "falta reiniciar"}.get(x["tipo"], "sin aplicar")
-                  for x in est["cosas"] if x["tipo"] in ("maquina", "aplicar", "reiniciar") for v in x["vars"]}
+        marcas = {v: {"maquina": "cambió en la máquina", "ajuste": "cambió en la máquina", "reiniciar": "falta reiniciar"}.get(x["tipo"], "sin aplicar")
+                  for x in est["cosas"] if x["tipo"] in ("maquina", "ajuste", "aplicar", "reiniciar") for v in x["vars"]}
         secretas = [{**v, "est": marcas.get(v["var"])} for v in MT.variables_plantilla(tpl or "") if v["secretos"]]
         vista = "mapa" if request.args.get("vista") == "mapa" and ver == "secretos" else ""
         mapa = None
@@ -4078,12 +4086,12 @@ def _registrar(app: Flask) -> None:
         simulación vieja (en el CT 917, anterior a unos datos aceptados después) ofrecía variables que ya eran
         secretos con otro nombre, e importarlas los duplicaba."""
         out, plantillas = [], {}
-        for b in (ext("ensayos").leer().get(str(ct)) or {}).get("bloques", []):
+        for b in CMP.ultimo(ext("ensayos").leer().get(str(ct)) or {}, ext("verificacion").lugar(ct)).get("bloques", []):
             svc = b.get("servicio")
             if svc not in plantillas:
                 plantillas[svc] = _en_plantilla(svc)
             for var in b.get("solo_ct", []):
-                if var not in plantillas[svc]:
+                if var not in plantillas[svc] and S.VARIABLE_ENV.fullmatch(var):
                     out.append({"var": var, "servicio": svc, "ruta": b.get("ruta")})
         return out
 
@@ -4364,6 +4372,35 @@ def _registrar(app: Flask) -> None:
                           "escribirá este valor.")
         return _adoptado(destino, destv, f"Guardado el valor que hay en la máquina de {len(lista)} secreto(s): "
                                          f"{', '.join(lista)}.", avisos, r.texto)
+
+    @app.post("/maquinas/<destino>/ajuste")
+    @requiere_desbloqueo
+    @escritura()
+    def ajuste_de_la_maquina(destino):
+        """0.19.0: un ajuste que alguien cambió a mano en la máquina: se queda el de allí. Solo el que se vio (por su huella)."""
+        destino = _destino_adoptable(destino)
+        svc, dep = request.form.get("servicio", ""), despliegues()
+        if svc not in dep or str(dep[svc]["ct"]) != destino or str(dep[svc]["env"]).startswith(DESP.RAIZ_KUBERNETES):
+            abort(404)
+        var, ruta = S.validar_variable(request.form.get("var")), dep[svc]["env"]
+        if var not in {v["var"] for v in MT.valores_plantilla(motor().plantilla(svc) or "")}:
+            raise S.EntradaInvalida("Esa variable no es un ajuste de este servicio.")
+        (_, _, linea), = _lineas_de_configuracion(destino, [{"var": var, "servicio": svc, "ruta": ruta}])
+        pim = pimienta_bytes()
+        if not pim or not hmac.compare_digest(request.form.get("huella", ""), S.hp(CMP.sin_comillas(linea.partition("=")[2]), pim)):
+            raise Conflicto(f"{var} cambió otra vez en la máquina desde que se comparó. Compara de nuevo.")
+        if parece_clave(linea):
+            raise S.EntradaInvalida(f"{var} tiene ahora algo que parece una clave. Un ajuste se guarda en claro: dale un secreto.")
+        with motor().escritor(f"web quedarse con el ajuste de {destino} ({por()})"):
+            op = ext("diario").abrir("quedarse-ajuste", f"{svc}:{var}", [destino], por())
+            try:
+                _poner_configuracion([(svc, var, linea)])
+            except Exception:
+                ext("diario").cerrar(op, "fallida")
+                raise
+            ext("diario").cerrar(op, "completada")
+        auditar("quedarse-ajuste", ct=destino, servicio=svc, variable=var)
+        return _adoptado(destino, int(destino) if destino.isdigit() else destino, f"Guardado en la bóveda el valor que tiene la máquina para {var}.")
 
     # ── Guardar ──────────────────────────────────────────────────────────────
     @app.get("/guardar")

@@ -34,7 +34,7 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 API = "/api/agente/v1"
 ESPERA_S = 15
 TOPE_RESPUESTA = 1024 * 1024
@@ -386,6 +386,16 @@ HERRAMIENTAS = [
         "dueno": _texto(1, 32, "Usuario de sistema dueño del fichero."),
         "motivo": MOTIVO}, "programa", "secreto", "formato", "fichero", "motivo"),
      "Propone escribir un secreto en un fichero de un servicio que no es su .env. No aplica nada.", _proponer("destino")),
+    ("proponer_ajuste", "Proponer un cambio de ajustes", False, _objeto({
+        "programa": REF_PROGRAMA,
+        "ajustes": {"type": "array", "minItems": 1, "maxItems": 64, "description": "Los ajustes que cambian, todos del mismo servicio.",
+                    "items": _objeto({"variable": _texto(1, 64, "Nombre de la variable (MAYÚSCULAS, cifras y _)."),
+                                      "valor": _texto(1, 512, "El valor nuevo. Nunca una clave ni una contraseña: se guarda en claro.")},
+                                     "variable", "valor")},
+        "motivo": MOTIVO}, "programa", "ajustes", "motivo"),
+     "Propone cambiar o añadir ajustes de un servicio: los valores de su .env que NO son secretos (modelos, límites, interruptores). Úsala en vez de editar "
+     "el .env en la máquina: lo que se cambia allí a mano lo deshace la bóveda la próxima vez que aplique. La persona ve el valor de ahora al lado del tuyo.",
+     _proponer("ajuste")),
     ("proponer_rotacion", "Proponer una rotación", False, _objeto({"secreto": REF_SECRETO, "motivo": MOTIVO}, "secreto", "motivo"),
      "Propone cambiar el valor de un secreto (modo interna o externa). Lo hace una persona en la bóveda.", _proponer("rotacion")),
     ("proponer_alta", "Proponer guardar un secreto", False, _objeto({
@@ -430,8 +440,8 @@ def problema(esquema: dict, valor, donde: str = "los argumentos") -> str:
                 return f"falta «{k}»"
         return next(filter(None, (problema(propias[k], v, f"«{k}»") for k, v in valor.items())), "")
     if tipo == "array":
-        if not isinstance(valor, list) or len(valor) > esquema["maxItems"]:
-            return f"{donde} tiene que ser una lista de {esquema['maxItems']} como mucho"
+        if not isinstance(valor, list) or not esquema.get("minItems", 0) <= len(valor) <= esquema["maxItems"]:
+            return f"{donde} tiene que ser una lista " + (f"de 1 a {esquema['maxItems']}" if esquema.get("minItems") else f"de {esquema['maxItems']} como mucho")
         return next(filter(None, (problema(esquema["items"], v, f"{donde}[{i}]") for i, v in enumerate(valor))), "")
     if tipo == "integer":
         if isinstance(valor, bool) or not isinstance(valor, int) or not esquema["minimum"] <= valor <= esquema["maximum"]:

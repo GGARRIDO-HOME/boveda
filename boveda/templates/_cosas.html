@@ -9,6 +9,7 @@
   <li data-tipo="{{ x.tipo }}"><div class="fila con-boton"><span class="punto p-{{ x.g }}" aria-hidden="true"></span>
     <span class="crece"><strong>{{ frase(x) }}</strong><small>
       {%- if x.tipo == "maquina" %}{{ x.vars|join(", ") }}{% if x.svc %} en {{ x.svc }}{% endif %}. ¿Cuál es el bueno? No se ve ningún valor.{% if not x.captura %} Si es el de la máquina, pégalo en <a href="{{ url_for('cambiar_valor', nombre=x.secreto) }}" data-hoja>Cambiar valor</a>: la bóveda no lo lee de aquí.{% endif %}
+      {%- elif x.tipo == "ajuste" %}Es un ajuste, no un secreto. ¿Cuál es el bueno?
       {%- elif x.tipo == "aplicar" %}{% if x.entregado %}Se aplicó después de comparar: compara otra vez.{% else %}Verás qué cambia antes de aplicar. Solo se toca este servicio.{% endif %}
       {%- elif x.tipo == "solo_ct" %}Al aplicar se quitarían de la máquina: guárdalas en la bóveda si hacen falta.
       {%- elif x.tipo == "reiniciar" %}{{ "Su fichero ya está bien, pero este servicio lo reinicias tú." if x.dueno else "Su fichero ya está bien: falta reiniciarlo." }}
@@ -18,6 +19,9 @@
     {% if desbloqueada %}<span class="acciones">
       {% if x.tipo == "maquina" %}
         {% if x.captura %}<form method="post" action="{{ url_for('cambiados_post', destino=ct) }}" data-confirmar="¿Guardar en la bóveda el valor que tiene ahora la máquina para {{ x.secreto }}? El de la bóveda deja de ser el bueno."><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="quedarse" value="{{ x.secreto }}"><input type="hidden" name="huella_{{ x.secreto }}" value="{{ x.huella }}"><button type="submit" class="secundario">El de la máquina</button></form>{% endif %}
+        {{ aplicar_de(ct, x.svc, "El de la bóveda", clase="secundario") }}
+      {% elif x.tipo == "ajuste" %}
+        <form method="post" action="{{ url_for('ajuste_de_la_maquina', destino=ct) }}" data-confirmar="¿Guardar en la bóveda el valor que tiene ahora la máquina para {{ x.vars[0] }}? Después lo verás en la configuración de {{ x.svc }}."><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="servicio" value="{{ x.svc }}"><input type="hidden" name="var" value="{{ x.vars[0] }}"><input type="hidden" name="huella" value="{{ x.huella }}"><button type="submit" class="secundario">El de la máquina</button></form>
         {{ aplicar_de(ct, x.svc, "El de la bóveda", clase="secundario") }}
       {% elif x.tipo in ("aplicar", "fichero") %}{{ aplicar_de(ct, x.svc) }}
       {% elif x.tipo == "solo_ct" %}<a class="boton" href="{{ url_for('adoptar', ct=ct) }}">Guardarlas en la bóveda</a>

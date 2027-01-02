@@ -559,7 +559,7 @@ agentes.conectar:
 
 agentes.cliente:
   titulo: "El programa del agente"
-  que: "Es un servidor MCP: el puente entre tu agente (Claude, Codex u otro) y la bóveda. Solo tiene herramientas para leer nombres y proponer. No hay ninguna para ver un valor ni para aplicar un cambio."
+  que: "Es un servidor MCP: el puente entre tu agente (Claude, Codex u otro) y la bóveda. Solo tiene herramientas para leer nombres y proponer (secretos, servicios y ajustes). No hay ninguna para ver un valor ni para aplicar un cambio."
   dudas: "Se ejecuta en la máquina del agente, no en la de la bóveda. No hace falta instalar allí la bóveda."
 
 agentes.canal_lan:
@@ -575,7 +575,7 @@ agentes.alcance:
 propuestas.que_es:
   titulo: "Propuestas"
   que: "Un agente o una persona que solo propone puede pedir un cambio, pero nunca lo aplica. Tú revisas cada propuesta y decides si la apruebas."
-  dudas: "También puede proponer guardar un secreto que ya está en una máquina: él dice dónde está y la bóveda lee el valor cuando tú lo confirmas. El agente no lo ve."
+  dudas: "También puede proponer guardar un secreto que ya está en una máquina: él dice dónde está y la bóveda lee el valor cuando tú lo confirmas. El agente no lo ve. Y puede proponer ajustes, que no son secretos: ves el valor de ahora al lado del nuevo."
 
 adoptar.que_es:
   titulo: "Traer valores de una máquina"

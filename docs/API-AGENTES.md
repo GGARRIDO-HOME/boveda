@@ -71,6 +71,7 @@ listados; cualquier otro campo, `400`.
 | `asignacion` | `programa` (ref), `variable`, y **`secreto` (ref) o `nuevo: {nombre, modo}`** | `nuevo` no lleva valor: el dueño lo pone o lo genera al aprobar |
 | `destino` | `programa` (ref), `secreto` (ref), `formato`, `fichero`, `clave`?, `seccion`?, `dentro`?, `modo`?, `dueno`? | las mismas reglas que el formulario de destinos |
 | `alta` | `nombre`, `modo`? (`externa`, `interna` o `no_rotar`), `nota`?, `panel`?, `origen`? | un secreto nuevo sin asignarlo a un programa. Nunca lleva el valor: ver abajo |
+| `ajuste` (0.19.0) | `programa` (ref), `ajustes`: lista de 1 a 64 `{"variable", "valor"}` | valores de su `.env` que **no** son secretos. Van en claro: ver abajo |
 | `rotacion` | `secreto` (ref) | solo para secretos con modo `interna` o `externa`; la rotación se hace en su pantalla |
 
 **El alta (0.10.0)** guarda en la bóveda algo que ya existe en una máquina: una clave de cifrado, un almacén de claves, un
@@ -90,6 +91,12 @@ respaldo. El agente dice **dónde está** y la bóveda lo lee cuando el dueño l
 - La máquina del origen sigue las reglas de «Máquinas prohibidas»: un agente no propone guardar lo que él mismo escribe.
 - Se guarda **el valor que había en el ensayo** (por su huella). Si cambia antes de confirmar, no se guarda nada.
 - `nota` y `panel` acaban en el mapa, que se sube: una línea de hasta 500 caracteres, sin caracteres invisibles y sin valores.
+
+**El ajuste (0.19.0)** cambia o añade valores que no son secretos en la plantilla de un servicio. Se guardan y se suben en claro, así que
+la API rechaza con `400` lo que no puede serlo, sin repetirlo: una variable que ya rellena un secreto, un texto con la forma de una clave
+conocida (`sk-…`, `ghp_…`, un PEM) y cualquier carácter fuera de letras, cifras y `._:/@+,=%?&|~-`. El dueño ve cada valor de ahora al lado
+del propuesto; la API no da los de ahora, solo los nombres (`configuracion`). Aprobarla cambia la plantilla; llevarlo a la máquina es
+otro paso («Ver y aplicar»). Sigue las reglas de «Máquinas prohibidas».
 
 Una propuesta **no puede llevar un valor del vault**, pero el agente no lo sabe por la respuesta. Una propuesta
 bien formada da **siempre el mismo `201`** (mismo código, cabeceras y forma del cuerpo), lleve o no un valor. Si lo

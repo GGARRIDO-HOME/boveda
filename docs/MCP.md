@@ -32,6 +32,7 @@ más que instalar, y se ejecuta en la máquina del agente, no en la de la bóved
 | `salud`, `secretos`, `programa`, `donde_se_usa` | Leer: nombres, servicios, máquinas, ficheros. Nunca un valor, una huella ni una longitud |
 | `proponer_programa`, `proponer_asignacion`, `proponer_destino` | Proponer un servicio, qué secreto recibe una variable, o escribirlo en otro fichero |
 | `proponer_alta` | Proponer guardar un secreto que ya está en una máquina: dice dónde, y la bóveda lo lee cuando aceptas |
+| `proponer_ajuste` | Proponer valores que no son secretos (un modelo, un límite), hasta 64 de un servicio. Tú ves el de ahora al lado |
 | `proponer_rotacion` | Proponer que cambies un valor |
 | `estado_propuesta` | Cómo van las suyas |
 
@@ -55,6 +56,11 @@ Un testigo creado a mano en Miembros → Agentes vale por la dirección de la we
 un código: conecta una vez con `BOVEDA_MCP_CARPETA=/una/carpeta` y monta esa carpeta en el contenedor.
 
 `BOVEDA_MCP_CARPETA` cambia dónde se guarda la conexión (por defecto `~/.config/boveda-mcp`). Sirve también para tener dos bóvedas.
+
+## Que los ajustes no se cambien a mano
+
+Lo que un agente cambia en el `.env` de una máquina, la bóveda lo deshace la próxima vez que aplica. Dile en sus instrucciones que use
+`proponer_ajuste`. Si aun así alguien lo cambia allí, la comprobación nocturna dice qué variable es y tú eliges cuál es el bueno.
 
 ## Qué protege
 

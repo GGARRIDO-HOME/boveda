@@ -221,7 +221,7 @@ def test_habla_el_protocolo_de_ahora_sin_saludo(casa):
     for r in (lista, descubre, llama):
         assert r["result"]["resultType"] == "complete"
         assert r["result"]["_meta"]["io.modelcontextprotocol/serverInfo"] == {"name": "boveda", "version": M.VERSION}
-    assert len(lista["result"]["tools"]) == 10 and lista["result"]["ttlMs"] > 0 and lista["result"]["cacheScope"] == "public"
+    assert len(lista["result"]["tools"]) == 11 and lista["result"]["ttlMs"] > 0 and lista["result"]["cacheScope"] == "public"
     assert descubre["id"] == "d" and "2026-07-28" in descubre["result"]["supportedVersions"] and descubre["result"]["capabilities"] == {"tools": {}}
     assert llama["result"]["isError"] and "no está conectada" in llama["result"]["content"][0]["text"] and "ttlMs" not in llama["result"]
     assert ping["error"]["code"] == -32601                            # quitado en esa versión

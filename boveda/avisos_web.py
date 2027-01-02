@@ -23,6 +23,7 @@ log = logging.getLogger("boveda")
 # los relojes de las máquinas), se avisa. Una operación abierta hace más de esto, también.
 MARGEN = 120
 A_MEDIAS_VIEJA = 3600
+VISTO = A.VIVO_GRAVES + ("OK", "PENDIENTE")        # estados de algo que sí se ha podido mirar
 
 
 def _pagina(codigo: int = 200, **extra):
@@ -152,14 +153,62 @@ def _version(texto: str) -> tuple:
     return tuple(int(x) for x in texto.split(".")) if re.fullmatch(r"[0-9]+(\.[0-9]+)*", texto or "") else ()
 
 
+def _env_de_noche(crudo, cts: list) -> dict:
+    """{máquina: [bloques]} de lo que comparó el motor (motor/sin_clave.py), sin lo que no se pudo leer: eso no desmiente lo que ya se sabía."""
+    out = {}
+    for ct, bloques in (crudo.items() if isinstance(crudo, dict) else ()):
+        buenos = [b for b in bloques if isinstance(b, dict) and not b.get("error") and b.get("veredicto") != "ERROR"]
+        if ct in cts and buenos:
+            out[ct] = buenos
+    return out
+
+
+def _comparar_de_noche(env: dict, hallazgos: list) -> list:
+    """Guarda lo que se ha visto de cada máquina y quién cambió. -> las filas de lo que usa cada servicio en marcha."""
+    from . import comparar as CMP
+    m, visto = A.motor(), A.ext("verificacion")
+    filas = []
+    try:
+        r, filas = m.verificar()
+        if not filas and not r.ok:                      # no ha mirado nada: guardarlo borraría lo de la última vez
+            raise ValueError((r.texto or "").strip()[-200:])
+        visto.guardar_filas(filas, ok=r.ok)
+    except Exception:                                   # noqa: BLE001 - lo demás de la noche sigue
+        log.exception("nocturna: lo que usa cada servicio")
+        hallazgos.append("No se pudo mirar lo que usa cada servicio en marcha: pulsa «Comparar todas» en el Resumen.")
+    for ct, bloques in env.items():
+        visto.guardar_noche(ct, bloques)
+        CMP.quien_cambio(m, ct, bloques, [f for f in filas if str(f.get("ct")) == ct])
+    return filas
+
+
+def _ya_comparado(ct: str, ruta: str, env: dict, filas: list) -> bool:
+    """¿Se ha mirado esta noche lo que lleva ese fichero? Entonces su fecha no dice nada nuevo: si algo no coincide, sale con su nombre. Un
+    fichero suelto puede cambiar por lo suyo (las rutas de un proxy) sin que lo de la bóveda se toque."""
+    if any(b.get("ruta") == ruta for b in env.get(ct, [])):
+        return True
+    nombres = set()
+    mapa = A.motor().mapa()
+    for n, e in ((str(n), e) for s in A.S.SECCIONES for n, e in (mapa.get(s) or {}).items() if isinstance(e, dict)):
+        for d in e.get("destinos") or []:
+            if isinstance(d, dict) and str(d.get("ct")) == ct and d.get("fichero") == ruta:
+                nombres.add(frozenset({n, str(d.get("var") or d.get("clave") or d.get("formato"))}))
+    vistas = {str(f.get("var")) for f in filas if str(f.get("ct")) == ct and f.get("estado") in VISTO}
+    return bool(nombres) and all(x & vistas for x in nombres)
+
+
 def comprobacion_nocturna() -> list:
-    """Nodos y destinos que no contestan o tienen un receptor anterior, ficheros entregados que cambiaron fuera de la
-    bóveda (o ya no están), operaciones que siguen a medias y personas o passkeys nuevas. Sin la identidad: no se
-    compara ningún valor. Si hay algo, sale por los canales. -> la lista de lo encontrado (textos)."""
+    """Nodos y destinos que no contestan o tienen un receptor anterior, lo que cambió fuera de la bóveda, operaciones que
+    siguen a medias y personas o passkeys nuevas. Si hay algo, sale por los canales. -> la lista de lo encontrado (textos).
+
+    0.19.0: lo que cambió se dice con su nombre, y queda guardado como si se hubiera pulsado «Comparar»: sale en el Resumen y en la
+    ficha de la máquina. Sigue sin la identidad: los ajustes se comparan en claro y los secretos, por su huella. Hasta entonces solo se
+    miraba la fecha del fichero; ahora la fecha vale para lo que no se sabe comparar."""
+    from . import comparar as CMP
     from .conectores import orden_forzada as of
     av = A.ext("avisos")
     ahora = _dt.datetime.now().astimezone()
-    hallazgos, mirado = [], {"nodos": 0, "destinos": 0, "maquinas": 0, "ficheros": 0}
+    hallazgos, mirado = [], {"nodos": 0, "destinos": 0, "maquinas": 0, "ficheros": 0, "servicios": 0}
     ensayos = A.ext("ensayos").leer()
     try:
         vigentes = {str(d["ct"]) for d in A.despliegues().values() if isinstance(d, dict) and "ct" in d}
@@ -183,9 +232,14 @@ def comprobacion_nocturna() -> list:
             elif x.get("receptor") and _version(x["receptor"]) < propia:
                 hallazgos.append(f"{nombre_clase} {n} tiene el receptor {x['receptor']} y esta bóveda trae el "
                                  f"{of.VERSION_RECEPTOR}: vuelve a pegar su orden de alta para ponerlo al día.")
+    env = _env_de_noche(datos.get("env"), cts)
+    filas = _comparar_de_noche(env, hallazgos) if datos else []
+    mirado["servicios"] = sum(len(bloques) for bloques in env.values())
     for ct, x in sorted((datos.get("ficheros") or {}).items()):
         mirado["maquinas"] += 1
         if not x.get("ok"):
+            if env.get(ct):                             # sus servicios sí se han podido comparar: la fecha no hace falta
+                continue
             hallazgos.append(f"{ct}: no se pudieron mirar sus ficheros ({str(x.get('motivo', '?'))[:120]}).")
             continue
         e = ensayos.get(ct) or {}
@@ -194,13 +248,17 @@ def comprobacion_nocturna() -> list:
             mirado["ficheros"] += 1
             if cuando is None:
                 hallazgos.append(f"{ct}: ya no está {ruta}, que entrega la bóveda. Simula {ct} para ver qué.")
-            elif base and cuando > base + MARGEN:
+            elif base and cuando > base + MARGEN and not _ya_comparado(ct, ruta, env, filas):
                 try:
                     fecha = _dt.datetime.fromtimestamp(cuando).astimezone().strftime("%d-%m %H:%M")
                 except (OverflowError, OSError, ValueError):
                     # La fecha la da la máquina: una imposible tumbaba la comprobación de TODAS (auditoría 2026-12).
                     fecha = "con una fecha imposible: mira esa máquina"
                 hallazgos.append(f"{ct}: {ruta} cambió fuera de la bóveda ({fecha}). Simula {ct} para ver qué.")
+    for ct in cts:
+        if env.get(ct) or any(str(f.get("ct")) == ct for f in filas):
+            # Un cambio hecho en la bóveda que falta aplicar ya sale en el Resumen: no es algo que avisar de noche.
+            hallazgos += [f"{ct}: {CMP.frase(x)}." for x in CMP.hallazgos(ct) if not x.get("nuestro")]
     for op, o in sorted(A.ext("diario").abiertas().items()):
         if o.get("tipo") != A.TIPO_ENTREGA and ahora.timestamp() - _epoch(o.get("abierta")) > A_MEDIAS_VIEJA:
             hallazgos.append(f"Sigue a medias una operación «{o.get('tipo', '?')}» desde {o.get('abierta', '?')}: "

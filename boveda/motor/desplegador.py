@@ -683,34 +683,37 @@ def claves_env(texto: str) -> list[str]:
             if "=" in l and not l.lstrip().startswith("#") and l.strip()]
 
 
+def desglosar(t: str) -> dict:
+    """{VAR: su valor} de un .env, sin las comillas de los bordes. Lo usan `comparar` y la comprobación nocturna (motor/sin_clave.py)."""
+    # Todo lo que cambiaría cuenta (auditoría 2026-12): antes, de una variable repetida solo se miraba la última y
+    # una línea sin «=» no se miraba, así que la simulación decía EQUIVALENTE con algo distinto delante.
+    d, sueltas = {}, []
+    for l in t.splitlines():
+        if not l.strip() or l.lstrip().startswith('#'):
+            continue
+        if '=' not in l:
+            sueltas.append(l.strip())
+            continue
+        # Con `export` y sin él es la misma variable, pero no la misma línea: quien carga el fichero con `. ./.env`
+        # deja de verla sin él. Cuenta como un cambio.
+        marca = 'export ' if EXPORT.match(l.strip()) else ''
+        d.setdefault(_nombre(l), []).append(marca + l.split('=', 1)[1].strip().strip('"').strip("'"))
+    d = {k: "\0".join(vs) for k, vs in d.items()}
+    if sueltas:
+        d['LINEAS_SIN_IGUAL'] = "\0".join(sueltas)
+    return d
+
+
 def comparar(local: str, remoto: str) -> list[str]:
     """En dos niveles: primero byte a byte, y solo si difieren se desglosa por
     clave, con huellas, para explicar en qué. Igual que el bloque del .sh."""
     def hh(x):
         return hashlib.sha256(x.encode()).hexdigest()[:10]
 
-    def parse(t):
-        # Todo lo que cambiaría cuenta (auditoría 2026-12): antes, de una variable repetida solo se miraba la última y
-        # una línea sin «=» no se miraba, así que la simulación decía EQUIVALENTE con algo distinto delante.
-        d, sueltas = {}, []
-        for l in t.splitlines():
-            if not l.strip() or l.lstrip().startswith('#'):
-                continue
-            if '=' not in l:
-                sueltas.append(l.strip())
-                continue
-            # Con `export` y sin él es la misma variable, pero no la misma línea: quien carga el fichero con `. ./.env`
-            # deja de verla sin él. Cuenta como un cambio.
-            marca = 'export ' if EXPORT.match(l.strip()) else ''
-            d.setdefault(_nombre(l), []).append(marca + l.split('=', 1)[1].strip().strip('"').strip("'"))
-        d = {k: "\0".join(vs) for k, vs in d.items()}
-        if sueltas:
-            d['LINEAS_SIN_IGUAL'] = "\0".join(sueltas)
-        return d
     if local == remoto:
         return ['  IDENTICO  byte a byte']
     salida = []
-    rl, rr = parse(local), parse(remoto)
+    rl, rr = desglosar(local), desglosar(remoto)
     kl, kr = set(rl), set(rr)
     ok = diff = 0
     for k in sorted(kl & kr):

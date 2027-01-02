@@ -12,7 +12,10 @@ por decidir:
 
 En el estado de la bóveda (nombres y huellas con pimienta; ningún valor):
 
-  comparaciones.json   {"version": 1, "todo": {"cuando", "ok"}, "lugares": {CT: {"cuando", "filas", "quien", "iguales"}}}
+  comparaciones.json   {"version": 1, "todo": {"cuando", "ok"}, "lugares": {CT: {"cuando", "filas", "quien", "iguales", "noche"}}}
+
+`noche` (0.19.0): los .env que miró la comprobación nocturna, {"cuando", "bloques"}, con la forma de un ensayo. Vale hasta que se vuelva a
+comparar o a aplicar (`ultimo`).
 
 Antes la comprobación de los destinos vivía en memoria y se perdía en cada reinicio.
 """
@@ -31,6 +34,7 @@ import threading
 from . import app as A
 from . import infra as INF
 from . import mapa_texto as MT
+from . import seguridad as S
 
 log = logging.getLogger("boveda.comparar")
 
@@ -98,6 +102,12 @@ class Comparaciones:
             d["lugares"][str(ct)] = {**d["lugares"].get(str(ct), {}), "quien": quien, "iguales": iguales}
             self._escribir(d)
 
+    def guardar_noche(self, ct, bloques: list) -> None:
+        with self._lock:
+            d = self.leer()
+            d["lugares"][str(ct)] = {**d["lugares"].get(str(ct), {}), "noche": {"cuando": ahora_iso(), "bloques": bloques}}
+            self._escribir(d)
+
     def _escribir(self, d: dict) -> None:
         """Con el cerrojo ya tomado."""
         self.fichero.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -114,6 +124,23 @@ class Comparaciones:
 
 def ahora_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _momento(iso) -> float:
+    try:
+        return datetime.datetime.fromisoformat(str(iso)).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def ultimo(ensayo: dict, lugar: dict) -> dict:
+    """Lo más reciente que se sabe de los ficheros de una máquina: el ensayo, o lo que miró después la comprobación nocturna."""
+    noche = lugar.get("noche") or {}
+    if not noche.get("bloques") or _momento(noche.get("cuando")) <= max(_momento(ensayo.get("cuando")), _momento(ensayo.get("entregado"))):
+        return ensayo
+    vistos = {b.get("servicio") for b in noche["bloques"]}
+    return {"cuando": noche["cuando"], "bloques": noche["bloques"] + [b for b in ensayo.get("bloques") or []
+                                                                      if b.get("servicio") not in vistos and b.get("veredicto") != "ERROR"]}
 
 
 # ── comparar ─────────────────────────────────────────────────────────────────
@@ -138,7 +165,8 @@ def etiquetas(arbol: dict) -> dict:
     for k, m in arbol["maquinas"].items():
         if not m["programas"]:
             continue
-        ensayo, lugar = ensayos.get(k) or {}, visto.get(k) or {}
+        lugar = visto.get(k) or {}
+        ensayo = ultimo(ensayos.get(k) or {}, lugar)
         if not ensayo.get("bloques") and not lugar.get("filas"):
             out[k] = ("sin comparar", "")
             continue
@@ -154,7 +182,7 @@ def una(ct) -> tuple:
     m = A.motor()
     _, filas = m.verificar(ct=ct)
     A.ext("verificacion").guardar_filas(filas, [ct])
-    _quien_cambio(m, ct, bloques, filas)
+    quien_cambio(m, ct, bloques, filas)
     return r, bloques
 
 
@@ -178,7 +206,7 @@ def todas(cts: list) -> tuple:
     A.ext("verificacion").guardar_filas(filas, ok=r.ok)
     for ct in cts:
         _, bloques = A.guardar_ensayo(ct, *hechos[ct])
-        _quien_cambio(m, ct, bloques, [f for f in filas if str(f.get("ct")) == str(ct)])
+        quien_cambio(m, ct, bloques, [f for f in filas if str(f.get("ct")) == str(ct)])
     return r, filas
 
 
@@ -188,28 +216,38 @@ def _huella_boveda(huellas: dict, seccion: str, nombre: str) -> str:
     return h if isinstance(h, str) and HUELLA.match(h) else ""
 
 
-def _quien_cambio(m, ct, bloques: list, filas: list) -> None:
-    """De cada variable que no coincide y es un secreto entero, quién se movió. Se guarda {clave: {secreto, seccion, huella, quien}} con
-    clave «SERVICIO:VARIABLE» o «fichero:SECRETO», y quien: maquina | boveda | los_dos | no_se_sabe."""
+def sin_comillas(valor: str) -> str:
+    """El valor de una línea de la plantilla, como lo lee el motor de la máquina (adopcion.valor_env): sin una comilla en cada borde."""
+    for q in ('"', "'"):
+        valor = valor[:-1] if valor.endswith(q) else valor
+        valor = valor[1:] if valor.startswith(q) else valor
+    return valor
+
+
+def quien_cambio(m, ct, bloques: list, filas: list) -> None:
+    """De cada variable que no coincide y es un secreto entero o un ajuste (0.19.0), quién se movió. Se guarda {clave: {secreto, seccion,
+    huella, quien, ajuste}} con clave «SERVICIO:VARIABLE» o «fichero:SECRETO», y quien: maquina | boveda | los_dos | no_se_sabe."""
     try:
-        mapa = m.mapa()
+        mapa, pim = m.mapa(), A.pimienta_bytes()
         huellas = (m.huellas() or {}).get("secretos") or {}
         iguales = dict(A.ext("verificacion").lugar(ct).get("iguales") or {})
-        mirar = []                                                   # [(clave, secreto, sección, ruta, variable, tipo)]
+        mirar = []                                      # [(clave, secreto, sección, ruta, variable, tipo, huella de la bóveda)]
         for b in bloques:
             svc, ruta = str(b.get("servicio")), str(b.get("ruta") or "")
             if b.get("veredicto") in ("ERROR", "NUEVO", "?") or b.get("error") or ruta.startswith("/kubernetes/"):
                 continue
             for linea in (m.plantilla(svc) or "").splitlines():
-                var, _, valor = linea.partition("=")
+                var, hay, valor = linea.partition("=")
                 s = LINEA_ENTERA.match(valor.strip())
-                if not s or linea.startswith("#"):
+                if linea.startswith("#") or not hay or not s and ("${SECRET:" in valor or not pim):
                     continue
-                var, seccion = var.strip(), MT.seccion_de(mapa, s.group(1)) or "services"
+                var, n = var.strip(), s.group(1) if s else ""
+                seccion = (MT.seccion_de(mapa, n) if n else "") or "services"
+                nuestra = _huella_boveda(huellas, seccion, n) if n else S.hp(sin_comillas(valor), pim)
                 if var in (b.get("diff") or []):
-                    mirar.append((f"{svc}:{var}", s.group(1), seccion, ruta, var, "env_key"))
+                    mirar.append((f"{svc}:{var}", n, seccion, ruta, var, "env_key", nuestra))
                 elif var not in (b.get("solo_tpl") or []):
-                    iguales[f"{svc}:{var}"] = _huella_boveda(huellas, seccion, s.group(1))
+                    iguales[f"{svc}:{var}"] = nuestra
         for f in filas:
             if f.get("tipo") != "fichero":
                 continue
@@ -218,7 +256,7 @@ def _quien_cambio(m, ct, bloques: list, filas: list) -> None:
             if f.get("estado") == "OK" and seccion:
                 iguales[f"fichero:{n}"] = _huella_boveda(huellas, seccion, n)
             elif f.get("estado") in MAL_FICHERO and len(c) == 4 and str(c[0]) == str(ct) and c[1] in ("fichero", "fichero_b64"):
-                mirar.append((f"fichero:{n}", n, seccion, c[2], "", c[1]))
+                mirar.append((f"fichero:{n}", n, seccion, c[2], "", c[1], _huella_boveda(huellas, seccion, n)))
 
         def preguntar(x):
             _, info = m.huella_captura(ct, x[3], x[4], x[2], x[5])
@@ -226,16 +264,15 @@ def _quien_cambio(m, ct, bloques: list, filas: list) -> None:
         quien = {}
         with concurrent.futures.ThreadPoolExecutor(A_LA_VEZ) as ex:
             de_la_maquina = list(ex.map(preguntar, mirar[:MAX_QUIEN]))
-        for (clave, n, seccion, ruta, var, _), suya in zip(mirar, de_la_maquina):
-            nuestra = _huella_boveda(huellas, seccion, n)
-            antes = iguales.get(clave) or _al_importar(mapa, n, ct, ruta)
+        for (clave, n, seccion, ruta, var, _, nuestra), suya in zip(mirar, de_la_maquina):
+            antes = iguales.get(clave) or (_al_importar(mapa, n, ct, ruta) if n else "")
             if not (suya and nuestra and antes):
                 q = "no_se_sabe"
             elif suya == antes:
                 q = "boveda"
             else:
                 q = "maquina" if nuestra == antes else "los_dos"
-            quien[clave] = {"secreto": n, "seccion": seccion, "huella": suya or "", "quien": q}
+            quien[clave] = {"secreto": n, "seccion": seccion, "huella": suya or "", "quien": q, **({} if n else {"ajuste": True})}
         A.ext("verificacion").guardar_quien(ct, quien, {k: v for k, v in iguales.items() if v})
     except Exception:                                   # noqa: BLE001 - sin esto la diferencia se ve igual, sin decir quién cambió
         log.exception("quién cambió en %s", ct)
@@ -263,18 +300,19 @@ def hallazgos(ct, ensayo: dict | None = None, lugar: dict | None = None, mapa: d
       {"tipo", "g": grave | leve, "svc", "vars", y según el tipo: secreto, seccion, huella, los_dos, captura, motivo, dueno}
 
       maquina       un secreto cambió en la máquina: hay que decir cuál es el bueno
-      aplicar       la bóveda tiene algo que la máquina aún no: ver y aplicar
+      ajuste        0.19.0: lo mismo con un ajuste (un valor que no es secreto)
+      aplicar       la bóveda tiene algo que la máquina aún no: ver y aplicar (`nuestro`: se sabe que es un cambio de la bóveda)
       solo_ct       la máquina tiene variables que la bóveda no conoce
       reiniciar     el fichero está bien y el servicio sigue con lo de antes (`dueno`: lo reinicia una persona)
       fichero       un fichero suelto no tiene lo que dice la bóveda
       error         no se pudo comparar · sin_respuesta: la máquina no contestó
     """
     ct = str(ct)
-    ensayo = ensayo if ensayo is not None else (A.ext("ensayos").leer().get(ct) or {})
     lugar = lugar if lugar is not None else A.ext("verificacion").lugar(ct)
+    ensayo = ultimo(ensayo if ensayo is not None else (A.ext("ensayos").leer().get(ct) or {}), lugar)
     mapa = mapa if mapa is not None else A.motor().mapa()
     desp = {n: d for n, d in A.despliegues(mapa).items() if str(d["ct"]) == ct}
-    quien = lugar.get("quien") or {}
+    quien, antes_igual = lugar.get("quien") or {}, lugar.get("iguales") or {}
     out, iguales = [], set()
 
     def poner(tipo, g, svc="", vars_=(), **k):
@@ -290,16 +328,21 @@ def hallazgos(ct, ensayo: dict | None = None, lugar: dict | None = None, mapa: d
         if b.get("veredicto") in INF.AL_DIA:
             iguales.add(svc)
             continue
-        pendientes = []
+        pendientes, nuestro = [], b.get("veredicto") != "NUEVO"
         for var in b.get("diff") or []:
             q = quien.get(f"{svc}:{var}") or {}
-            if q.get("quien") in ("maquina", "los_dos"):
+            if q.get("quien") in ("maquina", "los_dos") and q.get("ajuste"):
+                poner("ajuste", "leve", svc, [var], huella=q.get("huella") or "", los_dos=q["quien"] == "los_dos")
+            elif q.get("quien") in ("maquina", "los_dos"):
                 poner("maquina", "leve", svc, [var], **_de(q, mapa, ct))
             else:
                 pendientes.append(var)
-        pendientes += b.get("solo_tpl") or []
+                nuestro = nuestro and q.get("quien") == "boveda"
+        for var in b.get("solo_tpl") or []:
+            pendientes.append(var)
+            nuestro = nuestro and f"{svc}:{var}" not in antes_igual         # si ya la tuvo, alguien la ha quitado de allí
         if pendientes or b.get("veredicto") == "NUEVO":
-            poner("aplicar", "leve", svc, pendientes, nuevo=b.get("veredicto") == "NUEVO", entregado=bool(ensayo.get("entregado")))
+            poner("aplicar", "leve", svc, pendientes, nuevo=b.get("veredicto") == "NUEVO", entregado=bool(ensayo.get("entregado")), nuestro=nuestro)
         if b.get("solo_ct"):
             poner("solo_ct", "leve", svc, b["solo_ct"])
         elif not pendientes and not b.get("diff") and b.get("veredicto") != "NUEVO":    # cambia algo que el desglose no nombra
@@ -336,13 +379,14 @@ def hallazgos(ct, ensayo: dict | None = None, lugar: dict | None = None, mapa: d
         if len(fuera) == len(vs):
             continue
         poner("reiniciar", "leve", svc, sorted(vs - set(fuera)), dueno=desp[svc].get("reinicio") == "ninguno")
-    out.sort(key=lambda x: (x["g"] != "grave", ["error", "maquina", "fichero", "aplicar", "solo_ct", "reiniciar", "sin_respuesta"].index(x["tipo"])))
+    out.sort(key=lambda x: (x["g"] != "grave", ["error", "maquina", "ajuste", "fichero", "aplicar", "solo_ct", "reiniciar", "sin_respuesta"].index(x["tipo"])))
     return out
 
 
 def por_servicio(cosas: list) -> dict:
     """{servicio: (texto, clase)} de los que tienen algo por decidir, para su fila. Lo más grave de cada uno."""
-    textos = {"error": ("no se pudo comparar", "mal"), "maquina": ("cambió en la máquina", "ojo"), "aplicar": ("sin aplicar", "ojo"),
+    textos = {"error": ("no se pudo comparar", "mal"), "maquina": ("cambió en la máquina", "ojo"),
+              "ajuste": ("cambió en la máquina", "ojo"), "aplicar": ("sin aplicar", "ojo"),
               "solo_ct": ("tiene variables sin guardar", "ojo"), "reiniciar": ("falta reiniciarlo", "ojo")}
     out: dict = {}
     for x in cosas:
@@ -357,6 +401,8 @@ def frase(x: dict) -> str:
     t = x["tipo"]
     if t == "maquina":
         return f"{x['secreto']} cambió en la máquina" + (" y también en la bóveda" if x["los_dos"] else "")
+    if t == "ajuste":
+        return f"{vs} de {x['svc']} se cambió a mano en la máquina" + (" y también en la bóveda" if x["los_dos"] else "")
     if t == "aplicar":
         if x["nuevo"]:
             return f"El fichero de {x['svc']} aún no existe"
@@ -382,8 +428,8 @@ def _de(q: dict, mapa: dict, ct: str) -> dict:
 
 def estado(ct, svc: str = "") -> dict:
     """La línea de estado de una máquina, o de uno de sus servicios: {"nivel", "titulo", "cuando", "cosas"}."""
-    ensayo = A.ext("ensayos").leer().get(str(ct)) or {}
     lugar = A.ext("verificacion").lugar(ct)
+    ensayo = ultimo(A.ext("ensayos").leer().get(str(ct)) or {}, lugar)
     bloques = [b for b in ensayo.get("bloques") or [] if not svc or b.get("servicio") in (svc, "(ninguno)", "?")]
     if not bloques and (svc or not lugar.get("filas")):     # con la bóveda cerrada solo se mira lo que tienen los sitios: también cuenta
         return {"nivel": "nada", "titulo": "Aún no se ha comparado con la máquina" if svc else "Aún no se ha comparado con la bóveda",

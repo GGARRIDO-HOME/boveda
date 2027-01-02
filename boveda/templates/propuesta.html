@@ -8,6 +8,10 @@ en: {{ campos|join(', ') }}. Ese campo está sustituido por un marcador y no se 
  propuesta por {{ "la persona" if p.testigo.id.startswith("u:") else "el agente" }} <code>{{ p.testigo.nombre }}</code> el {{ p.creada|fecha }}</p>
 <h2>Lo que propone</h2>
 <dl>{% for etq, valor in filas %}<dt>{{ etq }}</dt><dd><code>{{ valor }}</code></dd>{% endfor %}</dl>
+{% if ajustes %}<div class="tabla"><table id="ajustes"><caption class="solo-lector">Los ajustes que propone</caption>
+<thead><tr><th scope="col">Ajuste</th><th scope="col">Ahora</th><th scope="col">Propone</th></tr></thead>
+<tbody>{% for a in ajustes %}<tr><td><code>{{ a.var }}</code></td><td>{% if a.nueva %}<span class="suave">no está</span>{% else %}<code>{{ a.ahora }}</code>{% endif %}</td>
+  <td><code>{{ a.valor }}</code>{% if a.igual %} <small class="suave">ya es así</small>{% endif %}{% if a.ojo %} <small class="ojo">Por su nombre podría ser un secreto: un ajuste se guarda en claro.</small>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if enviado %}<p><a class="boton secundario" href="{{ url_for('agentes_web.propuesta_valor', pid=p.id) }}">Ver el valor que manda</a></p>{% endif %}
 <h2>Por qué lo propone</h2>
 <div class="caja">{{ motivo or "(sin motivo)" }}</div>

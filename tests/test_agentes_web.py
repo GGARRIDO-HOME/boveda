@@ -124,7 +124,7 @@ def test_aprobar_lo_visto_ensayar_y_aplicar(owner, app_pimienta, agente, almacen
     r = owner.post(f"/propuestas/{p['id']}/ensayo")
     assert r.status_code == 200 and "nuevo-svc" in r.get_data(as_text=True)
     r = owner.post(f"/propuestas/{p['id']}/aplicar", {"pendiente": pendiente_de(r.get_data(as_text=True))})
-    assert r.status_code == 200 and "Aplicada" in r.get_data(as_text=True)
+    assert r.status_code == 200 and "Guardado en la bóveda" in r.get_data(as_text=True)
     assert almacen.propuesta(p["id"])["estado"] == "aplicada"
     assert "nuevo-svc" in doble.mapa()["despliegues"]
     assert "PUERTO=" in doble.plantillas["nuevo-svc"]

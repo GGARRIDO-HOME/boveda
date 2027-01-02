@@ -522,6 +522,15 @@ Se dejaron como estaban las pantallas que hacen una sola cosa: Servicios, Activi
 - **«Nuevo servicio»** empieza por elegir la máquina y usa su ficha («Añadir servicio»), en vez de otro formulario.
 - **Miembros:** personas y agentes, en dos pestañas. Los agentes solo los ve quien administra y con la bóveda abierta.
 
+## 0.19.0: los ajustes y la noche
+
+- **Propuesta de ajustes** (`agentes.py`, tipo `ajuste`): una tabla con el valor de ahora y el que propone. Al guardarla, «Ver y aplicar» solo para ese servicio.
+- **La comprobación nocturna compara de verdad** (`motor/sin_clave.py`): los ajustes en claro y los secretos por su huella, sin la identidad. Lo que ve se guarda
+  en `comparaciones.json` (`noche`) y vale hasta que se vuelva a comparar o a aplicar, así que sale donde siempre: Resumen, máquina y servicio.
+- **Un ajuste cambiado a mano** es una cosa por decidir, con «El de la máquina» y «El de la bóveda». Quién cambió se sabe igual que con un secreto: por la huella de la
+  última vez que coincidían.
+- La fecha de un fichero solo cuenta para lo que no se sabe comparar.
+
 ## Siguiente paso
 
 La 0.9 está completa. Lo que falta es probarla en una instalación de verdad, pantalla por pantalla.

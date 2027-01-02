@@ -1,5 +1,23 @@
 # Cambios
 
+## 0.19.0
+Seguridad: no
+
+Los ajustes de un servicio, también desde la bóveda. No cambia el receptor: no hay que volver a pegar nada en los nodos. La versión
+mínima sigue en v0.9.10.
+
+- **Un agente puede proponer ajustes:** los valores de un `.env` que no son secretos (un modelo, un límite, un interruptor), hasta 64 de un servicio en una
+  propuesta. Ves el valor de ahora al lado del nuevo, y decides. Hasta ahora solo podía proponer secretos, así que los ajustes se cambiaban a mano en la
+  máquina y la bóveda los deshacía al aplicar. No entra nada que tenga la forma de una clave, ni una variable que rellena un secreto.
+- **El programa del agente** (`boveda-mcp.py`) tiene una herramienta más, `proponer_ajuste`: hay que volver a descargarlo.
+- **La comprobación nocturna dice qué variable ha cambiado.** Compara cada servicio con lo que guarda la bóveda, aunque esté cerrada, y lo que encuentra
+  sale en el Resumen y en la ficha de la máquina. Antes solo miraba la fecha del fichero: avisaba también de uno que se había vuelto a guardar igual.
+- **Si alguien cambia un ajuste a mano en la máquina, te lo dice** y eliges cuál es el bueno: «El de la máquina» o «El de la bóveda». Antes salía como un cambio
+  de la bóveda sin aplicar.
+- **Si no hay ningún canal de aviso** y la comprobación nocturna encuentra algo, el Resumen lo dice.
+- **Un ajuste admite el símbolo `|`** (`modelo|reserva`).
+- **Al guardar una propuesta**, el paso que falta («Ver y aplicar») sale con su botón.
+
 ## 0.18.0
 Seguridad: no
 

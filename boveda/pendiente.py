@@ -35,6 +35,11 @@ def _form(url, texto, campos=None, confirmar=None, peligro=False, hoja=False, se
             "peligro": peligro, "hoja": hoja, "secundario": secundario}
 
 
+def _sigue(frase: str) -> str:
+    """La frase detrás de dos puntos: en minúscula, salvo que empiece por el nombre de una variable (LOG_LEVEL)."""
+    return frase if frase[1:2].isupper() else frase[:1].lower() + frase[1:]
+
+
 def calcular(arbol: dict | None = None, completo: bool = False) -> list:
     """La lista entera, en el orden en que conviene hacerla. `completo` añade lo que cuesta un poco (las huellas):
     solo el Resumen lo pide."""
@@ -131,7 +136,7 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
         if uno.get("tipo") == "aplicar" and abierta:        # solo hay una cosa y se sabe cuál: sin pasar por la ficha
             acc.insert(0, _form(url_for("entregar_ensayo"), "Ver y aplicar", {"ct": ct, "servicio": uno["svc"]}, hoja=True))
         poner("grave" if any(x["g"] == "grave" for x in cosas) else "leve",
-              f"{texto}: {frases[0][0].lower() + frases[0][1:]}" if uno else f"{texto}: {len(cosas)} cosas por decidir",
+              f"{texto}: {_sigue(frases[0])}" if uno else f"{texto}: {len(cosas)} cosas por decidir",
               "" if uno else ". ".join(frases[:4]) + ("…" if len(frases) > 4 else "."), acc, en=f"maq:{ct}", clave="diferencias")
     simulados = {(str(ct), b.get("servicio")) for ct, d in ensayos.items() for b in d.get("bloques", [])}
     nunca = sorted({(str(d["ct"]), n) for n, d in desp.items()} - simulados, key=lambda x: (len(x[0]), x[0], x[1]))
@@ -190,6 +195,16 @@ def calcular(arbol: dict | None = None, completo: bool = False) -> list:
             poner("info", "Aún no se ha mirado qué claves SSH abren tus máquinas",
                   "Cada máquina dice qué claves tiene y a cuáles deja entrar. Solo se leen sus huellas: no cambia nada.",
                   [_form(url_for("vistas_web.claves_ssh_mirar"), "Mirar las claves")], clave="claves_sin_mirar")
+
+    # 7c. 0.19.0: la comprobación nocturna encontró algo y no hay ningún canal: nadie se entera hasta que abre la bóveda.
+    if completo and abierta:
+        av = A.ext("avisos")
+        halladas = len((av.leer().get("nocturna") or {}).get("hallazgos") or [])
+        if halladas and not av.canales():
+            poner("info", "No tienes ningún canal de aviso",
+                  f"La última comprobación nocturna encontró {halladas} cosa{'s' if halladas > 1 else ''} y solo se ve al abrir la bóveda. Con un "
+                  "canal (correo, Telegram o webhook) te llega.",
+                  [_enlace(url_for("avisos_web.pagina"), "Añadir un canal")], clave="sin_canal")
 
     # 8. Propuestas de agentes y de personas.
     if abierta:
